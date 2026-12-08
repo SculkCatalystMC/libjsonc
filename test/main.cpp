@@ -65,16 +65,12 @@ int main() {
     for (int val : vec_value->get()) { JSONC_PRINTLN("{}", val); }
     for (auto& [k, v] : *json["new_map"]->get().items()) {
 #if defined(JSONC_USE_TSL_ORDERED_MAP)
-        JSONC_PRINTLN(
-            "{}: {}",
-            k,
 #ifdef JSONC_USE_EXPECTED
-            *v.template get<int>()
-        );
+        int mapped_value = *v.template get<int>();
 #else
-            v.template get<int>()
-        );
+        int mapped_value = v.template get<int>();
 #endif
+        JSONC_PRINTLN("{}: {}", k, mapped_value);
 #else
         JSONC_PRINTLN("{}: {}", k, (int)v);
 #endif
