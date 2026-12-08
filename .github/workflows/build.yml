@@ -38,7 +38,7 @@ jobs:
           $tsl = "${{ matrix.backend }}" -eq "tsl"
           echo "JSONC_USE_TSL_ORDERED_MAP=$($tsl.ToString().ToLowerInvariant())" >> $env:GITHUB_ENV
       - name: Configure CMake
-        run: cmake -S . -B build -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=$env:JSONC_USE_TSL_ORDERED_MAP
+        run: cmake -S . -B build -G Ninja "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON "-DJSONC_USE_TSL_ORDERED_MAP=$env:JSONC_USE_TSL_ORDERED_MAP"
       - name: Build
         run: cmake --build build --config Release
       - name: Test

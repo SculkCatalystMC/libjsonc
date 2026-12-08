@@ -197,7 +197,7 @@ if(JSONC_ENABLE_TEST)
 	)
 
 	add_executable(jsonc_example ${JSONC_TEST_SOURCES})
-	set_target_properties(jsonc_example PROPERTIES OUTPUT_NAME test)
+	set_target_properties(jsonc_example PROPERTIES OUTPUT_NAME jsonc_example)
 	target_include_directories(jsonc_example PRIVATE
 		"${CMAKE_CURRENT_SOURCE_DIR}/test"
 	)
