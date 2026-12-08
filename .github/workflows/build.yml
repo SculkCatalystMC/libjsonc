@@ -8,26 +8,77 @@ on:
 
 jobs:
   build-windows:
-    runs-on: windows-latest
+    name: Windows ${{ matrix.arch }} / ${{ matrix.backend }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            arch: x64
+            backend: tsl
+          - runner: windows-latest
+            arch: x64
+            backend: builtin
+          - runner: windows-11-arm
+            arch: arm64
+            backend: tsl
+          - runner: windows-11-arm
+            arch: arm64
+            backend: builtin
     steps:
       - uses: actions/checkout@v4
-      - name: Set up MSVC
+      - name: Set up MSVC ${{ matrix.arch }}
         uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Select backend
+        shell: pwsh
+        run: |
+          $tsl = "${{ matrix.backend }}" -eq "tsl"
+          echo "JSONC_USE_TSL_ORDERED_MAP=$($tsl.ToString().ToLowerInvariant())" >> $env:GITHUB_ENV
       - name: Configure CMake
-        run: cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DJSONC_ENABLE_TEST=ON -DCMAKE_CXX_COMPILER=cl
+        run: cmake -S . -B build -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=$env:JSONC_USE_TSL_ORDERED_MAP
       - name: Build
         run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
 
   build-linux:
-    runs-on: ubuntu-latest
-    container:
-      image: gcc:15
+    name: Linux ${{ matrix.arch }} / ${{ matrix.backend }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: x64
+            backend: tsl
+          - runner: ubuntu-latest
+            arch: x64
+            backend: builtin
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            backend: tsl
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            backend: builtin
     steps:
       - uses: actions/checkout@v4
-      - name: Install CMake
+      - name: Install build dependencies
         run: |
-          apt-get update && apt-get install -y cmake ninja-build
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ libc++-dev libc++abi-dev
+      - name: Select backend
+        run: |
+          if [ "${{ matrix.backend }}" = "tsl" ]; then
+            echo "JSONC_USE_TSL_ORDERED_MAP=ON" >> "$GITHUB_ENV"
+          else
+            echo "JSONC_USE_TSL_ORDERED_MAP=OFF" >> "$GITHUB_ENV"
+          fi
       - name: Configure CMake
-        run: cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DJSONC_ENABLE_TEST=ON
+        run: cmake -S . -B build -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP="$JSONC_USE_TSL_ORDERED_MAP"
       - name: Build
         run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure

@@ -89,6 +89,8 @@ function(jsonc_normalized_arch out_var)
 
 	if(jsonc_arch STREQUAL "x64" OR jsonc_arch STREQUAL "amd64")
 		set(jsonc_arch "x86_64")
+	elseif(jsonc_arch STREQUAL "arm64" OR jsonc_arch STREQUAL "aarch64")
+		set(jsonc_arch "arm64")
 	endif()
 
 	set(${out_var} "${jsonc_arch}" PARENT_SCOPE)
