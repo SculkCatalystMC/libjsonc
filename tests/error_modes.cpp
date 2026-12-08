@@ -34,6 +34,19 @@ int check_objects(bool ordered) {
     object["a"]  = true;
     object["m"]  = "value";
     failures    += check(object.size() == 3, "insert must add all keys");
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+    for (auto& [key, value] : object) {
+        static_assert(!std::is_pointer_v<std::remove_reference_t<decltype(value)>>);
+        failures += check(!key.empty() && value.type() != sculk::jsonc::value_type::null,
+                          "range iteration must expose values rather than pointers");
+    }
+#else
+    for (auto& [key, value] : object) {
+        static_assert(!std::is_pointer_v<std::remove_reference_t<decltype(value)>>);
+        failures += check(!key.empty() && value.type() != sculk::jsonc::value_type::null,
+                          "range iteration must expose values rather than pointers");
+    }
+#endif
     failures    += check(object.key_index(0) == (ordered ? "z" : "a"), "first key must follow the configured order");
     failures    += check(object.key_index(1) == (ordered ? "a" : "m"), "second key must follow the configured order");
     failures    += check(object.contains("a", value_type::boolean), "typed lookup must match an existing value");

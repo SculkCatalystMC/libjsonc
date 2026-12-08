@@ -266,13 +266,7 @@ dump_typed(const typename basic_jsonc<B, A>::object_type& val, bool ensure_ascii
 
     for (auto& [k, v] : val) {
 #if defined(JSONC_USE_TSL_ORDERED_MAP)
-        auto& value_json = [&]() -> decltype(auto) {
-            if constexpr (B) {
-                return *v;
-            } else {
-                return v;
-            }
-        }();
+        auto& value_json = v;
 #else
         auto& value_json = v;
 #endif

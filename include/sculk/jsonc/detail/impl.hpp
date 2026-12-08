@@ -473,37 +473,85 @@ inline std::size_t basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
 inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::iterator
 basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::begin() noexcept {
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+    if constexpr (JsoncIsOrdered) {
+        return storage_.entry_begin();
+    } else {
+        return storage_.begin();
+    }
+#else
     return storage_.begin();
+#endif
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
 inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::iterator
 basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::end() noexcept {
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+    if constexpr (JsoncIsOrdered) {
+        return storage_.entry_end();
+    } else {
+        return storage_.end();
+    }
+#else
     return storage_.end();
+#endif
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
 inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::const_iterator
 basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::begin() const noexcept {
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+    if constexpr (JsoncIsOrdered) {
+        return storage_.entry_begin();
+    } else {
+        return storage_.begin();
+    }
+#else
     return storage_.begin();
+#endif
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
 inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::const_iterator
 basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::end() const noexcept {
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+    if constexpr (JsoncIsOrdered) {
+        return storage_.entry_end();
+    } else {
+        return storage_.end();
+    }
+#else
     return storage_.end();
+#endif
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
 inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::const_iterator
 basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::cbegin() const noexcept {
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+    if constexpr (JsoncIsOrdered) {
+        return storage_.entry_begin();
+    } else {
+        return storage_.cbegin();
+    }
+#else
     return storage_.cbegin();
+#endif
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
 inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::const_iterator
 basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::cend() const noexcept {
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+    if constexpr (JsoncIsOrdered) {
+        return storage_.entry_end();
+    } else {
+        return storage_.cend();
+    }
+#else
     return storage_.cend();
+#endif
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
@@ -603,7 +651,7 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::merge
     for (const auto& [key, val] : other) {
 #if defined(JSONC_USE_TSL_ORDERED_MAP)
         if constexpr (JsoncIsOrdered) {
-            operator[](key).merge_patch(*val, merge_list);
+            operator[](key).merge_patch(val, merge_list);
         } else {
             operator[](key).merge_patch(val, merge_list);
         }
@@ -632,7 +680,7 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::merge
     for (const auto& [key, val] : other) {
 #if defined(JSONC_USE_TSL_ORDERED_MAP)
         if constexpr (JsoncIsOrdered) {
-            const basic_jsonc& value = *val;
+            const basic_jsonc& value = val;
             if (contains(key)) {
                 operator[](key).set_before_comments(value.get_before_comments());
                 operator[](key).set_after_comments(value.get_after_comments());
@@ -688,7 +736,7 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::move_
     for (const auto& [key, val] : *this) {
 #if defined(JSONC_USE_TSL_ORDERED_MAP)
         if constexpr (JsoncIsOrdered) {
-            basic_jsonc& value = *val;
+            basic_jsonc& value = val;
             if (has_key_after_comments(key)) {
 #ifdef JSONC_USE_EXPECTED
                 auto& source = *key_after_comments(key);

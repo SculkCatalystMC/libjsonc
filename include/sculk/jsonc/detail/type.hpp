@@ -150,20 +150,19 @@ public:
      */
     class basic_object {
     public:
-        using map_type       = std::conditional_t<JsoncIsOrdered, ordered_string_map<basic_jsonc>, string_map<basic_jsonc>>; ///< Underlying map.
-        using jsonc_type     = basic_jsonc;                                                                                  ///< Member value type.
-        using iterator       = map_type::iterator;       ///< Mutable member iterator.
-        using const_iterator = map_type::const_iterator; ///< Const member iterator.
-        using entry_iterator =
+        using map_type   = std::conditional_t<JsoncIsOrdered, ordered_string_map<basic_jsonc>, string_map<basic_jsonc>>; ///< Underlying map.
+        using jsonc_type = basic_jsonc;                                                                                  ///< Member value type.
 #if defined(JSONC_USE_TSL_ORDERED_MAP)
-            std::conditional_t<JsoncIsOrdered, typename ordered_string_map<basic_jsonc>::entry_iterator, typename string_map<basic_jsonc>::iterator>;
-        using const_entry_iterator = std::conditional_t<
-            JsoncIsOrdered,
-            typename ordered_string_map<basic_jsonc>::const_entry_iterator,
-            typename string_map<basic_jsonc>::const_iterator>;
+        using iterator = std::conditional_t<JsoncIsOrdered, typename ordered_string_map<basic_jsonc>::entry_iterator, typename map_type::iterator>;
+        using const_iterator =
+            std::conditional_t<JsoncIsOrdered, typename ordered_string_map<basic_jsonc>::const_entry_iterator, typename map_type::const_iterator>;
+        using entry_iterator       = iterator;
+        using const_entry_iterator = const_iterator;
 #else
-            typename map_type::iterator;
+        using iterator             = typename map_type::iterator;
+        using const_iterator       = typename map_type::const_iterator;
         using const_entry_iterator = typename map_type::const_iterator;
+        using entry_iterator       = iterator;
 #endif
         using reverse_iterator       = map_type::reverse_iterator;       ///< Mutable reverse member iterator.
         using const_reverse_iterator = map_type::const_reverse_iterator; ///< Const reverse member iterator.
@@ -988,12 +987,7 @@ public:
                                     return *mutable_iterator.value();
                                 }
                             } else {
-                                if constexpr (IteratorIsConst) {
-                                    return *val.value();
-                                } else {
-                                    auto& mutable_iterator = const_cast<std::remove_cvref_t<decltype(val)>&>(val);
-                                    return *mutable_iterator.value();
-                                }
+                                return (*val).second;
                             }
                         } else {
                             return val->second;
