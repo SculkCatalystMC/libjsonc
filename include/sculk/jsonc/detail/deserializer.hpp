@@ -251,9 +251,8 @@ inline constexpr char get_current_char(std::string_view& s) {
 
 /**
  * Parse all of @p num_str as a finite long double.
- * @param out Destination for the parsed value on the from_chars path.
+ * @param out Destination for the parsed value.
  * @return True if conversion consumed the input and produced a finite value.
- * @warning The legacy Apple strtold path currently shadows @p out and does not update it.
  */
 inline bool parse_float_compat(std::string_view num_str, long double& out) {
 #if !defined(__APPLE__) || (defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) && __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ >= 260000)
@@ -261,11 +260,12 @@ inline bool parse_float_compat(std::string_view num_str, long double& out) {
     return ec == std::errc() && ptr == num_str.data() + num_str.size() && std::isfinite(out);
 #else
     std::string buf{num_str};
-    char*       end = nullptr;
-    errno           = 0;
-    long double out = std::strtold(buf.c_str(), &end);
-    if (end != buf.c_str() + buf.size() || errno == ERANGE || !std::isfinite(out)) { return false; }
-    return std::isfinite(out);
+    char*       end    = nullptr;
+    errno              = 0;
+    long double parsed = std::strtold(buf.c_str(), &end);
+    if (end == buf.c_str() || end != buf.c_str() + buf.size() || errno == ERANGE || !std::isfinite(parsed)) { return false; }
+    out = parsed;
+    return true;
 #endif
 }
 

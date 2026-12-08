@@ -37,14 +37,12 @@ int check_objects(bool ordered) {
 #if defined(JSONC_USE_TSL_ORDERED_MAP)
     for (auto& [key, value] : object) {
         static_assert(!std::is_pointer_v<std::remove_reference_t<decltype(value)>>);
-        failures += check(!key.empty() && value.type() != sculk::jsonc::value_type::null,
-                          "range iteration must expose values rather than pointers");
+        failures += check(!key.empty() && value.type() != sculk::jsonc::value_type::null, "range iteration must expose values rather than pointers");
     }
 #else
     for (auto& [key, value] : object) {
         static_assert(!std::is_pointer_v<std::remove_reference_t<decltype(value)>>);
-        failures += check(!key.empty() && value.type() != sculk::jsonc::value_type::null,
-                          "range iteration must expose values rather than pointers");
+        failures += check(!key.empty() && value.type() != sculk::jsonc::value_type::null, "range iteration must expose values rather than pointers");
     }
 #endif
     failures    += check(object.key_index(0) == (ordered ? "z" : "a"), "first key must follow the configured order");
@@ -193,16 +191,28 @@ int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
 #endif
-    using json    = sculk::jsonc::ordered_json;
-    int failures  = 0;
-    failures     += check_objects<sculk::jsonc::ordered_json>(true);
-    failures     += check_objects<sculk::jsonc::json>(false);
-    failures     += check_objects<sculk::jsonc::ordered_jsonc>(true);
-    failures     += check_objects<sculk::jsonc::jsonc>(false);
-    failures     += check_error_paths<sculk::jsonc::ordered_json>();
-    failures     += check_error_paths<sculk::jsonc::json>();
-    failures     += check_error_paths<sculk::jsonc::ordered_jsonc>();
-    failures     += check_error_paths<sculk::jsonc::jsonc>();
+    using json               = sculk::jsonc::ordered_json;
+    int         failures     = 0;
+    long double float_value  = 0;
+    failures                += check(
+        sculk::jsonc::detail::parse_float_compat("-12.5", float_value) && float_value == -12.5L,
+        "floating-point conversion must update its output"
+    );
+    failures += check(
+        sculk::jsonc::detail::parse_float_compat("1.25e2", float_value) && float_value == 125.0L,
+        "floating-point conversion must support exponents"
+    );
+    failures += check(!sculk::jsonc::detail::parse_float_compat("", float_value), "empty floating-point input must fail");
+    failures += check(!sculk::jsonc::detail::parse_float_compat("1.25x", float_value), "trailing floating-point input must fail");
+    failures += check(!sculk::jsonc::detail::parse_float_compat("1e99999", float_value), "out-of-range floating-point input must fail");
+    failures += check_objects<sculk::jsonc::ordered_json>(true);
+    failures += check_objects<sculk::jsonc::json>(false);
+    failures += check_objects<sculk::jsonc::ordered_jsonc>(true);
+    failures += check_objects<sculk::jsonc::jsonc>(false);
+    failures += check_error_paths<sculk::jsonc::ordered_json>();
+    failures += check_error_paths<sculk::jsonc::json>();
+    failures += check_error_paths<sculk::jsonc::ordered_jsonc>();
+    failures += check_error_paths<sculk::jsonc::jsonc>();
     json::object_type object;
     object["first"]   = 1;
     object["second"]  = 2;
