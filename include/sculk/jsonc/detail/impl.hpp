@@ -507,6 +507,62 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::cend() const noex
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::entry_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::entry_begin() noexcept {
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+    if constexpr (JsoncIsOrdered) {
+        return storage_.entry_begin();
+    } else {
+        return storage_.begin();
+    }
+#else
+    return storage_.begin();
+#endif
+}
+
+template <bool JsoncIsOrdered, bool JsoncAllowComments>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::entry_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::entry_end() noexcept {
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+    if constexpr (JsoncIsOrdered) {
+        return storage_.entry_end();
+    } else {
+        return storage_.end();
+    }
+#else
+    return storage_.end();
+#endif
+}
+
+template <bool JsoncIsOrdered, bool JsoncAllowComments>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::const_entry_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::entry_begin() const noexcept {
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+    if constexpr (JsoncIsOrdered) {
+        return storage_.entry_begin();
+    } else {
+        return storage_.begin();
+    }
+#else
+    return storage_.begin();
+#endif
+}
+
+template <bool JsoncIsOrdered, bool JsoncAllowComments>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::const_entry_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::entry_end() const noexcept {
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+    if constexpr (JsoncIsOrdered) {
+        return storage_.entry_end();
+    } else {
+        return storage_.end();
+    }
+#else
+    return storage_.end();
+#endif
+}
+
+template <bool JsoncIsOrdered, bool JsoncAllowComments>
 inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::reverse_iterator
 basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::rbegin() noexcept {
     return storage_.rbegin();

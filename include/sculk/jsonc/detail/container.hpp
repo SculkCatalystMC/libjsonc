@@ -9,7 +9,9 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
@@ -38,6 +40,76 @@ template <typename T>
 using string_map = std::map<std::string, T, std::less<>>;
 
 #if defined(JSONC_USE_TSL_ORDERED_MAP)
+template <typename T, bool Const>
+class ordered_map_entry_iterator {
+private:
+    using base_iterator = std::conditional_t<
+        Const,
+        typename tsl::ordered_map<std::string, std::unique_ptr<T>, string_hash, string_equal>::const_iterator,
+        typename tsl::ordered_map<std::string, std::unique_ptr<T>, string_hash, string_equal>::iterator>;
+    using mapped_type = std::conditional_t<Const, const T, T>;
+    using entry_type  = std::pair<const std::string&, mapped_type&>;
+
+public:
+    using iterator_category = std::forward_iterator_tag;
+    using difference_type   = std::ptrdiff_t;
+    using value_type        = entry_type;
+    using reference         = entry_type&;
+    using pointer           = entry_type*;
+
+    ordered_map_entry_iterator() = default;
+    explicit ordered_map_entry_iterator(base_iterator it, base_iterator end) : it_(it), end_(end) { refresh(); }
+
+    ordered_map_entry_iterator(const ordered_map_entry_iterator& other) : it_(other.it_), end_(other.end_) { refresh(); }
+    ordered_map_entry_iterator& operator=(const ordered_map_entry_iterator& other) {
+        if (this != &other) {
+            destroy_entry();
+            it_  = other.it_;
+            end_ = other.end_;
+            refresh();
+        }
+        return *this;
+    }
+    ~ordered_map_entry_iterator() { destroy_entry(); }
+
+    reference operator*() const noexcept { return *std::launder(reinterpret_cast<entry_type*>(entry_storage_)); }
+    pointer   operator->() const noexcept { return std::launder(reinterpret_cast<entry_type*>(entry_storage_)); }
+
+    ordered_map_entry_iterator& operator++() noexcept {
+        destroy_entry();
+        ++it_;
+        refresh();
+        return *this;
+    }
+
+    ordered_map_entry_iterator operator++(int) noexcept {
+        auto result = *this;
+        ++*this;
+        return result;
+    }
+
+    [[nodiscard]] bool operator==(const ordered_map_entry_iterator& other) const noexcept { return it_ == other.it_; }
+
+private:
+    void refresh() noexcept {
+        if (it_ == end_) { return; }
+        ::new (entry_storage_) entry_type(const_cast<std::string&>(it_.key()), *it_.value());
+        entry_active_ = true;
+    }
+
+    void destroy_entry() noexcept {
+        if (entry_active_) {
+            std::destroy_at(std::launder(reinterpret_cast<entry_type*>(entry_storage_)));
+            entry_active_ = false;
+        }
+    }
+
+    base_iterator it_{};
+    base_iterator end_{};
+    alignas(entry_type) mutable unsigned char entry_storage_[sizeof(entry_type)]{};
+    bool entry_active_{false};
+};
+
 template <typename T>
 class ordered_string_map {
 private:
@@ -48,6 +120,8 @@ public:
     using const_iterator         = base_type::const_iterator;
     using reverse_iterator       = base_type::reverse_iterator;
     using const_reverse_iterator = base_type::const_reverse_iterator;
+    using entry_iterator         = ordered_map_entry_iterator<T, false>;
+    using const_entry_iterator   = ordered_map_entry_iterator<T, true>;
 
     ordered_string_map() = default;
     ordered_string_map(std::initializer_list<std::pair<std::string, T>> values) {
@@ -93,7 +167,7 @@ public:
     std::pair<iterator, bool> try_emplace(std::string_view key, MappedArgs&&... mapped_args) {
         auto existing = base_.find(key);
         if (existing != base_.end()) { return {existing, false}; }
-        std::unique_ptr<T> value;
+        std::unique_ptr<T> value{};
 #ifdef JSONC_NO_EXCEPTION
         T* raw;
         if constexpr (sizeof...(MappedArgs) == 0) {
@@ -127,6 +201,11 @@ public:
     [[nodiscard]] const_reverse_iterator rend() const noexcept { return base_.rend(); }
     [[nodiscard]] const_reverse_iterator crbegin() const noexcept { return base_.crbegin(); }
     [[nodiscard]] const_reverse_iterator crend() const noexcept { return base_.crend(); }
+
+    [[nodiscard]] entry_iterator       entry_begin() noexcept { return entry_iterator(base_.begin(), base_.end()); }
+    [[nodiscard]] entry_iterator       entry_end() noexcept { return entry_iterator(base_.end(), base_.end()); }
+    [[nodiscard]] const_entry_iterator entry_begin() const noexcept { return const_entry_iterator(base_.cbegin(), base_.cend()); }
+    [[nodiscard]] const_entry_iterator entry_end() const noexcept { return const_entry_iterator(base_.cend(), base_.cend()); }
 
     void clear() noexcept { base_.clear(); }
 

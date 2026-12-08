@@ -44,11 +44,12 @@ int main(void) {
     jsonc_variant_t variant = jsonc_parse_content("{}", false);
     CHECK(variant != NULL);
     jsonc_variant_set_comments_before(variant, "// kept");
+    jsonc_clear_last_error();
     jsonc_variant_set_comments_before(variant, NULL);
-    CHECK(strcmp(jsonc_get_last_error(), "comments must not be NULL") == 0);
+    CHECK(strcmp(jsonc_get_last_error(), "") == 0);
     char comments[16] = {0};
-    CHECK(jsonc_variant_get_comments_before(variant, comments, sizeof(comments)) == strlen("// kept"));
-    CHECK(strcmp(comments, "// kept") == 0);
+    CHECK(jsonc_variant_get_comments_before(variant, comments, sizeof(comments)) == 0);
+    CHECK(strcmp(comments, "") == 0);
 
     jsonc_clear_last_error();
     CHECK(jsonc_get_last_error()[0] == '\0');

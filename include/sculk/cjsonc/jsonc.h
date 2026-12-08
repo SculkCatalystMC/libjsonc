@@ -29,6 +29,8 @@ extern "C" {
 typedef void* jsonc_variant_t;
 typedef void* jsonc_object_t;
 typedef void* jsonc_array_t;
+typedef void* jsonc_object_iterator_t;
+typedef void* jsonc_array_iterator_t;
 
 /**
  * @brief Numeric value-type identifiers returned by jsonc_get_variant_type(),
@@ -74,7 +76,8 @@ typedef void* jsonc_array_t;
  *
  * Unless explicitly stated otherwise, handles, keys, and indices must be valid
  * for the requested operation. String inputs must be non-NULL NUL-terminated
- * strings; the string/comment setters explicitly reject NULL. Invalid handles
+ * strings; value/string setters explicitly reject NULL, while comment setters
+ * use NULL to clear comments. Invalid handles
  * or wrong value types are caller errors and are not converted into recoverable
  * API errors.
  */
@@ -196,7 +199,8 @@ JSONC_API jsonc_array_t jsonc_variant_as_array(jsonc_variant_t handle);
  * @param data Destination buffer for copied text, or NULL to query its required size.
  * @param length Capacity of @p data in bytes, including the terminating NUL.
  * @return Required output text size in bytes, excluding the terminating NUL.
- * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity performs no write; zero return can mean empty text.
+ * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity
+ * performs no write; zero return can mean empty text.
  */
 JSONC_API size_t jsonc_variant_get_comments_before(jsonc_variant_t handle, char* data, size_t length);
 /**
@@ -205,23 +209,24 @@ JSONC_API size_t jsonc_variant_get_comments_before(jsonc_variant_t handle, char*
  * @param data Destination buffer for copied text, or NULL to query its required size.
  * @param length Capacity of @p data in bytes, including the terminating NUL.
  * @return Required output text size in bytes, excluding the terminating NUL.
- * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity performs no write; zero return can mean empty text.
+ * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity
+ * performs no write; zero return can mean empty text.
  */
 JSONC_API size_t jsonc_variant_get_comments_after(jsonc_variant_t handle, char* data, size_t length);
 /**
- * @brief Replace comments before a variant; NULL is rejected and recorded as an error.
+ * @brief Replace comments before a variant; NULL clears the comments.
  * @param handle Valid variant handle to read or modify; it must remain alive during the call.
- * @param comments NUL-terminated replacement comment text; NULL is rejected, leaves comments unchanged, and sets the diagnostic.
+ * @param comments NUL-terminated replacement comment text, or NULL to clear comments.
  * @return No value.
- * @note NULL is rejected, comments remain unchanged, and the thread-local diagnostic is set.
+ * @note NULL has defined clear-comment semantics and does not change the last-error state.
  */
 JSONC_API void jsonc_variant_set_comments_before(jsonc_variant_t handle, const char* comments);
 /**
- * @brief Replace comments after a variant; NULL is rejected and recorded as an error.
+ * @brief Replace comments after a variant; NULL clears the comments.
  * @param handle Valid variant handle to read or modify; it must remain alive during the call.
- * @param comments NUL-terminated replacement comment text; NULL is rejected, leaves comments unchanged, and sets the diagnostic.
+ * @param comments NUL-terminated replacement comment text, or NULL to clear comments.
  * @return No value.
- * @note NULL is rejected, comments remain unchanged, and the thread-local diagnostic is set.
+ * @note NULL has defined clear-comment semantics and does not change the last-error state.
  */
 JSONC_API void jsonc_variant_set_comments_after(jsonc_variant_t handle, const char* comments);
 /**
@@ -242,7 +247,8 @@ JSONC_API void jsonc_variant_merge_comments(jsonc_variant_t lhs, jsonc_variant_t
  * @param ignore_comments Whether comments are omitted from serialized output.
  * @param multi_line_comments_format Whether the serializer uses its multi-line comment formatting.
  * @return Required output text size in bytes, excluding the terminating NUL.
- * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity performs no write; zero return can mean empty text.
+ * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity
+ * performs no write; zero return can mean empty text.
  */
 JSONC_API size_t jsonc_variant_dump(
     jsonc_variant_t handle,
@@ -351,7 +357,8 @@ JSONC_API void jsonc_object_set_unsigned(jsonc_object_t handle, const char* key,
  * @param length Capacity of @p data in bytes, including the terminating NUL.
  * @param key NUL-terminated object key; it must not be NULL.
  * @return Required output text size in bytes, excluding the terminating NUL.
- * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity performs no write; zero return can mean empty text.
+ * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity
+ * performs no write; zero return can mean empty text.
  * @note Indexed object lookup inserts a null value if @p key is absent.
  */
 JSONC_API size_t jsonc_object_get_any_int(jsonc_object_t handle, char* data, size_t length, const char* key);
@@ -388,7 +395,8 @@ JSONC_API void jsonc_object_set_float(jsonc_object_t handle, const char* key, lo
  * @param length Capacity of @p data in bytes, including the terminating NUL.
  * @param key NUL-terminated object key; it must not be NULL.
  * @return Required output text size in bytes, excluding the terminating NUL.
- * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity performs no write; zero return can mean empty text.
+ * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity
+ * performs no write; zero return can mean empty text.
  * @note Indexed object lookup inserts a null value if @p key is absent.
  */
 JSONC_API size_t jsonc_object_get_any_float(jsonc_object_t handle, char* data, size_t length, const char* key);
@@ -408,7 +416,8 @@ JSONC_API bool jsonc_object_set_any_float(jsonc_object_t handle, const char* key
  * @param length Capacity of @p data in bytes, including the terminating NUL.
  * @param key NUL-terminated object key; it must not be NULL.
  * @return Required output text size in bytes, excluding the terminating NUL.
- * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity performs no write; zero return can mean empty text.
+ * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity
+ * performs no write; zero return can mean empty text.
  * @note Indexed object lookup inserts a null value if @p key is absent.
  */
 JSONC_API size_t jsonc_object_get_any_number(jsonc_object_t handle, char* data, size_t length, const char* key);
@@ -416,7 +425,8 @@ JSONC_API size_t jsonc_object_get_any_number(jsonc_object_t handle, char* data, 
  * @brief Parse and set key from integer or floating-point text; reports invalid text through false/last error.
  * @param handle Valid object handle to read or modify; it must remain alive during the call.
  * @param key NUL-terminated object key; it must not be NULL.
- * @param value NUL-terminated integer or floating-point text to parse; NULL or invalid text is rejected and reported through the return value and diagnostic.
+ * @param value NUL-terminated integer or floating-point text to parse; NULL or invalid text is rejected and reported through the return value and
+ * diagnostic.
  * @return true if parsing succeeded and the value was stored; false otherwise (failure sets the thread-local diagnostic).
  * @note Valid input creates or replaces the entry; invalid text leaves it unchanged.
  */
@@ -509,6 +519,54 @@ JSONC_API size_t jsonc_object_get_size(jsonc_object_t handle);
  */
 JSONC_API const char* jsonc_object_get_key_at_index(jsonc_object_t handle, size_t index);
 /**
+ * @brief Create an owned object iterator at the first entry.
+ * @param handle Valid object handle to iterate; it must remain alive and unchanged while the iterator is used.
+ * @return Owned iterator handle, or NULL on allocation failure.
+ * @note Release with jsonc_object_iterator_free(); returned iterator/key/value views borrow the object.
+ */
+JSONC_API jsonc_object_iterator_t jsonc_object_iterator_begin(jsonc_object_t handle);
+/**
+ * @brief Create an owned object end iterator.
+ * @param handle Valid object handle to iterate; it must remain alive and unchanged while the iterator is used.
+ * @return Owned end iterator handle, or NULL on allocation failure.
+ * @note Release with jsonc_object_iterator_free(); an end iterator is not valid for key/value access.
+ */
+JSONC_API jsonc_object_iterator_t jsonc_object_iterator_end(jsonc_object_t handle);
+/**
+ * @brief Return whether an object iterator points to a valid entry.
+ * @param iterator Owned or NULL object iterator handle.
+ * @return true only when @p iterator is non-NULL and points before the object end.
+ * @note NULL, end, and detached/invalid iterators are not valid; mutation can invalidate iterator validity.
+ */
+JSONC_API bool jsonc_object_iterator_valid(jsonc_object_iterator_t iterator);
+/**
+ * @brief Advance an object iterator once.
+ * @param iterator Valid object iterator handle.
+ * @return No value.
+ * @note Advancing past end is rejected and leaves the iterator at end. NULL is accepted.
+ */
+JSONC_API void jsonc_object_iterator_next(jsonc_object_iterator_t iterator);
+/**
+ * @brief Return the borrowed key of the current object entry.
+ * @param iterator Valid object iterator handle.
+ * @return Borrowed NUL-terminated key, or NULL at end or for a NULL iterator.
+ * @note The pointer is borrowed and may be invalidated by object mutation or destruction.
+ */
+JSONC_API const char* jsonc_object_iterator_key(jsonc_object_iterator_t iterator);
+/**
+ * @brief Return a borrowed variant view of the current object entry.
+ * @param iterator Valid object iterator handle.
+ * @return Borrowed variant view, or NULL at end or for a NULL iterator.
+ * @note The view is borrowed and may be invalidated by object mutation or destruction; do not free it independently.
+ */
+JSONC_API jsonc_variant_t jsonc_object_iterator_value(jsonc_object_iterator_t iterator);
+/**
+ * @brief Release an owned object iterator.
+ * @param iterator Owned iterator handle, or NULL.
+ * @return No value.
+ */
+JSONC_API void jsonc_object_iterator_free(jsonc_object_iterator_t iterator);
+/**
  * @brief Remove all key/value entries from the object.
  * @param handle Valid object handle to read or modify; it must remain alive during the call.
  * @return No value.
@@ -532,7 +590,8 @@ JSONC_API bool jsonc_object_remove(jsonc_object_t handle, const char* key);
  * @param ignore_comments Whether comments are omitted from serialized output.
  * @param multi_line_comments_format Whether the serializer uses its multi-line comment formatting.
  * @return Required output text size in bytes, excluding the terminating NUL.
- * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity performs no write; zero return can mean empty text.
+ * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity
+ * performs no write; zero return can mean empty text.
  */
 JSONC_API size_t jsonc_object_dump(
     jsonc_object_t handle,
@@ -551,7 +610,8 @@ JSONC_API size_t jsonc_object_dump(
  * @param length Capacity of @p data in bytes, including the terminating NUL.
  * @param key NUL-terminated object key; it must not be NULL.
  * @return Required output text size in bytes, excluding the terminating NUL.
- * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity performs no write; zero return can mean empty text.
+ * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity
+ * performs no write; zero return can mean empty text.
  */
 JSONC_API size_t jsonc_object_get_key_comments_before(jsonc_object_t handle, char* data, size_t length, const char* key);
 /**
@@ -561,7 +621,8 @@ JSONC_API size_t jsonc_object_get_key_comments_before(jsonc_object_t handle, cha
  * @param length Capacity of @p data in bytes, including the terminating NUL.
  * @param key NUL-terminated object key; it must not be NULL.
  * @return Required output text size in bytes, excluding the terminating NUL.
- * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity performs no write; zero return can mean empty text.
+ * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity
+ * performs no write; zero return can mean empty text.
  */
 JSONC_API size_t jsonc_object_get_key_comments_after(jsonc_object_t handle, char* data, size_t length, const char* key);
 /**
@@ -571,7 +632,8 @@ JSONC_API size_t jsonc_object_get_key_comments_after(jsonc_object_t handle, char
  * @param length Capacity of @p data in bytes, including the terminating NUL.
  * @param key NUL-terminated object key; it must not be NULL.
  * @return Required output text size in bytes, excluding the terminating NUL.
- * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity performs no write; zero return can mean empty text.
+ * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity
+ * performs no write; zero return can mean empty text.
  * @note Indexed object lookup inserts a null value if @p key is absent.
  */
 JSONC_API size_t jsonc_object_get_value_comments_before(jsonc_object_t handle, char* data, size_t length, const char* key);
@@ -582,44 +644,45 @@ JSONC_API size_t jsonc_object_get_value_comments_before(jsonc_object_t handle, c
  * @param length Capacity of @p data in bytes, including the terminating NUL.
  * @param key NUL-terminated object key; it must not be NULL.
  * @return Required output text size in bytes, excluding the terminating NUL.
- * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity performs no write; zero return can mean empty text.
+ * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity
+ * performs no write; zero return can mean empty text.
  * @note Indexed object lookup inserts a null value if @p key is absent.
  */
 JSONC_API size_t jsonc_object_get_value_comments_after(jsonc_object_t handle, char* data, size_t length, const char* key);
 /**
- * @brief Replace comments preceding the key; NULL is rejected and leaves comments unchanged.
+ * @brief Replace comments preceding the key; NULL clears the key comments.
  * @param handle Valid object handle to read or modify; it must remain alive during the call.
  * @param key NUL-terminated object key; it must not be NULL.
- * @param comments NUL-terminated replacement comment text; NULL is rejected, leaves comments unchanged, and sets the diagnostic.
+ * @param comments NUL-terminated replacement comment text, or NULL to clear comments.
  * @return No value.
- * @note NULL is rejected, comments remain unchanged, and the thread-local diagnostic is set.
+ * @note NULL clears comments and does not change the last-error state.
  */
 JSONC_API void jsonc_object_set_key_comments_before(jsonc_object_t handle, const char* key, const char* comments);
 /**
- * @brief Replace comments following the key; NULL is rejected and leaves comments unchanged.
+ * @brief Replace comments following the key; NULL clears the key comments.
  * @param handle Valid object handle to read or modify; it must remain alive during the call.
  * @param key NUL-terminated object key; it must not be NULL.
- * @param comments NUL-terminated replacement comment text; NULL is rejected, leaves comments unchanged, and sets the diagnostic.
+ * @param comments NUL-terminated replacement comment text, or NULL to clear comments.
  * @return No value.
- * @note NULL is rejected, comments remain unchanged, and the thread-local diagnostic is set.
+ * @note NULL clears comments and does not change the last-error state.
  */
 JSONC_API void jsonc_object_set_key_comments_after(jsonc_object_t handle, const char* key, const char* comments);
 /**
- * @brief Replace comments preceding the value at key; NULL is rejected and leaves comments unchanged.
+ * @brief Replace comments preceding the value at key; NULL clears the value comments.
  * @param handle Valid object handle to read or modify; it must remain alive during the call.
  * @param key NUL-terminated object key; it must not be NULL.
- * @param comments NUL-terminated replacement comment text; NULL is rejected, leaves comments unchanged, and sets the diagnostic.
+ * @param comments NUL-terminated replacement comment text, or NULL to clear comments.
  * @return No value.
- * @note NULL is rejected, comments remain unchanged, and the thread-local diagnostic is set.
+ * @note NULL clears comments and does not change the last-error state.
  */
 JSONC_API void jsonc_object_set_value_comments_before(jsonc_object_t handle, const char* key, const char* comments);
 /**
- * @brief Replace comments following the value at key; NULL is rejected and leaves comments unchanged.
+ * @brief Replace comments following the value at key; NULL clears the value comments.
  * @param handle Valid object handle to read or modify; it must remain alive during the call.
  * @param key NUL-terminated object key; it must not be NULL.
- * @param comments NUL-terminated replacement comment text; NULL is rejected, leaves comments unchanged, and sets the diagnostic.
+ * @param comments NUL-terminated replacement comment text, or NULL to clear comments.
  * @return No value.
- * @note NULL is rejected, comments remain unchanged, and the thread-local diagnostic is set.
+ * @note NULL clears comments and does not change the last-error state.
  */
 JSONC_API void jsonc_object_set_value_comments_after(jsonc_object_t handle, const char* key, const char* comments);
 /**
@@ -734,7 +797,8 @@ JSONC_API void jsonc_array_add_unsigned(jsonc_array_t handle, uint64_t value);
  * @param length Capacity of @p data in bytes, including the terminating NUL.
  * @param index Zero-based index of an existing array element; must be less than jsonc_array_get_size(@p handle).
  * @return Required output text size in bytes, excluding the terminating NUL.
- * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity performs no write; zero return can mean empty text.
+ * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity
+ * performs no write; zero return can mean empty text.
  */
 JSONC_API size_t jsonc_array_get_any_int(jsonc_array_t handle, char* data, size_t length, size_t index);
 /**
@@ -782,7 +846,8 @@ JSONC_API void jsonc_array_add_float(jsonc_array_t handle, long double value);
  * @param length Capacity of @p data in bytes, including the terminating NUL.
  * @param index Zero-based index of an existing array element; must be less than jsonc_array_get_size(@p handle).
  * @return Required output text size in bytes, excluding the terminating NUL.
- * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity performs no write; zero return can mean empty text.
+ * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity
+ * performs no write; zero return can mean empty text.
  */
 JSONC_API size_t jsonc_array_get_any_float(jsonc_array_t handle, char* data, size_t length, size_t index);
 /**
@@ -807,21 +872,24 @@ JSONC_API bool jsonc_array_add_any_float(jsonc_array_t handle, const char* value
  * @param length Capacity of @p data in bytes, including the terminating NUL.
  * @param index Zero-based index of an existing array element; must be less than jsonc_array_get_size(@p handle).
  * @return Required output text size in bytes, excluding the terminating NUL.
- * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity performs no write; zero return can mean empty text.
+ * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity
+ * performs no write; zero return can mean empty text.
  */
 JSONC_API size_t jsonc_array_get_any_number(jsonc_array_t handle, char* data, size_t length, size_t index);
 /**
  * @brief Parse and replace an in-range element from integer or floating-point text.
  * @param handle Valid array handle to read or modify; it must remain alive during the call.
  * @param index Zero-based index of an existing array element; must be less than jsonc_array_get_size(@p handle).
- * @param value NUL-terminated integer or floating-point text to parse; NULL or invalid text is rejected and reported through the return value and diagnostic.
+ * @param value NUL-terminated integer or floating-point text to parse; NULL or invalid text is rejected and reported through the return value and
+ * diagnostic.
  * @return true if parsing succeeded and the value was stored; false otherwise (failure sets the thread-local diagnostic).
  */
 JSONC_API bool jsonc_array_set_any_number(jsonc_array_t handle, size_t index, const char* value);
 /**
  * @brief Parse and append an integer or floating-point number from text.
  * @param handle Valid array handle to read or modify; it must remain alive during the call.
- * @param value NUL-terminated integer or floating-point text to parse; NULL or invalid text is rejected and reported through the return value and diagnostic.
+ * @param value NUL-terminated integer or floating-point text to parse; NULL or invalid text is rejected and reported through the return value and
+ * diagnostic.
  * @return true if parsing succeeded and the value was stored; false otherwise (failure sets the thread-local diagnostic).
  */
 JSONC_API bool jsonc_array_add_any_number(jsonc_array_t handle, const char* value);
@@ -905,6 +973,47 @@ JSONC_API void jsonc_array_set_array(jsonc_array_t handle, size_t index, jsonc_a
  */
 JSONC_API size_t jsonc_array_get_size(jsonc_array_t handle);
 /**
+ * @brief Create an owned array iterator at the first element.
+ * @param handle Valid array handle to iterate; it must remain alive and unchanged while the iterator is used.
+ * @return Owned iterator handle, or NULL on allocation failure.
+ * @note Release with jsonc_array_iterator_free(); returned value views borrow the array.
+ */
+JSONC_API jsonc_array_iterator_t jsonc_array_iterator_begin(jsonc_array_t handle);
+/**
+ * @brief Create an owned array end iterator.
+ * @param handle Valid array handle to iterate; it must remain alive and unchanged while the iterator is used.
+ * @return Owned end iterator handle, or NULL on allocation failure.
+ * @note Release with jsonc_array_iterator_free(); an end iterator is not valid for element access.
+ */
+JSONC_API jsonc_array_iterator_t jsonc_array_iterator_end(jsonc_array_t handle);
+/**
+ * @brief Return whether an array iterator points to a valid element.
+ * @param iterator Owned or NULL array iterator handle.
+ * @return true only when @p iterator is non-NULL and points before the array end.
+ * @note NULL, end, and detached/invalid iterators are not valid; mutation can invalidate iterator validity.
+ */
+JSONC_API bool jsonc_array_iterator_valid(jsonc_array_iterator_t iterator);
+/**
+ * @brief Advance an array iterator once.
+ * @param iterator Valid array iterator handle.
+ * @return No value.
+ * @note Advancing past end is rejected and leaves the iterator at end. NULL is accepted.
+ */
+JSONC_API void jsonc_array_iterator_next(jsonc_array_iterator_t iterator);
+/**
+ * @brief Return a borrowed variant view of the current array element.
+ * @param iterator Valid array iterator handle.
+ * @return Borrowed variant view, or NULL at end or for a NULL iterator.
+ * @note The view is borrowed and may be invalidated by array mutation or destruction; do not free it independently.
+ */
+JSONC_API jsonc_variant_t jsonc_array_iterator_value(jsonc_array_iterator_t iterator);
+/**
+ * @brief Release an owned array iterator.
+ * @param iterator Owned iterator handle, or NULL.
+ * @return No value.
+ */
+JSONC_API void jsonc_array_iterator_free(jsonc_array_iterator_t iterator);
+/**
  * @brief Remove all elements from the array.
  * @param handle Valid array handle to read or modify; it must remain alive during the call.
  * @return No value.
@@ -928,7 +1037,8 @@ JSONC_API bool jsonc_array_remove(jsonc_array_t handle, size_t index);
  * @param ignore_comments Whether comments are omitted from serialized output.
  * @param multi_line_comments_format Whether the serializer uses its multi-line comment formatting.
  * @return Required output text size in bytes, excluding the terminating NUL.
- * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity performs no write; zero return can mean empty text.
+ * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity
+ * performs no write; zero return can mean empty text.
  */
 JSONC_API size_t jsonc_array_dump(
     jsonc_array_t handle,
@@ -947,7 +1057,8 @@ JSONC_API size_t jsonc_array_dump(
  * @param length Capacity of @p data in bytes, including the terminating NUL.
  * @param index Zero-based index of an existing array element; must be less than jsonc_array_get_size(@p handle).
  * @return Required output text size in bytes, excluding the terminating NUL.
- * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity performs no write; zero return can mean empty text.
+ * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity
+ * performs no write; zero return can mean empty text.
  */
 JSONC_API size_t jsonc_array_get_comments_before(jsonc_array_t handle, char* data, size_t length, size_t index);
 /**
@@ -957,25 +1068,26 @@ JSONC_API size_t jsonc_array_get_comments_before(jsonc_array_t handle, char* dat
  * @param length Capacity of @p data in bytes, including the terminating NUL.
  * @param index Zero-based index of an existing array element; must be less than jsonc_array_get_size(@p handle).
  * @return Required output text size in bytes, excluding the terminating NUL.
- * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity performs no write; zero return can mean empty text.
+ * @note With non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or zero capacity
+ * performs no write; zero return can mean empty text.
  */
 JSONC_API size_t jsonc_array_get_comments_after(jsonc_array_t handle, char* data, size_t length, size_t index);
 /**
- * @brief Replace comments before an indexed element; NULL is rejected and leaves comments unchanged.
+ * @brief Replace comments before an indexed element; NULL clears the element comments.
  * @param handle Valid array handle to read or modify; it must remain alive during the call.
  * @param index Zero-based index of an existing array element; must be less than jsonc_array_get_size(@p handle).
- * @param comments NUL-terminated replacement comment text; NULL is rejected, leaves comments unchanged, and sets the diagnostic.
+ * @param comments NUL-terminated replacement comment text, or NULL to clear comments.
  * @return No value.
- * @note NULL is rejected, comments remain unchanged, and the thread-local diagnostic is set.
+ * @note NULL clears comments and does not change the last-error state.
  */
 JSONC_API void jsonc_array_set_comments_before(jsonc_array_t handle, size_t index, const char* comments);
 /**
- * @brief Replace comments after an indexed element; NULL is rejected and leaves comments unchanged.
+ * @brief Replace comments after an indexed element; NULL clears the element comments.
  * @param handle Valid array handle to read or modify; it must remain alive during the call.
  * @param index Zero-based index of an existing array element; must be less than jsonc_array_get_size(@p handle).
- * @param comments NUL-terminated replacement comment text; NULL is rejected, leaves comments unchanged, and sets the diagnostic.
+ * @param comments NUL-terminated replacement comment text, or NULL to clear comments.
  * @return No value.
- * @note NULL is rejected, comments remain unchanged, and the thread-local diagnostic is set.
+ * @note NULL clears comments and does not change the last-error state.
  */
 JSONC_API void jsonc_array_set_comments_after(jsonc_array_t handle, size_t index, const char* comments);
 /**
@@ -1015,7 +1127,8 @@ JSONC_API void jsonc_free_object(jsonc_object_t handle);
 JSONC_API void jsonc_free_array(jsonc_array_t handle);
 /**
  * @brief Destroy an owned variant handle; NULL is accepted, but borrowed views must not be passed.
- * @param handle Owned variant handle returned by jsonc_parse_content(); NULL is accepted. Borrowed views and handles already freed must not be passed.
+ * @param handle Owned variant handle returned by jsonc_parse_content(); NULL is accepted. Borrowed views and handles already freed must not be
+ * passed.
  * @return No value.
  * @note NULL is accepted; borrowed views and already-freed handles must not be passed.
  */

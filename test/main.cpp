@@ -49,9 +49,9 @@ int main() {
     auto                       new_map_items = new_map.items();
     for (auto& [k, v] : *new_map_items) {
 #ifdef JSONC_USE_EXPECTED
-        map[k] = *v->template get<int>();
+        map[k] = *v.template get<int>();
 #else
-        map[k] = v->template get<int>();
+        map[k] = v.template get<int>();
 #endif
     }
 #else
@@ -69,10 +69,10 @@ int main() {
             "{}: {}",
             k,
 #ifdef JSONC_USE_EXPECTED
-            *v->template get<int>()
+            *v.template get<int>()
         );
 #else
-            v->template get<int>()
+            v.template get<int>()
         );
 #endif
 #else
@@ -101,7 +101,7 @@ int main() {
         json["new_vec"] = sculk::jsonc::ordered_json::array({1, 2, 3, 4, 5, 6, 7, 8});
         std::map<std::string, int> map;
 #if defined(JSONC_USE_TSL_ORDERED_MAP)
-        for (auto& [k, v] : json["new_map"].items()) { map[k] = v->template get<int>(); }
+        for (auto& [k, v] : json["new_map"].items()) { map[k] = v.template get<int>(); }
 #else
         map = json["new_map"];
 #endif

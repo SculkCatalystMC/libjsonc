@@ -52,6 +52,16 @@ inline bool reject_null_text(const char* text, const char* error) {
     return true;
 }
 
+struct jsonc_object_iterator_state {
+    sculk::jsonc::ordered_jsonc::object_type* object;
+    size_t                                    index;
+};
+
+struct jsonc_array_iterator_state {
+    sculk::jsonc::ordered_jsonc::array_type* array;
+    size_t                                   index;
+};
+
 extern "C" {
 
 const char* jsonc_get_library_version_string(void) {
@@ -134,12 +144,20 @@ void jsonc_variant_merge_comments(jsonc_variant_t lhs, jsonc_variant_t rhs) {
 }
 
 void jsonc_variant_set_comments_before(jsonc_variant_t handle, const char* comments) {
-    if (reject_null_text(comments, "comments must not be NULL")) { return; }
-    static_cast<sculk::jsonc::ordered_jsonc*>(handle)->before_comments() = sculk::jsonc::detail::split_comments(comments);
+    auto* value = static_cast<sculk::jsonc::ordered_jsonc*>(handle);
+    if (comments == nullptr) {
+        value->clear_before_comments();
+    } else {
+        value->before_comments() = sculk::jsonc::detail::split_comments(comments);
+    }
 }
 void jsonc_variant_set_comments_after(jsonc_variant_t handle, const char* comments) {
-    if (reject_null_text(comments, "comments must not be NULL")) { return; }
-    static_cast<sculk::jsonc::ordered_jsonc*>(handle)->after_comments() = sculk::jsonc::detail::split_comments(comments);
+    auto* value = static_cast<sculk::jsonc::ordered_jsonc*>(handle);
+    if (comments == nullptr) {
+        value->clear_after_comments();
+    } else {
+        value->after_comments() = sculk::jsonc::detail::split_comments(comments);
+    }
 }
 
 size_t jsonc_variant_dump(
@@ -293,6 +311,53 @@ const char* jsonc_object_get_key_at_index(jsonc_object_t handle, size_t index) {
     return static_cast<sculk::jsonc::ordered_jsonc::object_type*>(handle)->key_index(index).c_str();
 }
 
+jsonc_object_iterator_t jsonc_object_iterator_begin(jsonc_object_t handle) {
+    if (handle == nullptr) {
+        ErrorManager::getInstance().setLastError("object handle must not be NULL");
+        return nullptr;
+    }
+    auto* iterator = new (std::nothrow) jsonc_object_iterator_state{static_cast<sculk::jsonc::ordered_jsonc::object_type*>(handle), 0};
+    if (iterator == nullptr) { ErrorManager::getInstance().setLastError("out of memory"); }
+    return iterator;
+}
+
+jsonc_object_iterator_t jsonc_object_iterator_end(jsonc_object_t handle) {
+    if (handle == nullptr) {
+        ErrorManager::getInstance().setLastError("object handle must not be NULL");
+        return nullptr;
+    }
+    auto* object   = static_cast<sculk::jsonc::ordered_jsonc::object_type*>(handle);
+    auto* iterator = new (std::nothrow) jsonc_object_iterator_state{object, object->size()};
+    if (iterator == nullptr) { ErrorManager::getInstance().setLastError("out of memory"); }
+    return iterator;
+}
+
+bool jsonc_object_iterator_valid(jsonc_object_iterator_t iterator) {
+    if (iterator == nullptr) { return false; }
+    auto* state = static_cast<jsonc_object_iterator_state*>(iterator);
+    return state->object != nullptr && state->index < state->object->size();
+}
+
+void jsonc_object_iterator_next(jsonc_object_iterator_t iterator) {
+    if (iterator == nullptr) { return; }
+    auto* state = static_cast<jsonc_object_iterator_state*>(iterator);
+    if (state->index < state->object->size()) { ++state->index; }
+}
+
+const char* jsonc_object_iterator_key(jsonc_object_iterator_t iterator) {
+    if (!jsonc_object_iterator_valid(iterator)) { return nullptr; }
+    auto* state = static_cast<jsonc_object_iterator_state*>(iterator);
+    return state->object->key_index(state->index).c_str();
+}
+
+jsonc_variant_t jsonc_object_iterator_value(jsonc_object_iterator_t iterator) {
+    if (!jsonc_object_iterator_valid(iterator)) { return nullptr; }
+    auto* state = static_cast<jsonc_object_iterator_state*>(iterator);
+    return &state->object->operator[](state->object->key_index(state->index));
+}
+
+void jsonc_object_iterator_free(jsonc_object_iterator_t iterator) { delete static_cast<jsonc_object_iterator_state*>(iterator); }
+
 void jsonc_object_clear(jsonc_object_t handle) { static_cast<sculk::jsonc::ordered_jsonc::object_type*>(handle)->clear(); }
 
 bool jsonc_object_remove(jsonc_object_t handle, const char* key) {
@@ -363,21 +428,36 @@ size_t jsonc_object_get_value_comments_after(jsonc_object_t handle, char* data, 
 }
 
 void jsonc_object_set_key_comments_before(jsonc_object_t handle, const char* key, const char* comments) {
-    if (reject_null_text(comments, "comments must not be NULL")) { return; }
-    static_cast<sculk::jsonc::ordered_jsonc::object_type*>(handle)->key_before_comments(key) = sculk::jsonc::detail::split_comments(comments);
+    auto* object = static_cast<sculk::jsonc::ordered_jsonc::object_type*>(handle);
+    if (comments == nullptr) {
+        object->clear_key_before_comments(key);
+    } else {
+        object->key_before_comments(key) = sculk::jsonc::detail::split_comments(comments);
+    }
 }
 void jsonc_object_set_key_comments_after(jsonc_object_t handle, const char* key, const char* comments) {
-    if (reject_null_text(comments, "comments must not be NULL")) { return; }
-    static_cast<sculk::jsonc::ordered_jsonc::object_type*>(handle)->key_after_comments(key) = sculk::jsonc::detail::split_comments(comments);
+    auto* object = static_cast<sculk::jsonc::ordered_jsonc::object_type*>(handle);
+    if (comments == nullptr) {
+        object->clear_key_after_comments(key);
+    } else {
+        object->key_after_comments(key) = sculk::jsonc::detail::split_comments(comments);
+    }
 }
 void jsonc_object_set_value_comments_before(jsonc_object_t handle, const char* key, const char* comments) {
-    if (reject_null_text(comments, "comments must not be NULL")) { return; }
-    static_cast<sculk::jsonc::ordered_jsonc::object_type*>(handle)->operator[](key).before_comments() =
-        sculk::jsonc::detail::split_comments(comments);
+    auto& value = static_cast<sculk::jsonc::ordered_jsonc::object_type*>(handle)->operator[](key);
+    if (comments == nullptr) {
+        value.clear_before_comments();
+    } else {
+        value.before_comments() = sculk::jsonc::detail::split_comments(comments);
+    }
 }
 void jsonc_object_set_value_comments_after(jsonc_object_t handle, const char* key, const char* comments) {
-    if (reject_null_text(comments, "comments must not be NULL")) { return; }
-    static_cast<sculk::jsonc::ordered_jsonc::object_type*>(handle)->operator[](key).after_comments() = sculk::jsonc::detail::split_comments(comments);
+    auto& value = static_cast<sculk::jsonc::ordered_jsonc::object_type*>(handle)->operator[](key);
+    if (comments == nullptr) {
+        value.clear_after_comments();
+    } else {
+        value.after_comments() = sculk::jsonc::detail::split_comments(comments);
+    }
 }
 
 bool jsonc_object_equals(jsonc_object_t lhs, jsonc_object_t rhs) {
@@ -567,6 +647,47 @@ void jsonc_array_set_array(jsonc_array_t handle, size_t index, jsonc_array_t val
 
 size_t jsonc_array_get_size(jsonc_array_t handle) { return static_cast<sculk::jsonc::ordered_jsonc::array_type*>(handle)->size(); }
 
+jsonc_array_iterator_t jsonc_array_iterator_begin(jsonc_array_t handle) {
+    if (handle == nullptr) {
+        ErrorManager::getInstance().setLastError("array handle must not be NULL");
+        return nullptr;
+    }
+    auto* iterator = new (std::nothrow) jsonc_array_iterator_state{static_cast<sculk::jsonc::ordered_jsonc::array_type*>(handle), 0};
+    if (iterator == nullptr) { ErrorManager::getInstance().setLastError("out of memory"); }
+    return iterator;
+}
+
+jsonc_array_iterator_t jsonc_array_iterator_end(jsonc_array_t handle) {
+    if (handle == nullptr) {
+        ErrorManager::getInstance().setLastError("array handle must not be NULL");
+        return nullptr;
+    }
+    auto* array    = static_cast<sculk::jsonc::ordered_jsonc::array_type*>(handle);
+    auto* iterator = new (std::nothrow) jsonc_array_iterator_state{array, array->size()};
+    if (iterator == nullptr) { ErrorManager::getInstance().setLastError("out of memory"); }
+    return iterator;
+}
+
+bool jsonc_array_iterator_valid(jsonc_array_iterator_t iterator) {
+    if (iterator == nullptr) { return false; }
+    auto* state = static_cast<jsonc_array_iterator_state*>(iterator);
+    return state->array != nullptr && state->index < state->array->size();
+}
+
+void jsonc_array_iterator_next(jsonc_array_iterator_t iterator) {
+    if (iterator == nullptr) { return; }
+    auto* state = static_cast<jsonc_array_iterator_state*>(iterator);
+    if (state->index < state->array->size()) { ++state->index; }
+}
+
+jsonc_variant_t jsonc_array_iterator_value(jsonc_array_iterator_t iterator) {
+    if (!jsonc_array_iterator_valid(iterator)) { return nullptr; }
+    auto* state = static_cast<jsonc_array_iterator_state*>(iterator);
+    return &state->array->operator[](state->index);
+}
+
+void jsonc_array_iterator_free(jsonc_array_iterator_t iterator) { delete static_cast<jsonc_array_iterator_state*>(iterator); }
+
 void jsonc_array_clear(jsonc_array_t handle) { return static_cast<sculk::jsonc::ordered_jsonc::array_type*>(handle)->clear(); }
 
 bool jsonc_array_remove(jsonc_array_t handle, size_t index) { return static_cast<sculk::jsonc::ordered_jsonc::array_type*>(handle)->erase(index); }
@@ -611,14 +732,20 @@ size_t jsonc_array_get_comments_after(jsonc_array_t handle, char* data, size_t l
 }
 
 void jsonc_array_set_comments_before(jsonc_array_t handle, size_t index, const char* comments) {
-    if (reject_null_text(comments, "comments must not be NULL")) { return; }
-    static_cast<sculk::jsonc::ordered_jsonc::array_type*>(handle)->operator[](index).before_comments() =
-        sculk::jsonc::detail::split_comments(comments);
+    auto& value = static_cast<sculk::jsonc::ordered_jsonc::array_type*>(handle)->operator[](index);
+    if (comments == nullptr) {
+        value.clear_before_comments();
+    } else {
+        value.before_comments() = sculk::jsonc::detail::split_comments(comments);
+    }
 }
 void jsonc_array_set_comments_after(jsonc_array_t handle, size_t index, const char* comments) {
-    if (reject_null_text(comments, "comments must not be NULL")) { return; }
-    static_cast<sculk::jsonc::ordered_jsonc::array_type*>(handle)->operator[](index).after_comments() =
-        sculk::jsonc::detail::split_comments(comments);
+    auto& value = static_cast<sculk::jsonc::ordered_jsonc::array_type*>(handle)->operator[](index);
+    if (comments == nullptr) {
+        value.clear_after_comments();
+    } else {
+        value.after_comments() = sculk::jsonc::detail::split_comments(comments);
+    }
 }
 
 bool jsonc_array_equals(jsonc_array_t lhs, jsonc_array_t rhs) {

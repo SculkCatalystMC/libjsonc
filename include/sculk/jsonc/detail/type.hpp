@@ -150,11 +150,22 @@ public:
      */
     class basic_object {
     public:
-        using map_type         = std::conditional_t<JsoncIsOrdered, ordered_string_map<basic_jsonc>, string_map<basic_jsonc>>; ///< Underlying map.
-        using jsonc_type       = basic_jsonc;                                                                                  ///< Member value type.
-        using iterator         = map_type::iterator;                     ///< Mutable member iterator.
-        using const_iterator   = map_type::const_iterator;               ///< Const member iterator.
-        using reverse_iterator = map_type::reverse_iterator;             ///< Mutable reverse member iterator.
+        using map_type       = std::conditional_t<JsoncIsOrdered, ordered_string_map<basic_jsonc>, string_map<basic_jsonc>>; ///< Underlying map.
+        using jsonc_type     = basic_jsonc;                                                                                  ///< Member value type.
+        using iterator       = map_type::iterator;       ///< Mutable member iterator.
+        using const_iterator = map_type::const_iterator; ///< Const member iterator.
+        using entry_iterator =
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+            std::conditional_t<JsoncIsOrdered, typename ordered_string_map<basic_jsonc>::entry_iterator, typename string_map<basic_jsonc>::iterator>;
+        using const_entry_iterator = std::conditional_t<
+            JsoncIsOrdered,
+            typename ordered_string_map<basic_jsonc>::const_entry_iterator,
+            typename string_map<basic_jsonc>::const_iterator>;
+#else
+            typename map_type::iterator;
+        using const_entry_iterator = typename map_type::const_iterator;
+#endif
+        using reverse_iterator       = map_type::reverse_iterator;       ///< Mutable reverse member iterator.
         using const_reverse_iterator = map_type::const_reverse_iterator; ///< Const reverse member iterator.
 
     public:
@@ -299,6 +310,11 @@ public:
          * @return A const iterator one past the last member.
          */
         [[nodiscard]] const_iterator cend() const noexcept;
+
+        [[nodiscard]] entry_iterator       entry_begin() noexcept;
+        [[nodiscard]] entry_iterator       entry_end() noexcept;
+        [[nodiscard]] const_entry_iterator entry_begin() const noexcept;
+        [[nodiscard]] const_entry_iterator entry_end() const noexcept;
 
         /**
          * Get the mutable beginning of the reverse member range.
@@ -1060,17 +1076,34 @@ public:
      */
     class iterator_proxy {
     public:
-        /**
-         * Get the beginning of the borrowed entry range.
-         * @return The underlying mutable object-map iterator.
-         * @note Dereference/access semantics are those of the selected map backend.
-         */
-        basic_object::iterator begin() noexcept { return self_.begin(); }
-        /**
-         * Get the end sentinel of the borrowed entry range.
-         * @return The underlying mutable object-map end iterator.
-         */
-        basic_object::iterator end() noexcept { return self_.end(); }
+        using iterator =
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+            typename basic_object::entry_iterator;
+#else
+            typename basic_object::iterator;
+#endif
+        iterator begin() noexcept {
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+            if constexpr (JsoncIsOrdered) {
+                return self_.entry_begin();
+            } else {
+                return self_.begin();
+            }
+#else
+            return self_.begin();
+#endif
+        }
+        iterator end() noexcept {
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+            if constexpr (JsoncIsOrdered) {
+                return self_.entry_end();
+            } else {
+                return self_.end();
+            }
+#else
+            return self_.end();
+#endif
+        }
 
     private:
         friend class basic_jsonc;
@@ -1094,17 +1127,29 @@ public:
      */
     class const_iterator_proxy {
     public:
-        /**
-         * Get the beginning of the borrowed const entry range.
-         * @return The underlying const object-map iterator.
-         * @note Dereference/access semantics are those of the selected map backend.
-         */
-        basic_object::const_iterator begin() const noexcept { return self_.begin(); }
-        /**
-         * Get the end sentinel of the borrowed const entry range.
-         * @return The underlying const object-map end iterator.
-         */
-        basic_object::const_iterator end() const noexcept { return self_.end(); }
+        using iterator = typename basic_object::const_entry_iterator;
+        iterator begin() const noexcept {
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+            if constexpr (JsoncIsOrdered) {
+                return self_.entry_begin();
+            } else {
+                return self_.begin();
+            }
+#else
+            return self_.begin();
+#endif
+        }
+        iterator end() const noexcept {
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+            if constexpr (JsoncIsOrdered) {
+                return self_.entry_end();
+            } else {
+                return self_.end();
+            }
+#else
+            return self_.end();
+#endif
+        }
 
     private:
         friend class basic_jsonc;
