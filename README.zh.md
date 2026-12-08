@@ -19,7 +19,7 @@ JSONC 是一个面向 C++23 的 JSON with Comments 库。
 - 可配置的错误处理模型：异常、std::expected 或无异常解析。
 - CMake 构建支持。
 - 支持将 C API 构建为静态库或动态库。
-- 默认使用通过 CMake 集成的 `tsl::ordered_map`，同时保留内置有序映射回退实现。
+- 默认使用内置有序映射，也可选择通过 CMake 集成的 `tsl::ordered_map`。
 
 ## 🧩 项目结构定位
 
@@ -78,14 +78,14 @@ JSONC 是一个面向 C++23 的 JSON with Comments 库。
 ### 📦 配置静态 C API 库
 
 ```bash
-cmake -S . -B build -DJSONC_BUILD_C_API=ON -DJSONC_LIBRARY_KIND=static -DJSONC_ENABLE_TEST=OFF
+cmake -S . -B build -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=OFF -DJSONC_ENABLE_TEST=OFF
 cmake --build build --config Release
 ```
 
 ### 🔌 配置动态 C API 库
 
 ```bash
-cmake -S . -B build-shared -DJSONC_BUILD_C_API=ON -DJSONC_LIBRARY_KIND=shared -DJSONC_ENABLE_TEST=OFF
+cmake -S . -B build-shared -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=ON -DJSONC_ENABLE_TEST=OFF
 cmake --build build-shared --config Release
 ```
 
@@ -106,16 +106,16 @@ ctest --test-dir build-test -C Release --output-on-failure
 ### 🔧 重要的 CMake 选项
 
 - `JSONC_BUILD_C_API=ON|OFF`：是否构建编译型 C API 库。
-- `JSONC_LIBRARY_KIND=static|shared`：选择库类型。
-- `JSONC_ENABLE_TEST=ON|OFF`：启用示例目标 `jsonc_example` 和错误处理测试。
-- `JSONC_USE_TSL_ORDERED_MAP=ON|OFF`：默认使用 CMake FetchContent 引入的 `tsl::ordered_map`；关闭后使用内置有序映射实现。
+- `JSONC_BUILD_SHARED_LIBRARY=ON|OFF`：启用时将 C API 构建为动态库，否则构建为静态库。
+- `JSONC_ENABLE_TEST=ON|OFF`：启用示例目标 `libjsonc_example` 和错误处理测试。
+- `JSONC_USE_TSL_ORDERED_MAP=ON|OFF`：启用通过 CMake FetchContent 引入的 `tsl::ordered_map`；默认为 `OFF`，使用内置有序映射。
 
 CMake 中可用的目标为：
 
-- `JSONC::jsonc`：纯头文件 C++ 目标。
-- `JSONC::capi`：编译型 C API 目标，仅在 `JSONC_BUILD_C_API=ON` 时可用。
+- `libjsonc::libjsonc`：纯头文件 C++ 目标。
+- `libjsonc::capi`：编译型 C API 目标，仅在 `JSONC_BUILD_C_API=ON` 时可用。
 
-当构建动态 C API 库时，构建脚本会将生成的二进制复制到 `bin/jsonc-<platform>-<arch>`，并在 `artifacts` 中生成 zip 包。
+C API 库名为 `libjsonc`（例如 `libjsonc.so`、`libjsonc.dylib` 或 `libjsonc.dll`）。构建动态库时，构建脚本会在 `artifacts` 中生成 zip 包，其中 `include/sculk/cjsonc` 包含 C 头文件，`lib` 包含链接库，`bin` 包含动态库。Windows 下编译使用动态库的程序时需定义 `JSONC_DLL`，并确保运行时能找到 DLL；其他平台的动态库同时位于 `lib` 和 `bin`。
 
 ## 🔗 在其他 CMake 工程中使用
 
@@ -123,14 +123,14 @@ CMake 中可用的目标为：
 
 ```cmake
 add_subdirectory(path/to/JSONC)
-target_link_libraries(your_target PRIVATE JSONC::jsonc)
+target_link_libraries(your_target PRIVATE libjsonc::libjsonc)
 ```
 
 对于编译型 C API：
 
 ```cmake
 add_subdirectory(path/to/JSONC)
-target_link_libraries(your_target PRIVATE JSONC::capi)
+target_link_libraries(your_target PRIVATE libjsonc::capi)
 ```
 
 ## 🧾 C++ 示例

@@ -43,6 +43,22 @@ jobs:
         run: cmake --build build --config Release
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Configure shared C API
+        if: matrix.backend == 'builtin'
+        run: cmake -S . -B build-shared -G Ninja "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
+      - name: Build and test shared C API
+        if: matrix.backend == 'builtin'
+        run: |
+          cmake --build build-shared --config Release --target libjsonc_c_api_test libjsonc_c_api_buffer_error_test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir build-shared -C Release --output-on-failure -R "^libjsonc_c_api"
+      - name: Upload shared C API package
+        if: matrix.backend == 'builtin'
+        uses: actions/upload-artifact@v4
+        with:
+          name: libjsonc-windows-${{ matrix.arch }}-${{ github.sha }}
+          path: artifacts/libjsonc-*.zip
+          if-no-files-found: error
 
   build-linux:
     name: Linux ${{ matrix.arch }} / ${{ matrix.backend }}
@@ -82,3 +98,68 @@ jobs:
         run: cmake --build build --config Release
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Configure shared C API
+        if: matrix.backend == 'builtin'
+        run: cmake -S . -B build-shared -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
+      - name: Build and test shared C API
+        if: matrix.backend == 'builtin'
+        run: |
+          cmake --build build-shared --config Release --target libjsonc_c_api_test libjsonc_c_api_buffer_error_test
+          ctest --test-dir build-shared -C Release --output-on-failure -R "^libjsonc_c_api"
+      - name: Upload shared C API package
+        if: matrix.backend == 'builtin'
+        uses: actions/upload-artifact@v4
+        with:
+          name: libjsonc-linux-${{ matrix.arch }}-${{ github.sha }}
+          path: artifacts/libjsonc-*.zip
+          if-no-files-found: error
+
+  build-macos:
+    name: macOS ${{ matrix.arch }} / ${{ matrix.backend }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: x64
+            backend: tsl
+          - runner: macos-15-intel
+            arch: x64
+            backend: builtin
+          - runner: macos-15
+            arch: arm64
+            backend: tsl
+          - runner: macos-15
+            arch: arm64
+            backend: builtin
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select backend
+        run: |
+          if [ "${{ matrix.backend }}" = "tsl" ]; then
+            echo "JSONC_USE_TSL_ORDERED_MAP=ON" >> "$GITHUB_ENV"
+          else
+            echo "JSONC_USE_TSL_ORDERED_MAP=OFF" >> "$GITHUB_ENV"
+          fi
+      - name: Configure CMake
+        run: cmake -S . -B build -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP="$JSONC_USE_TSL_ORDERED_MAP"
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Configure shared C API
+        if: matrix.backend == 'builtin'
+        run: cmake -S . -B build-shared -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
+      - name: Build and test shared C API
+        if: matrix.backend == 'builtin'
+        run: |
+          cmake --build build-shared --config Release --target libjsonc_c_api_test libjsonc_c_api_buffer_error_test
+          ctest --test-dir build-shared -C Release --output-on-failure -R "^libjsonc_c_api"
+      - name: Upload shared C API package
+        if: matrix.backend == 'builtin'
+        uses: actions/upload-artifact@v4
+        with:
+          name: libjsonc-macos-${{ matrix.arch }}-${{ github.sha }}
+          path: artifacts/libjsonc-*.zip
+          if-no-files-found: error

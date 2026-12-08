@@ -19,7 +19,7 @@ The repository uses CMake build system.
 - Configurable error model: exceptions, std::expected, or no-exception parsing.
 - CMake build support.
 - Optional static and shared library outputs for the C API.
-- `tsl::ordered_map` by default for insertion-ordered objects, with a built-in fallback.
+- Built-in insertion-ordered objects by default, with optional `tsl::ordered_map` support.
 
 ## 🧩 Project Model
 
@@ -78,14 +78,14 @@ No compilation step is required unless you need the C API library.
 ### 📦 Configure a Static C API Library Build
 
 ```bash
-cmake -S . -B build -DJSONC_BUILD_C_API=ON -DJSONC_LIBRARY_KIND=static -DJSONC_ENABLE_TEST=OFF
+cmake -S . -B build -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=OFF -DJSONC_ENABLE_TEST=OFF
 cmake --build build --config Release
 ```
 
 ### 🔌 Configure a Shared C API Library Build
 
 ```bash
-cmake -S . -B build-shared -DJSONC_BUILD_C_API=ON -DJSONC_LIBRARY_KIND=shared -DJSONC_ENABLE_TEST=OFF
+cmake -S . -B build-shared -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=ON -DJSONC_ENABLE_TEST=OFF
 cmake --build build-shared --config Release
 ```
 
@@ -106,16 +106,16 @@ ctest --test-dir build-test -C Release --output-on-failure
 ### 🔧 Important CMake Options
 
 - `JSONC_BUILD_C_API=ON|OFF`: builds or skips the compiled C API library.
-- `JSONC_LIBRARY_KIND=static|shared`: selects the library type.
-- `JSONC_ENABLE_TEST=ON|OFF`: enables the `jsonc_example` target and error-handling tests.
-- `JSONC_USE_TSL_ORDERED_MAP=ON|OFF`: uses the `tsl::ordered_map` dependency fetched by CMake by default; disable it to use the built-in ordered-map fallback.
+- `JSONC_BUILD_SHARED_LIBRARY=ON|OFF`: builds the C API as a shared library when enabled; otherwise it is static.
+- `JSONC_ENABLE_TEST=ON|OFF`: enables the `libjsonc_example` target and error-handling tests.
+- `JSONC_USE_TSL_ORDERED_MAP=ON|OFF`: enables the `tsl::ordered_map` dependency fetched by CMake; defaults to `OFF` and uses the built-in ordered map.
 
 The CMake targets are:
 
-- `JSONC::jsonc`: header-only C++ target.
-- `JSONC::capi`: compiled C API target, available when `JSONC_BUILD_C_API=ON`.
+- `libjsonc::libjsonc`: header-only C++ target.
+- `libjsonc::capi`: compiled C API target, available when `JSONC_BUILD_C_API=ON`.
 
-When building the shared C API library, the build copies the produced binary to `bin/jsonc-<platform>-<arch>` and creates a zip package in `artifacts`.
+The C API library is named `libjsonc` (for example, `libjsonc.so`, `libjsonc.dylib`, or `libjsonc.dll`). When building it as a shared library, the build creates a zip package in `artifacts` with C headers in `include/sculk/cjsonc`, the link library in `lib`, and the shared binary in `bin`. On Windows, define `JSONC_DLL` when compiling against the shared library and make the DLL available at runtime. On other platforms, the shared library appears in both `lib` and `bin`.
 
 ## 🔗 Use from Another CMake Project
 
@@ -123,14 +123,14 @@ For header-only C++ usage:
 
 ```cmake
 add_subdirectory(path/to/JSONC)
-target_link_libraries(your_target PRIVATE JSONC::jsonc)
+target_link_libraries(your_target PRIVATE libjsonc::libjsonc)
 ```
 
 For the compiled C API library:
 
 ```cmake
 add_subdirectory(path/to/JSONC)
-target_link_libraries(your_target PRIVATE JSONC::capi)
+target_link_libraries(your_target PRIVATE libjsonc::capi)
 ```
 
 ## 🧾 C++ Example
