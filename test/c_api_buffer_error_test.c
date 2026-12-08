@@ -5,7 +5,10 @@
 
 #include <string.h>
 
-#define CHECK(expression) do { if (!(expression)) { return __LINE__; } } while (0)
+#define CHECK(expression)                                                                                                                            \
+    do {                                                                                                                                             \
+        if (!(expression)) { return __LINE__; }                                                                                                      \
+    } while (0)
 
 int main(void) {
     jsonc_object_t object = jsonc_create_object();
@@ -18,13 +21,13 @@ int main(void) {
     jsonc_object_set_string(object, "other", "value");
     CHECK(strcmp(jsonc_get_last_error(), "value must not be NULL") == 0);
 
-    char short_buffer[2] = { 'x', 'x' };
-    size_t required = jsonc_object_dump(object, short_buffer, sizeof(short_buffer), 0, false, true, true);
+    char   short_buffer[2] = {'x', 'x'};
+    size_t required        = jsonc_object_dump(object, short_buffer, sizeof(short_buffer), 0, false, true, true);
     CHECK(required > strlen(short_buffer));
     CHECK(short_buffer[sizeof(short_buffer) - 1] == '\0');
     CHECK(jsonc_object_dump(object, NULL, 0, 0, false, true, true) == required);
 
-    char empty_comment[1] = { 'x' };
+    char empty_comment[1] = {'x'};
     CHECK(jsonc_object_get_value_comments_before(object, empty_comment, sizeof(empty_comment), "text") == 0);
     CHECK(empty_comment[0] == '\0');
 
@@ -34,7 +37,7 @@ int main(void) {
     jsonc_array_add_string(array, NULL);
     CHECK(strcmp(jsonc_get_last_error(), "value must not be NULL") == 0);
     CHECK(jsonc_array_get_size(array) == 1);
-    char empty_array_comment[1] = { 'x' };
+    char empty_array_comment[1] = {'x'};
     CHECK(jsonc_array_get_comments_after(array, empty_array_comment, sizeof(empty_array_comment), 0) == 0);
     CHECK(empty_array_comment[0] == '\0');
 
@@ -43,7 +46,7 @@ int main(void) {
     jsonc_variant_set_comments_before(variant, "// kept");
     jsonc_variant_set_comments_before(variant, NULL);
     CHECK(strcmp(jsonc_get_last_error(), "comments must not be NULL") == 0);
-    char comments[16] = { 0 };
+    char comments[16] = {0};
     CHECK(jsonc_variant_get_comments_before(variant, comments, sizeof(comments)) == strlen("// kept"));
     CHECK(strcmp(comments, "// kept") == 0);
 

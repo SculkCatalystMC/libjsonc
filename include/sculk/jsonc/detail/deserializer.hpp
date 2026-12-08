@@ -14,7 +14,7 @@
 #include <cstdlib>
 #endif
 
-namespace sculk::jsonc::inline abi_v1_4_1::detail {
+namespace sculk::jsonc::inline abi_v2_0_0::detail {
 
 /**
  * Dispatch one value from @p str after its leading comments have been extracted.
@@ -182,9 +182,15 @@ inline bool extract_comments(std::string_view& s, std::vector<std::string>& comm
         if constexpr (A) {
 #ifdef JSONC_NO_EXCEPTION
             if (!comment) { return false; }
-            if (!ignore_comments) { comments.append_range(parse_comments(*comment)); }
+            if (!ignore_comments) {
+                auto parsed = parse_comments(*comment);
+                comments.insert(comments.end(), parsed.begin(), parsed.end());
+            }
 #else
-            if (!ignore_comments) { comments.append_range(parse_comments(comment)); }
+            if (!ignore_comments) {
+                auto parsed = parse_comments(comment);
+                comments.insert(comments.end(), parsed.begin(), parsed.end());
+            }
 #endif
         } else {
 #ifdef JSONC_NO_EXCEPTION
@@ -215,9 +221,15 @@ inline bool extarct_comma_back_comments(std::string_view& s, std::vector<std::st
         if constexpr (A) {
 #ifdef JSONC_NO_EXCEPTION
             if (!comment) { return false; }
-            if (!ignore_comments) { comments.append_range(parse_comments(*comment)); }
+            if (!ignore_comments) {
+                auto parsed = parse_comments(*comment);
+                comments.insert(comments.end(), parsed.begin(), parsed.end());
+            }
 #else
-            if (!ignore_comments) { comments.append_range(parse_comments(comment)); }
+            if (!ignore_comments) {
+                auto parsed = parse_comments(comment);
+                comments.insert(comments.end(), parsed.begin(), parsed.end());
+            }
 #endif
         } else {
 #ifdef JSONC_NO_EXCEPTION
@@ -853,4 +865,4 @@ inline JSONC_PARSE_RESULT(
     return parse_basic_jsonc_impl<B, A>(str, std::move(comments_before), allow_trailing_comma, ignore_comments, float_keep_precision);
 }
 
-} // namespace sculk::jsonc::inline abi_v1_4_1::detail
+} // namespace sculk::jsonc::inline abi_v2_0_0::detail

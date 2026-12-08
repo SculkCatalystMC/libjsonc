@@ -8,11 +8,16 @@
 #pragma once
 #include <list>
 #include <map>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <utility>
 
-namespace sculk::jsonc::inline abi_v1_4_1::detail {
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+#include <tsl/ordered_map.h>
+#endif
+
+namespace sculk::jsonc::inline abi_v2_0_0::detail {
 
 struct string_hash {
     using is_transparent = void;
@@ -32,6 +37,117 @@ using string_hash_map = std::unordered_map<std::string, T, string_hash, string_e
 template <typename T>
 using string_map = std::map<std::string, T, std::less<>>;
 
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+template <typename T>
+class ordered_string_map {
+private:
+    using base_type = tsl::ordered_map<std::string, std::unique_ptr<T>, string_hash, string_equal>;
+
+public:
+    using iterator               = base_type::iterator;
+    using const_iterator         = base_type::const_iterator;
+    using reverse_iterator       = base_type::reverse_iterator;
+    using const_reverse_iterator = base_type::const_reverse_iterator;
+
+    ordered_string_map() = default;
+    ordered_string_map(std::initializer_list<std::pair<std::string, T>> values) {
+        for (const auto& [key, value] : values) { try_emplace(key, value); }
+    }
+    ordered_string_map(const ordered_string_map& other) {
+        for (auto it = other.base_.begin(); it != other.base_.end(); ++it) { try_emplace(it.key(), *it.value()); }
+    }
+    ordered_string_map(ordered_string_map&&) noexcept = default;
+    ordered_string_map& operator=(const ordered_string_map& other) {
+        if (this != &other) {
+            clear();
+            for (auto it = other.base_.begin(); it != other.base_.end(); ++it) { try_emplace(it.key(), *it.value()); }
+        }
+        return *this;
+    }
+    ordered_string_map& operator=(ordered_string_map&& other) noexcept {
+        if (this != &other) {
+            clear();
+            base_ = std::move(other.base_);
+        }
+        return *this;
+    }
+
+    ~ordered_string_map() { clear(); }
+
+    [[nodiscard]] std::size_t size() const noexcept { return base_.size(); }
+    [[nodiscard]] bool        empty() const noexcept { return base_.empty(); }
+
+    [[nodiscard]] bool contains(std::string_view key) const { return base_.find(key) != base_.end(); }
+
+    [[nodiscard]] bool erase(std::string_view key) {
+        auto it = base_.find(key);
+        if (it == base_.end()) { return false; }
+        return base_.erase(key) != 0;
+    }
+
+    [[nodiscard]] iterator find(std::string_view key) { return base_.find(key); }
+
+    [[nodiscard]] const_iterator find(std::string_view key) const { return base_.find(key); }
+
+    template <typename... MappedArgs>
+    std::pair<iterator, bool> try_emplace(std::string_view key, MappedArgs&&... mapped_args) {
+        auto existing = base_.find(key);
+        if (existing != base_.end()) { return {existing, false}; }
+        std::unique_ptr<T> value;
+#ifdef JSONC_NO_EXCEPTION
+        T* raw;
+        if constexpr (sizeof...(MappedArgs) == 0) {
+            raw = new (std::nothrow) T();
+        } else {
+            raw = new (std::nothrow) T(std::forward<MappedArgs>(mapped_args)...);
+        }
+        if (raw == nullptr) { std::abort(); }
+        value.reset(raw);
+#else
+        if constexpr (sizeof...(MappedArgs) == 0) {
+            value = std::make_unique<T>();
+        } else {
+            value = std::make_unique<T>(std::forward<MappedArgs>(mapped_args)...);
+        }
+#endif
+        auto inserted = base_.try_emplace(std::string(key), std::move(value));
+        return inserted;
+    }
+
+    [[nodiscard]] iterator       begin() noexcept { return base_.begin(); }
+    [[nodiscard]] iterator       end() noexcept { return base_.end(); }
+    [[nodiscard]] const_iterator begin() const noexcept { return base_.begin(); }
+    [[nodiscard]] const_iterator end() const noexcept { return base_.end(); }
+    [[nodiscard]] const_iterator cbegin() const noexcept { return base_.cbegin(); }
+    [[nodiscard]] const_iterator cend() const noexcept { return base_.cend(); }
+
+    [[nodiscard]] reverse_iterator       rbegin() noexcept { return base_.rbegin(); }
+    [[nodiscard]] reverse_iterator       rend() noexcept { return base_.rend(); }
+    [[nodiscard]] const_reverse_iterator rbegin() const noexcept { return base_.rbegin(); }
+    [[nodiscard]] const_reverse_iterator rend() const noexcept { return base_.rend(); }
+    [[nodiscard]] const_reverse_iterator crbegin() const noexcept { return base_.crbegin(); }
+    [[nodiscard]] const_reverse_iterator crend() const noexcept { return base_.crend(); }
+
+    void clear() noexcept { base_.clear(); }
+
+    [[nodiscard]] const std::string& key_index(std::size_t index) const noexcept {
+        if (index >= base_.size()) { std::abort(); }
+        return base_.nth(index)->first;
+    }
+
+    [[nodiscard]] bool operator==(const ordered_string_map& other) const {
+        if (base_.size() != other.base_.size()) { return false; }
+        for (auto it = base_.begin(); it != base_.end(); ++it) {
+            auto other_it = other.base_.find(it.key());
+            if (other_it == other.base_.end() || !(*it.value() == *other_it.value())) { return false; }
+        }
+        return true;
+    }
+
+private:
+    base_type base_{};
+};
+#else
 template <typename T>
 class ordered_string_map {
 private:
@@ -134,5 +250,6 @@ private:
     storage_type storage_;
     entry_type   entry_;
 };
+#endif
 
-} // namespace sculk::jsonc::inline abi_v1_4_1::detail
+} // namespace sculk::jsonc::inline abi_v2_0_0::detail

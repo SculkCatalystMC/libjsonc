@@ -19,6 +19,7 @@ The repository uses CMake build system.
 - Configurable error model: exceptions, std::expected, or no-exception parsing.
 - CMake build support.
 - Optional static and shared library outputs for the C API.
+- `tsl::ordered_map` by default for insertion-ordered objects, with a built-in fallback.
 
 ## 🧩 Project Model
 
@@ -107,6 +108,7 @@ ctest --test-dir build-test -C Release --output-on-failure
 - `JSONC_BUILD_C_API=ON|OFF`: builds or skips the compiled C API library.
 - `JSONC_LIBRARY_KIND=static|shared`: selects the library type.
 - `JSONC_ENABLE_TEST=ON|OFF`: enables the `jsonc_example` target and error-handling tests.
+- `JSONC_USE_TSL_ORDERED_MAP=ON|OFF`: uses the `tsl::ordered_map` dependency fetched by CMake by default; disable it to use the built-in ordered-map fallback.
 
 The CMake targets are:
 

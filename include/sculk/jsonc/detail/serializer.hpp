@@ -8,7 +8,7 @@
 #pragma once
 #include "type.hpp"
 
-namespace sculk::jsonc::inline abi_v1_4_1::detail {
+namespace sculk::jsonc::inline abi_v2_0_0::detail {
 
 /**
  * Format comment lines for insertion into serialized output.
@@ -265,6 +265,17 @@ dump_typed(const typename basic_jsonc<B, A>::object_type& val, bool ensure_ascii
     if (line_feed && val.size() > 0) { result += '\n'; }
 
     for (auto& [k, v] : val) {
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+        auto& value_json = [&]() -> decltype(auto) {
+            if constexpr (B) {
+                return *v;
+            } else {
+                return v;
+            }
+        }();
+#else
+        auto& value_json = v;
+#endif
         i--;
         if (line_feed) { result += indent_space; }
 
@@ -299,20 +310,20 @@ dump_typed(const typename basic_jsonc<B, A>::object_type& val, bool ensure_ascii
 
         std::string value{};
         if constexpr (A) {
-            if (!ignore_comments && v.has_before_comments()) {
-                value += format_comments(v.before_comments(), indent_space, true, multi_line_comments_format);
+            if (!ignore_comments && value_json.has_before_comments()) {
+                value += format_comments(value_json.before_comments(), indent_space, true, multi_line_comments_format);
                 if (line_feed) { value.push_back(' '); }
             }
         }
-        value  += v.dump(indent, ensure_ascii, ignore_comments, multi_line_comments_format, false);
+        value  += value_json.dump(indent, ensure_ascii, ignore_comments, multi_line_comments_format, false);
         result += fix_indent(value, indent_space);
 
         if (i > 0) { result.push_back(','); }
 
         if constexpr (A) {
-            if (!ignore_comments && v.has_after_comments()) {
+            if (!ignore_comments && value_json.has_after_comments()) {
                 if (line_feed) { result.push_back(' '); }
-                result += format_comments(v.after_comments(), indent_space, !line_feed, multi_line_comments_format);
+                result += format_comments(value_json.after_comments(), indent_space, !line_feed, multi_line_comments_format);
                 if (line_feed) { result.pop_back(); }
             }
         }
@@ -344,4 +355,4 @@ inline std::string dump_typed(basic_high_precision_float val, bool, int, bool, b
     return val.view_;
 }
 
-} // namespace sculk::jsonc::inline abi_v1_4_1::detail
+} // namespace sculk::jsonc::inline abi_v2_0_0::detail

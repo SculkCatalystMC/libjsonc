@@ -23,23 +23,39 @@
 
 
 #ifndef JSONC_NO_EXCEPTION
-namespace sculk::jsonc::inline abi_v1_4_1::detail {
+namespace sculk::jsonc::inline abi_v2_0_0::detail {
 
+/**
+ * Exception reported for an out-of-range index when exceptions are enabled.
+ * The inherited std::runtime_error constructors accept the diagnostic message.
+ */
 class out_of_range : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;
 };
 
+/**
+ * Exception reported when an operation is incompatible with a value's type.
+ * The inherited std::runtime_error constructors accept the diagnostic message.
+ */
 class type_error : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;
 };
 
+/**
+ * Exception reported when an object key or its comment record is unavailable.
+ * The inherited std::runtime_error constructors accept the diagnostic message.
+ */
 class key_error : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;
 };
 
+/**
+ * Exception reported for malformed input when exceptions are enabled.
+ * The inherited std::runtime_error constructors accept the diagnostic message.
+ */
 class parse_error : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;
@@ -47,29 +63,37 @@ public:
 
 #define JSONC_DETAIL_THROW_EXCEPTION(TYPE, EXCEPTION) throw TYPE(EXCEPTION)
 
-#define JSONC_RESULT(...)       __VA_ARGS__
+#define JSONC_RESULT(...)             __VA_ARGS__
 #define JSONC_DETAIL_MAKE_RESULT(...) __VA_ARGS__
 #define JSONC_DETAIL_MAKE_VOID_RESULT()
 
-} // namespace sculk::jsonc::inline abi_v1_4_1::detail
+} // namespace sculk::jsonc::inline abi_v2_0_0::detail
 #else
 #ifdef JSONC_USE_EXPECTED
-namespace sculk::jsonc::inline abi_v1_4_1::detail {
+namespace sculk::jsonc::inline abi_v2_0_0::detail {
 
+/** Error categories returned by expected-mode operations. */
 enum class error_code : std::uint8_t {
-    out_of_range = 0,
-    type_error   = 1,
-    key_error    = 2,
-    parse_error  = 3,
+    out_of_range = 0, ///< An index is outside the valid range.
+    type_error   = 1, ///< The value has an incompatible type.
+    key_error    = 2, ///< A required key or key-comment record is absent.
+    parse_error  = 3, ///< Input could not be parsed.
 };
 
 #ifndef JSONC_EXPECTED_NO_DETAIL_INFO
-/// Error category and descriptive message returned in expected mode.
+/**
+ * Error information returned by expected-mode operations.
+ * The message is owned by this object and remains valid for its lifetime.
+ */
 struct ErrorInfo {
-    error_code  mErrorCode;
-    std::string mErrorInfo;
+    error_code  mErrorCode; ///< Category of the failed operation.
+    std::string mErrorInfo; ///< Owned descriptive diagnostic.
 
-    /// Copy the diagnostic text and retain the specified error category.
+    /**
+     * Construct an error with an owned copy of its diagnostic.
+     * @param error_code Category of the failed operation.
+     * @param error_info Diagnostic text to copy.
+     */
     explicit ErrorInfo(error_code error_code, std::string_view error_info) : mErrorCode(error_code), mErrorInfo(error_info) {}
 };
 #define JSONC_DETAIL_THROW_EXCEPTION(TYPE, EXCEPTION) return std::unexpected(ErrorInfo(error_code::TYPE, EXCEPTION))
@@ -78,11 +102,20 @@ using ErrorInfo = error_code;
 #define JSONC_DETAIL_THROW_EXCEPTION(TYPE, EXCEPTION) return std::unexpected(error_code::TYPE)
 #endif
 
+/**
+ * Result type used when JSONC_USE_EXPECTED is enabled.
+ * @tparam T Success value type; references are represented by reference_wrapper
+ *           and do not extend the lifetime of the referenced object.
+ */
 template <typename T = void>
 using Result = std::expected<std::conditional_t<std::is_reference_v<T>, std::reference_wrapper<std::remove_reference_t<T>>, T>, ErrorInfo>;
 
-/// Wrap a value or lvalue reference in a successful result.
-/// Reference results borrow the original object and do not extend its lifetime.
+/**
+ * Construct a successful result from a value or lvalue reference.
+ * @tparam T Deduced value or reference type.
+ * @param t Value to forward; references remain borrowed.
+ * @return Successful result containing the value or reference wrapper.
+ */
 template <typename T>
     requires(!std::is_void_v<T>)
 [[nodiscard]] constexpr Result<T> make_result(T&& t) noexcept {
@@ -93,7 +126,11 @@ template <typename T>
         return Result<T>{std::forward<T>(t)};
     }
 }
-/// Construct a successful result for an operation returning no value.
+/**
+ * Construct a successful result for an operation returning no value.
+ * @tparam T Must be void.
+ * @return Successful void result.
+ */
 template <typename T = void>
     requires std::is_void_v<T>
 [[nodiscard]] constexpr Result<void> make_result() noexcept {
@@ -102,9 +139,9 @@ template <typename T = void>
 
 #define JSONC_DETAIL_MAKE_RESULT(...)   make_result(__VA_ARGS__)
 #define JSONC_DETAIL_MAKE_VOID_RESULT() make_result()
-#define JSONC_RESULT(...)         detail::Result<__VA_ARGS__>
+#define JSONC_RESULT(...)               detail::Result<__VA_ARGS__>
 
-} // namespace sculk::jsonc::inline abi_v1_4_1::detail
+} // namespace sculk::jsonc::inline abi_v2_0_0::detail
 
 #else
 #define JSONC_DETAIL_THROW_EXCEPTION(TYPE, EXCEPTION) std::abort()
@@ -120,8 +157,8 @@ template <typename T = void>
 #define JSONC_DETAIL_KEY_ERROR(ERROR)    JSONC_DETAIL_THROW_EXCEPTION(key_error, ERROR)
 #if !defined(JSONC_NO_EXCEPTION) || defined(JSONC_USE_EXPECTED)
 #define JSONC_DETAIL_PARSE_ERROR(ERROR) JSONC_DETAIL_THROW_EXCEPTION(parse_error, std::format("jsonc parse error: {}", ERROR))
-#define JSONC_PARSE_RESULT(...)   JSONC_RESULT(__VA_ARGS__)
+#define JSONC_PARSE_RESULT(...)         JSONC_RESULT(__VA_ARGS__)
 #else
 #define JSONC_DETAIL_PARSE_ERROR(ERROR) return std::unexpected("jsonc parse error: " ERROR)
-#define JSONC_PARSE_RESULT(...)   std::expected<__VA_ARGS__, std::string_view>
+#define JSONC_PARSE_RESULT(...)         std::expected<__VA_ARGS__, std::string_view>
 #endif

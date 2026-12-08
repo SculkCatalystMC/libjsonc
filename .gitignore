@@ -46,11 +46,6 @@
 /docs/
 /bin/
 /artifacts/
-
-# IDE files
 /.vscode/
 /.vs/
-
-
-# xmake
-/.xmake/
+/.test-matrix/

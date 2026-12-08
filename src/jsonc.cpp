@@ -15,9 +15,9 @@
 #include "sculk/cjsonc/jsonc.h"
 #include <cstring>
 
-#define JSONC_VERSION_MAJOR 1
-#define JSONC_VERSION_MINOR 4
-#define JSONC_VERSION_PATCH 1
+#define JSONC_VERSION_MAJOR 2
+#define JSONC_VERSION_MINOR 0
+#define JSONC_VERSION_PATCH 0
 
 #define JSONC_STRINGIZE_INNER(S) #S
 #define JSONC_STRINGIZE(S)       JSONC_STRINGIZE_INNER(S)

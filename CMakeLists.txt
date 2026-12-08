@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.10)
 
 project(jsonc VERSION 1.4.0 LANGUAGES CXX)
 
@@ -13,6 +13,7 @@ option(JSONC_BUILD_C_API "Build the compiled C API library" ON)
 option(JSONC_ENABLE_TEST "Build the test executable" OFF)
 option(JSONC_NO_EXCEPTION "Enable JSONC_NO_EXCEPTION macro" OFF)
 option(JSONC_USE_EXPECTED "Enable JSONC_USE_EXPECTED macro" OFF)
+option(JSONC_USE_TSL_ORDERED_MAP "Use tsl::ordered_map for ordered JSON objects" ON)
 
 if(NOT JSONC_LIBRARY_KIND STREQUAL "static" AND NOT JSONC_LIBRARY_KIND STREQUAL "shared")
 	message(FATAL_ERROR "JSONC_LIBRARY_KIND must be either 'static' or 'shared'.")
@@ -28,6 +29,21 @@ add_library(jsonc INTERFACE)
 add_library(jsonc::jsonc ALIAS jsonc)
 
 set(JSONC_PUBLIC_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include")
+
+if(JSONC_USE_TSL_ORDERED_MAP)
+	include(FetchContent)
+
+	FetchContent_Declare(
+		tsl_ordered_map
+		GIT_REPOSITORY https://github.com/Tessil/ordered-map.git
+		GIT_TAG v1.2.0
+		GIT_SHALLOW TRUE
+	)
+	FetchContent_MakeAvailable(tsl_ordered_map)
+
+	target_link_libraries(jsonc INTERFACE tsl::ordered_map)
+	target_compile_definitions(jsonc INTERFACE JSONC_USE_TSL_ORDERED_MAP)
+endif()
 
 if(NOT JSONC_BUILD_C_API)
 	# Keep C++ header layout while stripping C API headers from consumers.
@@ -109,11 +125,19 @@ if(JSONC_BUILD_C_API)
 
 	if(MSVC)
 		target_compile_definitions(jsonc_capi PRIVATE NOMINMAX UNICODE)
-		string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS ${CMAKE_CXX_FLAGS})
+		string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS_INIT "${CMAKE_CXX_FLAGS_INIT}")
+		string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+		string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
+		string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+		string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
+		string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS_MINSIZEREL "${CMAKE_CXX_FLAGS_MINSIZEREL}")
 		string(REPLACE "/Ob2" "" CMAKE_CXX_FLAGS_RELEASE ${CMAKE_CXX_FLAGS_RELEASE})
+		string(REPLACE "/GR" "" CMAKE_CXX_FLAGS ${CMAKE_CXX_FLAGS})
+		string(REPLACE "/W3" "" CMAKE_CXX_FLAGS ${CMAKE_CXX_FLAGS})
 		target_compile_options(jsonc_capi PRIVATE
 			/utf-8
 			/W4
+			/wd4530
 			/GR-
 			/EHs-c-
 			$<$<CONFIG:Release>:/O2>
@@ -183,6 +207,11 @@ if(JSONC_ENABLE_TEST)
 		target_include_directories(jsonc_error_modes_${jsonc_mode} PRIVATE "${JSONC_PUBLIC_INCLUDE_DIR}")
 		target_compile_features(jsonc_error_modes_${jsonc_mode} PRIVATE cxx_std_23)
 
+		if(JSONC_USE_TSL_ORDERED_MAP)
+			target_link_libraries(jsonc_error_modes_${jsonc_mode} PRIVATE tsl::ordered_map)
+			target_compile_definitions(jsonc_error_modes_${jsonc_mode} PRIVATE JSONC_USE_TSL_ORDERED_MAP)
+		endif()
+
 		if(jsonc_mode STREQUAL "no_exceptions")
 			target_compile_definitions(jsonc_error_modes_${jsonc_mode} PRIVATE JSONC_NO_EXCEPTION)
 		elseif(jsonc_mode STREQUAL "expected" OR jsonc_mode STREQUAL "expected_no_detail")
@@ -202,6 +231,27 @@ if(JSONC_ENABLE_TEST)
 		endif()
 
 		add_test(NAME jsonc_error_modes_${jsonc_mode} COMMAND jsonc_error_modes_${jsonc_mode})
+	endforeach()
+
+	add_executable(jsonc_ordered_map_lifetime tests/ordered_map_lifetime.cpp)
+	target_include_directories(jsonc_ordered_map_lifetime PRIVATE "${JSONC_PUBLIC_INCLUDE_DIR}")
+	target_compile_features(jsonc_ordered_map_lifetime PRIVATE cxx_std_23)
+
+	if(JSONC_USE_TSL_ORDERED_MAP)
+		target_link_libraries(jsonc_ordered_map_lifetime PRIVATE tsl::ordered_map)
+		target_compile_definitions(jsonc_ordered_map_lifetime PRIVATE JSONC_USE_TSL_ORDERED_MAP)
+	endif()
+
+	add_test(NAME jsonc_ordered_map_lifetime COMMAND jsonc_ordered_map_lifetime)
+
+	foreach(jsonc_value_type IN ITEMS ordered_json json ordered_jsonc jsonc)
+		foreach(jsonc_abort_case IN ITEMS key type range)
+			add_test(NAME jsonc_abort_${jsonc_value_type}_${jsonc_abort_case}
+				COMMAND ${CMAKE_COMMAND}
+				-DTEST_EXECUTABLE=$<TARGET_FILE:jsonc_error_modes_no_exceptions>
+				-DTEST_CASE=${jsonc_value_type}-${jsonc_abort_case}
+				-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/error_abort.cmake")
+		endforeach()
 	endforeach()
 
 	if(JSONC_BUILD_C_API)

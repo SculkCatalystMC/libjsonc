@@ -19,6 +19,7 @@ JSONC 是一个面向 C++23 的 JSON with Comments 库。
 - 可配置的错误处理模型：异常、std::expected 或无异常解析。
 - CMake 构建支持。
 - 支持将 C API 构建为静态库或动态库。
+- 默认使用通过 CMake 集成的 `tsl::ordered_map`，同时保留内置有序映射回退实现。
 
 ## 🧩 项目结构定位
 
@@ -107,6 +108,7 @@ ctest --test-dir build-test -C Release --output-on-failure
 - `JSONC_BUILD_C_API=ON|OFF`：是否构建编译型 C API 库。
 - `JSONC_LIBRARY_KIND=static|shared`：选择库类型。
 - `JSONC_ENABLE_TEST=ON|OFF`：启用示例目标 `jsonc_example` 和错误处理测试。
+- `JSONC_USE_TSL_ORDERED_MAP=ON|OFF`：默认使用 CMake FetchContent 引入的 `tsl::ordered_map`；关闭后使用内置有序映射实现。
 
 CMake 中可用的目标为：
 

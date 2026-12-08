@@ -15,7 +15,7 @@
 #include <vector>
 
 namespace sculk::jsonc {
-inline namespace abi_v1_4_1 {
+inline namespace abi_v2_0_0 {
 
 /// Discriminator for the stored JSON value, corresponding to type_variant alternatives.
 enum class value_type : std::uint8_t {
@@ -64,27 +64,55 @@ constexpr bool emplace_variant(Var& v, std::size_t idx) noexcept {
     return emplace_variant_impl(v, idx, std::make_index_sequence<N>{});
 }
 
-/// Owned textual representation of an integer; construction does not validate the text.
+/**
+ * Owned textual representation of an integer.
+ * The text is copied on construction and is not validated; equality compares the representation, not numeric value.
+ */
 struct basic_big_integer {
-    /// Construct with empty text.
+    /**
+     * Construct with an empty representation.
+     * @return A textual big-integer wrapper with no characters.
+     */
     basic_big_integer() noexcept = default;
-    /// Copy the representation from @p val.
+    /**
+     * Copy a textual representation.
+     * @param val Text to copy; the constructor does not validate numeric syntax.
+     * @return A wrapper owning a copy of @p val.
+     */
     basic_big_integer(std::string_view val) noexcept : view_(val) {}
-    /// Compare representations as strings, not as numeric values.
-    bool        operator==(const basic_big_integer& other) const noexcept { return view_ == other.view_; }
-    /// Owned representation.
+    /**
+     * Compare the stored representations.
+     * @param other Wrapper to compare with.
+     * @return `true` if the strings are identical; comparison is lexical, not numeric.
+     */
+    bool operator==(const basic_big_integer& other) const noexcept { return view_ == other.view_; }
+    /** Owned representation; may be empty or contain text that is not a valid integer. */
     std::string view_;
 };
 
-/// Owned textual representation of a float; construction does not validate the text.
+/**
+ * Owned textual representation of a floating-point number.
+ * The text is copied on construction and is not validated; equality compares the representation, not numeric value.
+ */
 struct basic_high_precision_float {
-    /// Construct with empty text.
+    /**
+     * Construct with an empty representation.
+     * @return A textual high-precision-float wrapper with no characters.
+     */
     basic_high_precision_float() noexcept = default;
-    /// Copy the representation from @p val.
+    /**
+     * Copy a textual representation.
+     * @param val Text to copy; the constructor does not validate numeric syntax.
+     * @return A wrapper owning a copy of @p val.
+     */
     basic_high_precision_float(std::string_view val) noexcept : view_(val) {}
-    /// Compare representations as strings, not as numeric values.
-    bool        operator==(const basic_high_precision_float& other) const noexcept { return view_ == other.view_; }
-    /// Owned representation.
+    /**
+     * Compare the stored representations.
+     * @param other Wrapper to compare with.
+     * @return `true` if the strings are identical; comparison is lexical, not numeric.
+     */
+    bool operator==(const basic_high_precision_float& other) const noexcept { return view_ == other.view_; }
+    /** Owned representation; may be empty or contain text that is not a valid float. */
     std::string view_;
 };
 
@@ -96,107 +124,255 @@ struct basic_high_precision_float {
  * JSONC_RESULT operations report errors by exception, std::expected, or abort,
  * depending on configuration. References and iterators borrow this value and
  * can be invalidated by destruction or mutations of their underlying storage.
+ *
+ * Error handling:
+ * - With exceptions enabled, documented error conditions throw the corresponding
+ *   detail::type_error, detail::key_error, detail::out_of_range, or detail::parse_error.
+ * - With JSONC_USE_EXPECTED, JSONC_RESULT and JSONC_PARSE_RESULT operations report
+ *   errors as std::unexpected with the matching error_code (directly when
+ *   JSONC_EXPECTED_NO_DETAIL_INFO is set, otherwise inside ErrorInfo).
+ *   Conversion operators have no result channel and abort when conversion fails.
+ * - With JSONC_NO_EXCEPTION and without JSONC_USE_EXPECTED, type/key/range error
+ *   macros and failed conversion operators abort. Parse errors instead use
+ *   JSONC_PARSE_RESULT's std::expected<basic_jsonc, std::string_view> error value.
  */
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
 class basic_jsonc {
 public:
-    /// Object storage. Iteration yields key/value pairs in the configured order.
+    /**
+     * Object storage with the configured key-ordering policy.
+     * Its iterator aliases are the concrete underlying map iterator types, not
+     * value iterators. With JSONC_USE_TSL_ORDERED_MAP and ordered storage, the
+     * map stores `basic_jsonc*`; TSL iterators expose keys through `key()` and
+     * the mapped pointer through `value()`. Other backends expose their native
+     * map/list entry representation. Use basic_jsonc::items() when iterating
+     * object entries through a JSON value.
+     */
     class basic_object {
     public:
-        using map_type               = std::conditional_t<JsoncIsOrdered, ordered_string_map<basic_jsonc>, string_map<basic_jsonc>>; ///< Underlying map.
-        using jsonc_type             = basic_jsonc; ///< Member value type.
-        using iterator               = map_type::iterator; ///< Mutable member iterator.
-        using const_iterator         = map_type::const_iterator; ///< Const member iterator.
-        using reverse_iterator       = map_type::reverse_iterator; ///< Mutable reverse member iterator.
+        using map_type         = std::conditional_t<JsoncIsOrdered, ordered_string_map<basic_jsonc>, string_map<basic_jsonc>>; ///< Underlying map.
+        using jsonc_type       = basic_jsonc;                                                                                  ///< Member value type.
+        using iterator         = map_type::iterator;                     ///< Mutable member iterator.
+        using const_iterator   = map_type::const_iterator;               ///< Const member iterator.
+        using reverse_iterator = map_type::reverse_iterator;             ///< Mutable reverse member iterator.
         using const_reverse_iterator = map_type::const_reverse_iterator; ///< Const reverse member iterator.
 
     public:
-        /// Construct an empty object.
+        /**
+         * Construct an empty object.
+         * @return An object with no members.
+         */
         basic_object() = default;
-        /// Construct from @p val; for duplicate keys the first value is retained.
+        /**
+         * Construct an object from an initializer list.
+         * @param val Key/value pairs to copy into the object.
+         * @return An object containing the first occurrence of each key; later duplicates are ignored.
+         */
         basic_object(std::initializer_list<std::pair<std::string, basic_jsonc>> val);
 
-        /// Return the value at @p index, inserting null if absent.
+        /**
+         * Find or insert a member.
+         * @param index Key to find or insert.
+         * @return A mutable reference to the member value, inserting a null value when the key is absent.
+         * @note The reference is borrowed; object mutations may invalidate it according to the underlying map.
+         */
         [[nodiscard]] basic_jsonc& operator[](std::string_view index);
-        /// Return the value at @p index; report an error if absent.
+        /**
+         * Find a member without insertion.
+         * @param index Key to find.
+         * @return A borrowed const reference to the value.
+         * @throws detail::key_error if the key is absent and exceptions are enabled.
+         */
         [[nodiscard]] JSONC_RESULT(const basic_jsonc&) operator[](std::string_view index) const;
 
-        /// Return the value at @p index; report an error if absent.
+        /**
+         * Find a member without insertion.
+         * @param index Key to find.
+         * @return A mutable borrowed reference to the value.
+         * @throws detail::key_error if the key is absent and exceptions are enabled.
+         */
         [[nodiscard]] JSONC_RESULT(basic_jsonc&) at(std::string_view index);
-        /// Return the value at @p index, inserting a copy of @p default_value if absent.
+        /**
+         * Find a member or insert a copy of a fallback value.
+         * @param index Key to find or insert.
+         * @param default_value Value copied into the object when the key is absent.
+         * @return A mutable borrowed reference to the existing or inserted value.
+         */
         [[nodiscard]] basic_jsonc& at(std::string_view index, const basic_jsonc& default_value);
-        /// Return the value at @p index; report an error if absent.
+        /**
+         * Find a member without insertion.
+         * @param index Key to find.
+         * @return A borrowed const reference to the value.
+         * @throws detail::key_error if the key is absent and exceptions are enabled.
+         */
         [[nodiscard]] JSONC_RESULT(const basic_jsonc&) at(std::string_view index) const;
 
-        /// Return whether @p index is present.
+        /**
+         * Test whether a key is present.
+         * @param index Key to test.
+         * @return `true` if the object contains the key.
+         */
         [[nodiscard]] bool contains(std::string_view index) const noexcept;
-        /// Return whether @p index is present and has @p type.
+        /**
+         * Test whether a key is present and its value has a given type.
+         * @param index Key to test.
+         * @param type Required value discriminator.
+         * @return `true` if the key exists and its value has @p type.
+         */
         [[nodiscard]] bool contains(std::string_view index, value_type type) const noexcept;
 
-        /// Erase @p index and its key comments; return whether a value was erased.
+        /**
+         * Erase a member and any comments attached to its key.
+         * @param index Key to erase.
+         * @return `true` if a member with that key was erased; otherwise `false`.
+         */
         bool erase(std::string_view index) noexcept;
 
-        /// Return whether the object has no members.
+        /**
+         * Test whether the object has no members.
+         * @return `true` when the object is empty.
+         */
         [[nodiscard]] bool empty() const noexcept;
 
-        /// Remove all members and key comments.
+        /**
+         * Remove all members and key comments.
+         * @return No value.
+         */
         void clear() noexcept;
 
-        /// Return the number of members.
+        /**
+         * Get the number of members.
+         * @return The number of key/value pairs.
+         */
         [[nodiscard]] std::size_t size() const noexcept;
 
-        /// Serialize the object; options have the same meaning as basic_jsonc::dump().
+        /**
+         * Serialize this object.
+         * @param indent Spaces per nesting level; a negative value selects compact output.
+         * @param ensure_ascii Escape non-ASCII characters.
+         * @param ignore_comments Omit stored comments.
+         * @param multi_line_comments_format Format multiple comments as a multiline block.
+         * @return The serialized object text.
+         */
         [[nodiscard]] std::string
         dump(int indent = 4, bool ensure_ascii = false, bool ignore_comments = false, bool multi_line_comments_format = true) const;
 
-        /// Return the key at iteration position @p index; @p index must be less than size().
+        /**
+         * Get the key at an iteration position.
+         * @param index Zero-based position; must be less than size().
+         * @return A borrowed reference to the key string.
+         * @pre @p index is less than size().
+         * @note The reference may be invalidated by object mutation.
+         */
         [[nodiscard]] const std::string& key_index(std::size_t index) const noexcept;
 
-        /// Return the mutable beginning of the member range.
+        /**
+         * Get the mutable beginning of the member range.
+         * @return An iterator to the first member, or end() when empty.
+         * @note Mutations may invalidate iterators according to the underlying map.
+         */
         [[nodiscard]] iterator begin() noexcept;
-        /// Return the mutable end of the member range.
+        /**
+         * Get the mutable end sentinel of the member range.
+         * @return An iterator one past the last member.
+         */
         [[nodiscard]] iterator end() noexcept;
 
-        /// Return the const beginning of the member range.
+        /**
+         * Get the const beginning of the member range.
+         * @return A const iterator to the first member, or end() when empty.
+         */
         [[nodiscard]] const_iterator begin() const noexcept;
-        /// Return the const end of the member range.
+        /**
+         * Get the const end sentinel of the member range.
+         * @return A const iterator one past the last member.
+         */
         [[nodiscard]] const_iterator end() const noexcept;
 
-        /// Return the const beginning of the member range.
+        /**
+         * Get the const beginning of the member range.
+         * @return A const iterator to the first member, or cend() when empty.
+         */
         [[nodiscard]] const_iterator cbegin() const noexcept;
-        /// Return the const end of the member range.
+        /**
+         * Get the const end sentinel of the member range.
+         * @return A const iterator one past the last member.
+         */
         [[nodiscard]] const_iterator cend() const noexcept;
 
-        /// Return the mutable beginning of the reverse member range.
+        /**
+         * Get the mutable beginning of the reverse member range.
+         * @return A reverse iterator to the last member, or rend() when empty.
+         */
         [[nodiscard]] reverse_iterator rbegin() noexcept;
-        /// Return the mutable end of the reverse member range.
+        /**
+         * Get the mutable reverse end sentinel.
+         * @return A reverse iterator one past the first member in reverse order.
+         */
         [[nodiscard]] reverse_iterator rend() noexcept;
 
-        /// Return the const beginning of the reverse member range.
+        /**
+         * Get the const beginning of the reverse member range.
+         * @return A const reverse iterator to the last member, or rend() when empty.
+         */
         [[nodiscard]] const_reverse_iterator rbegin() const noexcept;
-        /// Return the const end of the reverse member range.
+        /**
+         * Get the const reverse end sentinel.
+         * @return A const reverse iterator one past the first member in reverse order.
+         */
         [[nodiscard]] const_reverse_iterator rend() const noexcept;
 
-        /// Return the const beginning of the reverse member range.
+        /**
+         * Get the const beginning of the reverse member range.
+         * @return A const reverse iterator to the last member, or crend() when empty.
+         */
         [[nodiscard]] const_reverse_iterator crbegin() const noexcept;
-        /// Return the const end of the reverse member range.
+        /**
+         * Get the const reverse end sentinel.
+         * @return A const reverse iterator one past the first member in reverse order.
+         */
         [[nodiscard]] const_reverse_iterator crend() const noexcept;
 
-        /// Merge each member of @p other recursively; @p merge_list enables array union.
+        /**
+         * Merge members from another object recursively.
+         * @param other Object whose members are applied to this object.
+         * @param merge_list When true, arrays encountered during recursive merge are unioned; otherwise replaced.
+         * @return No value.
+         */
         void merge_patch(const basic_object& other, bool merge_list = false);
-        /// As above, reporting a type error if @p other is not an object.
+        /**
+         * Merge members from a JSON value.
+         * @param other Value that must contain an object.
+         * @param merge_list When true, arrays encountered during recursive merge are unioned; otherwise replaced.
+         * @return Success, or a configured error if @p other is not an object.
+         */
         JSONC_RESULT(void) merge_patch(const basic_jsonc& other, bool merge_list = false);
 
-        /// Copy comments from matching members of @p other, recursively for objects.
+        /**
+         * Copy key comments for matching members from another object.
+         * @param other Source object; nested object comments are merged recursively.
+         * @return No value.
+         */
         void merge_comments(const basic_object& other)
             requires(JsoncAllowComments);
-        /// Move member key/value comments before keys and process nested values.
+        /**
+         * Move each member's after-key comments before its key and normalize nested values.
+         * @return No value.
+         */
         void move_comments_to_before()
             requires(JsoncAllowComments);
 
-        /// Compare member storage with @p other; key comments are ignored.
+        /**
+         * Compare object members.
+         * @param other Object to compare against.
+         * @return `true` if the stored key/value members are equal, regardless of insertion order; key comments are ignored.
+         */
         [[nodiscard]] bool operator==(const basic_object& other) const;
-        /// Compare with @p other if it holds an object; otherwise return false.
+        /**
+         * Compare against a JSON value.
+         * @param other Value to compare.
+         * @return `true` if @p other holds an equal object; `false` for other JSON types.
+         */
         [[nodiscard]] bool operator==(const basic_jsonc& other) const;
 
         /**
@@ -208,74 +384,172 @@ public:
          * Returned references borrow the object and may be invalidated by mutation.
          * @{
          */
-        /// Return whether @p index has any before-key comments.
+        /**
+         * Test whether a key has before-key comments.
+         * @param index Key whose comment record is queried.
+         * @return `true` if the record exists and its before-comment list is nonempty.
+         */
         [[nodiscard]] bool has_key_before_comments(std::string_view index) const noexcept
             requires(JsoncAllowComments);
-        /// Return whether @p index has any after-key comments.
+        /**
+         * Test whether a key has after-key comments.
+         * @param index Key whose comment record is queried.
+         * @return `true` if the record exists and its after-comment list is nonempty.
+         */
         [[nodiscard]] bool has_key_after_comments(std::string_view index) const noexcept
             requires(JsoncAllowComments);
 
-        /// Return a mutable reference to the before-key comments for @p index.
+        /**
+         * Access or create a key's before-comment list.
+         * @param index Key whose comment list is accessed.
+         * @return A mutable reference to the list, creating a record even when the key is not a member.
+         * @note The reference is borrowed and may be invalidated by comment-map mutation or object destruction.
+         */
         [[nodiscard]] std::vector<std::string>& key_before_comments(std::string_view index)
             requires(JsoncAllowComments);
-        /// Return a const reference to the before-key comments for @p index.
+        /**
+         * Access an existing key's before-comment list.
+         * @param index Key whose comment list is accessed.
+         * @return A borrowed const reference to the stored list.
+         * @throws detail::key_error if no comment record exists and exceptions are enabled.
+         */
         [[nodiscard]] JSONC_RESULT(const std::vector<std::string>&) key_before_comments(std::string_view index) const
             requires(JsoncAllowComments);
 
-        /// Return a mutable reference to the after-key comments for @p index.
+        /**
+         * Access or create a key's after-comment list.
+         * @param index Key whose comment list is accessed.
+         * @return A mutable reference to the list, creating a record even when the key is not a member.
+         * @note The reference is borrowed and may be invalidated by comment-map mutation or object destruction.
+         */
         [[nodiscard]] std::vector<std::string>& key_after_comments(std::string_view index)
             requires(JsoncAllowComments);
-        /// Return a const reference to the after-key comments for @p index.
+        /**
+         * Access an existing key's after-comment list.
+         * @param index Key whose comment list is accessed.
+         * @return A borrowed const reference to the stored list.
+         * @throws detail::key_error if no comment record exists and exceptions are enabled.
+         */
         [[nodiscard]] JSONC_RESULT(const std::vector<std::string>&) key_after_comments(std::string_view index) const
             requires(JsoncAllowComments);
 
-        /// Return a copy of the before-key comments for @p index.
+        /**
+         * Copy a key's before-comments.
+         * @param index Key whose comment list is copied.
+         * @return An owned copy of the comment list.
+         * @throws detail::key_error if no comment record exists and exceptions are enabled.
+         */
         [[nodiscard]] JSONC_RESULT(std::vector<std::string>) get_key_before_comments(std::string_view index) const
             requires(JsoncAllowComments);
-        /// Return a copy of the after-key comments for @p index.
+        /**
+         * Copy a key's after-comments.
+         * @param index Key whose comment list is copied.
+         * @return An owned copy of the comment list.
+         * @throws detail::key_error if no comment record exists and exceptions are enabled.
+         */
         [[nodiscard]] JSONC_RESULT(std::vector<std::string>) get_key_after_comments(std::string_view index) const
             requires(JsoncAllowComments);
 
-        /// Copy the before-key comment at @p comment_index; report an error if out of range.
+        /**
+         * Copy one before-key comment.
+         * @param index Key whose comment list is queried.
+         * @param comment_index Zero-based comment position.
+         * @return An owned copy of the selected comment.
+         * @throws detail::key_error if the comment record is absent and exceptions are enabled.
+         * @throws detail::out_of_range if @p comment_index is invalid and exceptions are enabled.
+         */
         [[nodiscard]] JSONC_RESULT(std::string) get_key_before_comment(std::string_view index, std::size_t comment_index) const
             requires(JsoncAllowComments);
-        /// Copy the after-key comment at @p comment_index; report an error if out of range.
+        /**
+         * Copy one after-key comment.
+         * @param index Key whose comment list is queried.
+         * @param comment_index Zero-based comment position.
+         * @return An owned copy of the selected comment.
+         * @throws detail::key_error if the comment record is absent and exceptions are enabled.
+         * @throws detail::out_of_range if @p comment_index is invalid and exceptions are enabled.
+         */
         [[nodiscard]] JSONC_RESULT(std::string) get_key_after_comment(std::string_view index, std::size_t comment_index) const
             requires(JsoncAllowComments);
 
-        /// Replace before-key @p comments; return false if @p index is not a member.
+        /**
+         * Replace the before-key comments for a member.
+         * @param index Member key.
+         * @param comments Comment strings copied unchanged.
+         * @return `true` if @p index is a member and its comment list was replaced; otherwise `false`.
+         */
         bool set_key_before_comments(std::string_view index, const std::vector<std::string>& comments)
             requires(JsoncAllowComments);
-        /// Replace after-key @p comments; return false if @p index is not a member.
+        /**
+         * Replace the after-key comments for a member.
+         * @param index Member key.
+         * @param comments Comment strings copied unchanged.
+         * @return `true` if @p index is a member and its comment list was replaced; otherwise `false`.
+         */
         bool set_key_after_comments(std::string_view index, const std::vector<std::string>& comments)
             requires(JsoncAllowComments);
 
-        /// Append nonempty lines of @p comment before @p index; return false if the key is absent.
+        /**
+         * Append nonempty comment lines before a member key.
+         * @param index Member key.
+         * @param comment Text split on newline characters; empty lines are discarded.
+         * @return `true` if @p index exists and comments were appended; otherwise `false`.
+         */
         bool add_key_before_comment(std::string_view index, std::string_view comment)
             requires(JsoncAllowComments);
-        /// Append nonempty lines of @p comment after @p index; return false if the key is absent.
+        /**
+         * Append nonempty comment lines after a member key.
+         * @param index Member key.
+         * @param comment Text split on newline characters; empty lines are discarded.
+         * @return `true` if @p index exists and comments were appended; otherwise `false`.
+         */
         bool add_key_after_comment(std::string_view index, std::string_view comment)
             requires(JsoncAllowComments);
 
-        /// Clear before-key comments for @p index, if a record exists.
+        /**
+         * Clear a key's before-comments.
+         * @param index Key whose comment record is cleared.
+         * @return No value; absence of a record is ignored.
+         */
         void clear_key_before_comments(std::string_view index)
             requires(JsoncAllowComments);
-        /// Clear after-key comments for @p index, if a record exists.
+        /**
+         * Clear a key's after-comments.
+         * @param index Key whose comment record is cleared.
+         * @return No value; absence of a record is ignored.
+         */
         void clear_key_after_comments(std::string_view index)
             requires(JsoncAllowComments);
 
-        /// Remove a before-key comment by @p comment_index; see implementation caveat below.
-        /// @warning The current implementation passes a before-comment iterator to after-comment erase.
+        /**
+         * Remove one before-key comment by position.
+         * @param index Key whose comment is removed.
+         * @param comment_index Zero-based comment position.
+         * @return Whether the requested comment could be removed.
+         * @warning The current implementation passes a before-comment iterator to after-comment erase; use with care.
+         */
         bool remove_key_before_comment(std::string_view index, std::size_t comment_index)
             requires(JsoncAllowComments);
-        /// Remove the after-key comment at @p comment_index; return false if unavailable.
+        /**
+         * Remove one after-key comment by position.
+         * @param index Key whose comment is removed.
+         * @param comment_index Zero-based comment position.
+         * @return `true` if removed; otherwise `false` when the record or indexed comment is unavailable.
+         */
         bool remove_key_after_comment(std::string_view index, std::size_t comment_index)
             requires(JsoncAllowComments);
 
-        /// Return the before-key comment count for @p index, or zero without a record.
+        /**
+         * Get the before-key comment count.
+         * @param index Key whose comments are counted.
+         * @return The number of before-comments, or zero when no record exists.
+         */
         [[nodiscard]] std::size_t key_before_comments_size(std::string_view index) const noexcept
             requires(JsoncAllowComments);
-        /// Return the after-key comment count for @p index, or zero without a record.
+        /**
+         * Get the after-key comment count.
+         * @param index Key whose comments are counted.
+         * @return The number of after-comments, or zero when no record exists.
+         */
         [[nodiscard]] std::size_t key_after_comments_size(std::string_view index) const noexcept
             requires(JsoncAllowComments);
         /// @}
@@ -295,111 +569,268 @@ public:
     /// Array storage backed by a vector; vector invalidation rules apply.
     class basic_array {
     public:
-        using jsonc_type             = basic_jsonc; ///< Element type.
-        using iterator               = std::vector<basic_jsonc>::iterator; ///< Mutable element iterator.
-        using const_iterator         = std::vector<basic_jsonc>::const_iterator; ///< Const element iterator.
-        using reverse_iterator       = std::vector<basic_jsonc>::reverse_iterator; ///< Mutable reverse iterator.
+        using jsonc_type             = basic_jsonc;                                      ///< Element type.
+        using iterator               = std::vector<basic_jsonc>::iterator;               ///< Mutable element iterator.
+        using const_iterator         = std::vector<basic_jsonc>::const_iterator;         ///< Const element iterator.
+        using reverse_iterator       = std::vector<basic_jsonc>::reverse_iterator;       ///< Mutable reverse iterator.
         using const_reverse_iterator = std::vector<basic_jsonc>::const_reverse_iterator; ///< Const reverse iterator.
 
     public:
-        /// Construct an empty array.
+        /**
+         * Construct an empty array.
+         * @return An array with no elements.
+         */
         basic_array() = default;
-        /// Construct an array containing copies of @p val.
+        /**
+         * Construct an array from an initializer list.
+         * @param val Elements to copy into the array.
+         * @return An array containing the supplied values in order.
+         */
         basic_array(std::initializer_list<basic_jsonc> val);
 
-        /// Return element @p index without bounds checking; index must be less than size().
+        /**
+         * Access an element without bounds checking.
+         * @param index Zero-based element position.
+         * @return A mutable reference to the selected element.
+         * @pre @p index is less than size().
+         * @note The reference may be invalidated by vector-modifying operations.
+         */
         [[nodiscard]] constexpr basic_jsonc& operator[](std::size_t index) noexcept;
-        /// Return element @p index without bounds checking; index must be less than size().
+        /**
+         * Access an element without bounds checking.
+         * @param index Zero-based element position.
+         * @return A const reference to the selected element.
+         * @pre @p index is less than size().
+         * @note The reference may be invalidated by vector-modifying operations.
+         */
         [[nodiscard]] constexpr JSONC_RESULT(const basic_jsonc&) operator[](std::size_t index) const noexcept;
 
-        /// Return element @p index, reporting an out-of-range error if absent.
+        /**
+         * Access an element with bounds checking.
+         * @param index Zero-based element position.
+         * @return A mutable borrowed reference to the selected element.
+         * @throws detail::out_of_range if @p index is not less than size() and exceptions are enabled.
+         */
         [[nodiscard]] constexpr JSONC_RESULT(basic_jsonc&) at(std::size_t index);
-        /// Return element @p index, reporting an out-of-range error if absent.
+        /**
+         * Access an element with bounds checking.
+         * @param index Zero-based element position.
+         * @return A const borrowed reference to the selected element.
+         * @throws detail::out_of_range if @p index is not less than size() and exceptions are enabled.
+         */
         [[nodiscard]] constexpr JSONC_RESULT(const basic_jsonc&) at(std::size_t index) const;
 
-        /// Return the element count.
+        /**
+         * Get the number of elements.
+         * @return The current element count.
+         */
         [[nodiscard]] constexpr std::size_t size() const noexcept;
 
-        /// Remove all elements.
+        /**
+         * Remove all elements.
+         * @return No value.
+         * @note All references, pointers, and iterators into the array are invalidated.
+         */
         void clear() noexcept;
 
-        /// Return whether the array has no elements.
+        /**
+         * Test whether the array has no elements.
+         * @return `true` when size() is zero.
+         */
         [[nodiscard]] constexpr bool empty() const noexcept;
 
-        /// Append a copy of @p val.
+        /**
+         * Append a copy of a value.
+         * @param val Value to copy to the end of the array.
+         * @return No value.
+         * @note Reallocation may invalidate references and iterators into the array.
+         */
         void push_back(const basic_jsonc& val);
-        /// Append @p val by move.
+        /**
+         * Append a value by move.
+         * @param val Value to move to the end of the array.
+         * @return No value.
+         * @note Reallocation may invalidate references and iterators into the array.
+         */
         void push_back(basic_jsonc&& val);
 
-        /// Erase element @p where; return false if out of range.
+        /**
+         * Erase one element by position.
+         * @param where Zero-based position to erase.
+         * @return `true` if an element was erased, or `false` when @p where is out of range.
+         * @note Erasure invalidates iterators and references at or after the erased position.
+         */
         bool erase(std::size_t where);
-        /// Erase [@p first, @p last); return false unless first < last < size().
+        /**
+         * Erase a half-open range of elements.
+         * @param first Inclusive first position.
+         * @param last Exclusive end position.
+         * @return `true` if the range satisfies `first < last < size()` and is erased; otherwise `false`.
+         * @note The end position must be strictly less than size(); an empty range is rejected.
+         * @note Erasure invalidates iterators and references at or after @p first.
+         */
         bool erase(std::size_t first, std::size_t last);
 
-        /// Return the first element; the array must not be empty.
+        /**
+         * Access the first element.
+         * @return A const borrowed reference to the first element.
+         * @pre The array is not empty.
+         */
         [[nodiscard]] const basic_jsonc& front() const noexcept;
-        /// Return the first element; the array must not be empty.
-        [[nodiscard]] basic_jsonc&       front() noexcept;
+        /**
+         * Access the first element.
+         * @return A mutable borrowed reference to the first element.
+         * @pre The array is not empty.
+         */
+        [[nodiscard]] basic_jsonc& front() noexcept;
 
-        /// Return the last element; the array must not be empty.
+        /**
+         * Access the last element.
+         * @return A const borrowed reference to the last element.
+         * @pre The array is not empty.
+         */
         [[nodiscard]] const basic_jsonc& back() const noexcept;
-        /// Return the last element; the array must not be empty.
-        [[nodiscard]] basic_jsonc&       back() noexcept;
+        /**
+         * Access the last element.
+         * @return A mutable borrowed reference to the last element.
+         * @pre The array is not empty.
+         */
+        [[nodiscard]] basic_jsonc& back() noexcept;
 
-        /// Erase the element at valid iterator @p where; return the following iterator.
+        /**
+         * Erase the element at an iterator position.
+         * @param where Iterator to a valid element in this array.
+         * @return Iterator to the element following the erased one, or end().
+         * @pre @p where is dereferenceable and belongs to this array.
+         * @note Iterators and references at or after the erased position are invalidated.
+         */
         iterator erase(const_iterator where);
-        /// Erase valid iterator range [@p first, @p last); return the following iterator.
+        /**
+         * Erase an iterator range.
+         * @param first Iterator to the first element to erase.
+         * @param last Iterator to the element following the erased range.
+         * @return Iterator to the element that followed the range, or end().
+         * @pre Both iterators belong to this array and [@p first, @p last) is a valid range.
+         * @note Iterators and references at or after @p first are invalidated.
+         */
         iterator erase(const_iterator first, const_iterator last);
 
-        /// Serialize the array; options have the same meaning as basic_jsonc::dump().
+        /**
+         * Serialize this array.
+         * @param indent Spaces per nesting level; a negative value selects compact output.
+         * @param ensure_ascii Escape non-ASCII characters.
+         * @param ignore_comments Omit stored comments.
+         * @param multi_line_comments_format Format multiple comments as a multiline block.
+         * @return The serialized array text.
+         */
         [[nodiscard]] std::string
         dump(int indent = 4, bool ensure_ascii = false, bool ignore_comments = false, bool multi_line_comments_format = true) const;
 
-        /// Return the mutable beginning of the element range.
+        /**
+         * Get the mutable beginning of the element range.
+         * @return An iterator to the first element, or end() when empty.
+         */
         [[nodiscard]] iterator begin() noexcept;
-        /// Return the mutable end of the element range.
+        /**
+         * Get the mutable end sentinel of the element range.
+         * @return An iterator one past the last element.
+         */
         [[nodiscard]] iterator end() noexcept;
 
-        /// Return the const beginning of the element range.
+        /**
+         * Get the const beginning of the element range.
+         * @return A const iterator to the first element, or end() when empty.
+         */
         [[nodiscard]] const_iterator begin() const noexcept;
-        /// Return the const end of the element range.
+        /**
+         * Get the const end sentinel of the element range.
+         * @return A const iterator one past the last element.
+         */
         [[nodiscard]] const_iterator end() const noexcept;
 
-        /// Return the const beginning of the element range.
+        /**
+         * Get the const beginning of the element range.
+         * @return A const iterator to the first element, or cend() when empty.
+         */
         [[nodiscard]] const_iterator cbegin() const noexcept;
-        /// Return the const end of the element range.
+        /**
+         * Get the const end sentinel of the element range.
+         * @return A const iterator one past the last element.
+         */
         [[nodiscard]] const_iterator cend() const noexcept;
 
-        /// Return the mutable beginning of the reverse element range.
+        /**
+         * Get the mutable beginning of the reverse element range.
+         * @return A reverse iterator to the last element, or rend() when empty.
+         */
         [[nodiscard]] reverse_iterator rbegin() noexcept;
-        /// Return the mutable end of the reverse element range.
+        /**
+         * Get the mutable reverse end sentinel.
+         * @return A reverse iterator one past the first element in reverse order.
+         */
         [[nodiscard]] reverse_iterator rend() noexcept;
 
-        /// Return the const beginning of the reverse element range.
+        /**
+         * Get the const beginning of the reverse element range.
+         * @return A const reverse iterator to the last element, or rend() when empty.
+         */
         [[nodiscard]] const_reverse_iterator rbegin() const noexcept;
-        /// Return the const end of the reverse element range.
+        /**
+         * Get the const reverse end sentinel.
+         * @return A const reverse iterator one past the first element in reverse order.
+         */
         [[nodiscard]] const_reverse_iterator rend() const noexcept;
 
-        /// Return the const beginning of the reverse element range.
+        /**
+         * Get the const beginning of the reverse element range.
+         * @return A const reverse iterator to the last element, or crend() when empty.
+         */
         [[nodiscard]] const_reverse_iterator crbegin() const noexcept;
-        /// Return the const end of the reverse element range.
+        /**
+         * Get the const reverse end sentinel.
+         * @return A const reverse iterator one past the first element in reverse order.
+         */
         [[nodiscard]] const_reverse_iterator crend() const noexcept;
 
-        /// Append values from @p other that are not already equal to an element.
+        /**
+         * Append values that are not already present.
+         * @param other Source array whose values are considered in order.
+         * @return No value.
+         * @note Equality uses basic_jsonc value equality; comments are not considered.
+         */
         void merge_patch(const basic_array& other);
-        /// As above; report a type error if @p other is not an array.
+        /**
+         * Merge values from a JSON value.
+         * @param other Value that must contain an array.
+         * @return Success, or a configured error if @p other is not an array.
+         */
         JSONC_RESULT(void) merge_patch(const basic_jsonc& other);
 
-        /// Copy value comments from @p other to the first equal element, if any.
+        /**
+         * Copy comments for equal elements from another array.
+         * @param other Source array; comments are copied to the first equal local element, when present.
+         * @return No value.
+         */
         void merge_comments(const basic_array& other)
             requires(JsoncAllowComments);
-        /// Append each immediate element's after-comments to its before-comments.
+        /**
+         * Move each element's after-comments before that element and normalize nested values.
+         * @return No value.
+         */
         void move_comments_to_before()
             requires(JsoncAllowComments);
 
-        /// Compare the elements of @p other in order.
+        /**
+         * Compare array elements in order.
+         * @param other Array to compare against.
+         * @return `true` if both arrays contain equal values in the same order.
+         */
         [[nodiscard]] bool operator==(const basic_array& other) const;
-        /// Compare elements if @p other is an array; otherwise return false.
+        /**
+         * Compare against a JSON value.
+         * @param other Value to compare.
+         * @return `true` if @p other holds an equal array; `false` for other JSON types.
+         */
         [[nodiscard]] bool operator==(const basic_jsonc& other) const;
 
     private:
@@ -425,15 +856,22 @@ public:
     /// Object representation for this value configuration.
     using object_type = basic_object;
     /// Array representation for this value configuration.
-    using array_type  = basic_array;
+    using array_type = basic_array;
 
 public:
-    /// Iterator over values: object member values, array elements, or a single non-null scalar.
+    /**
+     * Iterator over values of a JSON value.
+     * Object and array values are traversed in their configured order; a
+     * non-null scalar is a one-element range and null is an empty range.
+     * Dereferencing this iterator yields a reference to the current JSON value.
+     * This is distinct from basic_object's underlying map iterators, whose
+     * entry representation depends on the selected map backend.
+     */
     template <bool IteratorIsConst, bool IteratorReverse>
     class basic_iterator {
     public:
         using reference = std::conditional_t<IteratorIsConst, const basic_jsonc, basic_jsonc>&; ///< Referenced value type.
-        using pointer   = std::add_pointer_t<reference>; ///< Pointer to value.
+        using pointer   = std::add_pointer_t<reference>;                                        ///< Pointer to value.
 
     private:
         friend class basic_jsonc;
@@ -508,7 +946,13 @@ public:
         }
 
     public:
-        /// Return the current value; the iterator must be dereferenceable.
+        /**
+         * Access the current value.
+         * @return A mutable or const reference, according to IteratorIsConst.
+         * @pre This iterator is dereferenceable and is not equal to its range's end.
+         * @note For object traversal, the internal map iterator is adapted to reference the mapped JSON value; items()
+         * exposes the underlying map-entry iterator instead.
+         */
         [[nodiscard]] reference operator*() const noexcept {
             return std::visit(
                 [](auto& val) -> reference {
@@ -518,7 +962,29 @@ public:
                         std::conditional_t<IteratorReverse, typename basic_object::const_reverse_iterator, typename basic_object::const_iterator>,
                         std::conditional_t<IteratorReverse, typename basic_object::reverse_iterator, typename basic_object::iterator>>;
                     if constexpr (std::is_same_v<T, ObjectType>) {
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+                        if constexpr (JsoncIsOrdered) {
+                            if constexpr (IteratorReverse) {
+                                if constexpr (IteratorIsConst) {
+                                    return *(*val).value();
+                                } else {
+                                    auto& mutable_iterator = const_cast<std::remove_cvref_t<decltype(*val)>&>(*val);
+                                    return *mutable_iterator.value();
+                                }
+                            } else {
+                                if constexpr (IteratorIsConst) {
+                                    return *val.value();
+                                } else {
+                                    auto& mutable_iterator = const_cast<std::remove_cvref_t<decltype(val)>&>(val);
+                                    return *mutable_iterator.value();
+                                }
+                            }
+                        } else {
+                            return val->second;
+                        }
+#else
                         return val->second;
+#endif
                     } else {
                         return *val;
                     }
@@ -527,191 +993,419 @@ public:
             );
         }
 
-        /// Return a pointer to the current value; the iterator must be dereferenceable.
+        /**
+         * Access the current value through a pointer.
+         * @return A pointer to the value referenced by operator*().
+         * @pre This iterator is dereferenceable and is not equal to its range's end.
+         */
         [[nodiscard]] pointer operator->() const noexcept { return std::addressof(**this); }
 
-        /// Advance and return this iterator.
+        /**
+         * Advance to the next value.
+         * @return A reference to this iterator after advancement.
+         * @pre The iterator is not the end iterator.
+         */
         basic_iterator& operator++() noexcept {
             std::visit([](auto& val) { ++val; }, iterator_);
             return *this;
         }
 
-        /// Advance and return the previous iterator.
+        /**
+         * Advance to the next value.
+         * @return A copy of the iterator's position before advancement.
+         * @pre The iterator is not the end iterator.
+         */
         basic_iterator operator++(int) noexcept {
             basic_iterator tmp = *this;
             ++*this;
             return tmp;
         }
 
-        /// Retreat and return this iterator.
+        /**
+         * Retreat to the previous value.
+         * @return A reference to this iterator after retreat.
+         * @pre The iterator is decrementable within its range.
+         */
         basic_iterator& operator--() noexcept {
             std::visit([](auto& val) { --val; }, iterator_);
             return *this;
         }
 
-        /// Retreat and return the previous iterator.
+        /**
+         * Retreat to the previous value.
+         * @return A copy of the iterator's position before retreat.
+         * @pre The iterator is decrementable within its range.
+         */
         basic_iterator operator--(int) noexcept {
             basic_iterator tmp = *this;
             --*this;
             return tmp;
         }
 
-        /// Return whether this iterator equals @p r.
+        /**
+         * Compare iterator positions.
+         * @param r Iterator to compare with.
+         * @return `true` when both iterators hold equal underlying positions.
+         */
         [[nodiscard]] bool operator==(basic_iterator const& r) const noexcept { return this->iterator_ == r.iterator_; }
     };
 
-    /// Borrowed mutable object range returned by items(); the object must outlive it.
+    /**
+     * Borrowed mutable range of object entries returned by items().
+     * The range forwards the underlying basic_object iterators; it does not
+     * normalize each iterator's entry type. In particular, a TSL ordered-map
+     * iterator accesses its key with key() and its mapped basic_jsonc pointer
+     * with value(), while other map backends provide their own native entry
+     * representation. The referenced object must outlive this proxy.
+     */
     class iterator_proxy {
     public:
-        /// Return the beginning of the borrowed member range.
+        /**
+         * Get the beginning of the borrowed entry range.
+         * @return The underlying mutable object-map iterator.
+         * @note Dereference/access semantics are those of the selected map backend.
+         */
         basic_object::iterator begin() noexcept { return self_.begin(); }
-        /// Return the end of the borrowed member range.
+        /**
+         * Get the end sentinel of the borrowed entry range.
+         * @return The underlying mutable object-map end iterator.
+         */
         basic_object::iterator end() noexcept { return self_.end(); }
 
     private:
         friend class basic_jsonc;
         basic_object& self_;
-        /// Borrow the object @p self.
+        /**
+         * Borrow an object for an entry range.
+         * @param self Object whose underlying map is exposed.
+         * @return A proxy referring to @p self.
+         * @note The object must outlive the proxy and its iterators.
+         */
         iterator_proxy(basic_object& self) : self_(self) {}
     };
 
-    /// Borrowed const object range returned by items(); the object must outlive it.
+    /**
+     * Borrowed const range of object entries returned by items().
+     * The range forwards the underlying basic_object const iterators without
+     * normalizing their entry type. TSL ordered-map iterators expose the key
+     * through key() and the stored basic_jsonc pointer through value(); other
+     * backends retain their native entry representation. The object must
+     * outlive this proxy.
+     */
     class const_iterator_proxy {
     public:
-        /// Return the beginning of the borrowed const member range.
+        /**
+         * Get the beginning of the borrowed const entry range.
+         * @return The underlying const object-map iterator.
+         * @note Dereference/access semantics are those of the selected map backend.
+         */
         basic_object::const_iterator begin() const noexcept { return self_.begin(); }
-        /// Return the end of the borrowed const member range.
+        /**
+         * Get the end sentinel of the borrowed const entry range.
+         * @return The underlying const object-map end iterator.
+         */
         basic_object::const_iterator end() const noexcept { return self_.end(); }
 
     private:
         friend class basic_jsonc;
         const basic_object& self_;
-        /// Borrow the object @p self.
+        /**
+         * Borrow an object for a const entry range.
+         * @param self Object whose underlying map is exposed.
+         * @return A proxy referring to @p self.
+         * @note The object must outlive the proxy and its iterators.
+         */
         const_iterator_proxy(const basic_object& self) : self_(self) {}
     };
 
 public:
     using iterator               = basic_iterator<false, false>; ///< Mutable value iterator.
-    using const_iterator         = basic_iterator<true, false>; ///< Const value iterator.
-    using reverse_iterator       = basic_iterator<false, true>; ///< Mutable reverse value iterator.
-    using const_reverse_iterator = basic_iterator<true, true>; ///< Const reverse value iterator.
+    using const_iterator         = basic_iterator<true, false>;  ///< Const value iterator.
+    using reverse_iterator       = basic_iterator<false, true>;  ///< Mutable reverse value iterator.
+    using const_reverse_iterator = basic_iterator<true, true>;   ///< Const reverse value iterator.
 
 public:
-    /// Construct null.
+    /**
+     * Construct a null value from a null pointer literal.
+     * @return A value whose discriminator is value_type::null.
+     */
     [[nodiscard]] basic_jsonc() = default;
 
-    /// Default-construct the alternative selected by @p type; an invalid discriminator leaves null.
+    /**
+     * Construct the default value for a discriminator.
+     * @param type Alternative to default-construct.
+     * @return The selected default value, or null when @p type is not a valid alternative discriminator.
+     */
     [[nodiscard]] constexpr basic_jsonc(value_type type) noexcept { emplace_variant(storage_, static_cast<std::size_t>(type)); };
 
-    /// Construct null.
+    /**
+     * Construct a null value.
+     * @return A null JSON value.
+     */
     [[nodiscard]] constexpr basic_jsonc(std::nullptr_t) noexcept : storage_(std::monostate()) {};
 
-    /// Construct a boolean from @p val.
+    /**
+     * Construct a boolean value.
+     * @param val Boolean to store.
+     * @return A JSON boolean containing @p val.
+     */
     [[nodiscard]] constexpr basic_jsonc(bool val) noexcept : storage_(val) {};
 
-    /// Store @p val as a signed 64-bit integer.
+    /**
+     * Construct a signed integer value.
+     * @tparam T Signed integral source type.
+     * @param val Integer value converted to std::int64_t.
+     * @return A JSON signed-integer value.
+     */
     template <std::signed_integral T>
-    [[nodiscard]] constexpr basic_jsonc(T val) noexcept : storage_(static_cast<std::int64_t>(val)) {};
+    [[nodiscard]] constexpr basic_jsonc(T val) noexcept : storage_(static_cast<std::int64_t>(val)) {}
 
-    /// Store @p val as an unsigned 64-bit integer.
+    /**
+     * Construct an unsigned integer value.
+     * @tparam T Unsigned integral source type other than bool.
+     * @param val Integer value converted to std::uint64_t.
+     * @return A JSON unsigned-integer value.
+     */
     template <std::unsigned_integral T>
         requires(!std::same_as<T, bool>)
-    [[nodiscard]] constexpr basic_jsonc(T val) noexcept : storage_(static_cast<std::uint64_t>(val)){};
+    [[nodiscard]] constexpr basic_jsonc(T val) noexcept : storage_(static_cast<std::uint64_t>(val)) {}
 
-    /// Copy @p val into owned string storage.
+    /**
+     * Construct a string by copying a view into owned storage.
+     * @param val Text to copy; it need not be null-terminated.
+     * @return A JSON string containing the viewed characters.
+     */
     [[nodiscard]] constexpr basic_jsonc(std::string_view val) noexcept : storage_(std::string(val)) {};
-    /// Copy @p val into owned string storage.
+    /**
+     * Construct a string by copying its contents into owned storage.
+     * @param val String to copy.
+     * @return A JSON string containing @p val.
+     */
     [[nodiscard]] constexpr basic_jsonc(const std::string& val) noexcept : storage_(val) {};
 
-    /// Store @p val as a long double.
+    /**
+     * Construct a floating-point value from double without decimal rounding.
+     * @param val Value to convert to long double.
+     * @return A JSON normal floating-point value.
+     */
     [[nodiscard]] constexpr basic_jsonc(double val) noexcept : storage_(static_cast<long double>(val)) {};
-    /// Round @p val to six decimal places and store it as a long double.
+    /**
+     * Construct a floating-point value rounded to six decimal places.
+     * @param val Value rounded using round(val * 1e6) / 1e6 before conversion.
+     * @return A JSON normal floating-point value.
+     */
     [[nodiscard]] constexpr basic_jsonc(float val) noexcept : storage_(static_cast<long double>(std::round(val * 1e6) / 1e6)) {};
-    /// Store @p val as a long double.
+    /**
+     * Construct a floating-point value.
+     * @param val Value to store.
+     * @return A JSON normal floating-point value.
+     */
     [[nodiscard]] constexpr basic_jsonc(long double val) noexcept : storage_(val) {};
 
-    /// Copy the first N-1 characters of @p val into a string.
+    /**
+     * Construct an owned string from a character array.
+     * @tparam N Array extent, including its terminating character when present.
+     * @param val Character array; the final character is excluded from the stored text.
+     * @return A JSON string containing the first N-1 characters.
+     * @note The overload assumes the final array character is a terminator.
+     */
     template <std::size_t N>
     [[nodiscard]] constexpr basic_jsonc(char const (&val)[N]) noexcept : storage_(std::string{val, N - 1}) {}
 
-    /// Copy object @p val.
+    /**
+     * Construct from an object representation.
+     * @param val Object to copy, including its configured member storage and comments.
+     * @return A JSON object value.
+     */
     [[nodiscard]] constexpr basic_jsonc(const basic_object& val) noexcept : storage_(val) {};
-    /// Copy array @p val.
+    /**
+     * Construct from an array representation.
+     * @param val Array to copy, including its elements and comments.
+     * @return A JSON array value.
+     */
     [[nodiscard]] constexpr basic_jsonc(const basic_array& val) noexcept : storage_(val) {};
-    /// Copy the textual big integer @p val.
+    /**
+     * Construct from a textual big-integer representation.
+     * @param val Representation to copy; its syntax is not validated.
+     * @return A JSON textual big-integer value.
+     */
     [[nodiscard]] constexpr basic_jsonc(const basic_big_integer& val) noexcept : storage_(val) {};
-    /// Copy the textual high-precision float @p val.
+    /**
+     * Construct from a textual high-precision floating-point representation.
+     * @param val Representation to copy; its syntax is not validated.
+     * @return A JSON textual high-precision floating-point value.
+     */
     [[nodiscard]] constexpr basic_jsonc(const basic_high_precision_float& val) noexcept : storage_(val) {};
 
-    /// Construct an object from @p val; duplicate keys retain their first value.
+    /**
+     * Construct an object from key/value pairs.
+     * @param val Pairs to copy into the object.
+     * @return A JSON object containing the first occurrence of each key; later duplicates are ignored.
+     */
     [[nodiscard]] constexpr basic_jsonc(std::initializer_list<std::pair<std::string, basic_jsonc>> val) noexcept
     : storage_(std::in_place_type<basic_object>, val) {}
 
-    /// Copy @p other, converting object/array representations to this configuration.
+    /**
+     * Copy a value from another ordering/comment configuration.
+     * @tparam IsOrdered Source object ordering configuration.
+     * @tparam AllowComments Source comment-storage configuration.
+     * @param other Source value; nested objects and arrays are converted to this specialization's configuration.
+     * @return A converted copy, preserving value data and comments supported by this configuration.
+     */
     template <bool IsOrdered, bool AllowComments>
     [[nodiscard]] constexpr basic_jsonc(const basic_jsonc<IsOrdered, AllowComments>& other) noexcept;
 
-    /// Construct from @p other using the conversion for this configuration.
+    /**
+     * Move-construct from another ordering/comment configuration.
+     * @tparam IsOrdered Source object ordering configuration.
+     * @tparam AllowComments Source comment-storage configuration.
+     * @param other Source value to convert and move from.
+     * @return A value converted to this specialization's configuration.
+     */
     template <bool IsOrdered, bool AllowComments>
     [[nodiscard]] constexpr basic_jsonc(basic_jsonc<IsOrdered, AllowComments>&& other) noexcept;
 
-    /// Copy-assign from @p other and return this value.
+    /**
+     * Copy-assign from another ordering/comment configuration.
+     * @tparam IsOrdered Source object ordering configuration.
+     * @tparam AllowComments Source comment-storage configuration.
+     * @param other Source value to convert and copy.
+     * @return A reference to this value after assignment.
+     */
     template <bool IsOrdered, bool AllowComments>
     constexpr basic_jsonc& operator=(const basic_jsonc<IsOrdered, AllowComments>& other) noexcept;
 
-    /// Assign from @p other using the conversion for this configuration; return this value.
+    /**
+     * Move-assign from another ordering/comment configuration.
+     * @tparam IsOrdered Source object ordering configuration.
+     * @tparam AllowComments Source comment-storage configuration.
+     * @param other Source value to convert and move from.
+     * @return A reference to this value after assignment.
+     */
     template <bool IsOrdered, bool AllowComments>
     constexpr basic_jsonc& operator=(basic_jsonc<IsOrdered, AllowComments>&& other) noexcept;
 
-    /// Replace the value with a default-constructed @p type; invalid discriminators leave it unchanged.
+    /**
+     * Replace the stored value with a default-constructed alternative.
+     * @param type Discriminator of the alternative to construct.
+     * @return No value.
+     * @note An invalid discriminator leaves the current value unchanged.
+     */
     constexpr void emplace(value_type type) noexcept { emplace_variant(storage_, static_cast<std::size_t>(type)); }
 
-    /// Return the active value discriminator.
-    [[nodiscard]] constexpr value_type       type() const noexcept;
-    /// Return a static descriptive name for the active type.
+    /**
+     * Get the active value discriminator.
+     * @return The value_type corresponding to the stored variant alternative.
+     */
+    [[nodiscard]] constexpr value_type type() const noexcept;
+    /**
+     * Get a descriptive name for the active type.
+     * @return A view of static storage naming the current type; no value-owned lifetime is involved.
+     */
     [[nodiscard]] constexpr std::string_view type_name() const noexcept;
 
-    /// Return whether the active type equals @p value_type.
+    /**
+     * Test whether this value has a specific discriminator.
+     * @param value_type Discriminator to compare against.
+     * @return `true` when the active type equals @p value_type.
+     */
     [[nodiscard]] constexpr bool hold(value_type value_type) const noexcept;
 
-    /// Return whether the value is null.
+    /**
+     * Test whether this value is null.
+     * @return `true` when the active alternative is null.
+     */
     [[nodiscard]] constexpr bool is_null() const noexcept;
-    /// Return whether the value is a boolean.
+    /**
+     * Test whether this value is boolean.
+     * @return `true` when the active alternative is boolean.
+     */
     [[nodiscard]] constexpr bool is_boolean() const noexcept;
-    /// Return whether the value is a signed integer.
+    /**
+     * Test whether this value is a signed built-in integer.
+     * @return `true` only for the signed 64-bit integer alternative.
+     */
     [[nodiscard]] constexpr bool is_number_signed() const noexcept;
-    /// Return whether the value is an unsigned integer.
+    /**
+     * Test whether this value is an unsigned built-in integer.
+     * @return `true` only for the unsigned 64-bit integer alternative.
+     */
     [[nodiscard]] constexpr bool is_number_unsigned() const noexcept;
-    /// Return whether the value is a signed or unsigned integer.
+    /**
+     * Test whether this value is a built-in integer.
+     * @return `true` for either the signed or unsigned 64-bit integer alternative.
+     */
     [[nodiscard]] constexpr bool is_number_normal_integer() const noexcept;
-    /// Return whether the value is a textual big integer.
+    /**
+     * Test whether this value stores a textual big integer.
+     * @return `true` only for the textual big-integer alternative.
+     */
     [[nodiscard]] constexpr bool is_number_big_inteager() const noexcept;
-    /// Return whether the value is any integer representation.
+    /**
+     * Test whether this value is any integer representation.
+     * @return `true` for signed, unsigned, or textual big-integer alternatives.
+     */
     [[nodiscard]] constexpr bool is_number_integer() const noexcept;
-    /// Return whether the value is a long double.
+    /**
+     * Test whether this value is a built-in floating-point value.
+     * @return `true` only for the long double alternative.
+     */
     [[nodiscard]] constexpr bool is_number_normal_float() const noexcept;
-    /// Return whether the value is a textual high-precision float.
+    /**
+     * Test whether this value stores a textual high-precision float.
+     * @return `true` only for the textual high-precision-float alternative.
+     */
     [[nodiscard]] constexpr bool is_number_high_precision_float() const noexcept;
-    /// Return whether the value is either float representation.
+    /**
+     * Test whether this value is either floating-point representation.
+     * @return `true` for long double or textual high-precision-float storage.
+     */
     [[nodiscard]] constexpr bool is_number_float() const noexcept;
-    /// Return whether the value is a built-in integer or long double.
+    /**
+     * Test whether this value is a built-in numeric representation.
+     * @return `true` for signed integer, unsigned integer, or long double storage.
+     */
     [[nodiscard]] constexpr bool is_normal_number() const noexcept;
-    /// Return whether the value is a textual big integer or high-precision float.
+    /**
+     * Test whether this value uses textual numeric storage.
+     * @return `true` for textual big-integer or textual high-precision-float storage.
+     */
     [[nodiscard]] constexpr bool is_high_precision_number() const noexcept;
-    /// Return whether the value is any numeric representation.
+    /**
+     * Test whether this value is numeric.
+     * @return `true` for any integer or floating-point representation.
+     */
     [[nodiscard]] constexpr bool is_number() const noexcept;
-    /// Return whether the value is a string.
+    /**
+     * Test whether this value is a string.
+     * @return `true` when the active alternative is string.
+     */
     [[nodiscard]] constexpr bool is_string() const noexcept;
-    /// Return whether the value is an object.
+    /**
+     * Test whether this value is an object.
+     * @return `true` when the active alternative is object.
+     */
     [[nodiscard]] constexpr bool is_object() const noexcept;
-    /// Return whether the value is an array.
+    /**
+     * Test whether this value is an array.
+     * @return `true` when the active alternative is array.
+     */
     [[nodiscard]] constexpr bool is_array() const noexcept;
-    /// Return whether the value is null, a string, or a number (not a boolean).
+    /**
+     * Test whether this value is primitive under this library's classification.
+     * @return `true` for null, string, or any numeric representation; booleans are excluded.
+     */
     [[nodiscard]] constexpr bool is_primitive() const noexcept;
-    /// Return whether the value is an object or array.
+    /**
+     * Test whether this value is structured.
+     * @return `true` for object or array values.
+     */
     [[nodiscard]] constexpr bool is_structured() const noexcept;
 
-    /// Return object/array size, zero for null, or one for any other value.
+    /**
+     * Get the value's range size.
+     * @return Object member count or array element count; zero for null and one for any other scalar.
+     */
     [[nodiscard]] constexpr std::size_t size() const noexcept;
 
     /**
@@ -731,184 +1425,492 @@ public:
         bool global_comments            = true
     ) const;
 
-    /// Return a mutable borrowed reference to the exact internal type @p T; report a type error on mismatch.
+    /**
+     * Access the stored value as its exact internal type.
+     * @tparam T Requested internal alternative type.
+     * @return A mutable reference to the stored object.
+     * @throws detail::type_error when exceptions are enabled and the active alternative is not exactly T.
+     * @note T must be an internal type_variant alternative; any other T causes a compile-time assertion.
+     * @note The reference is borrowed and may be invalidated when this value is reassigned or emplaced.
+     */
     template <typename T>
     [[nodiscard]] JSONC_RESULT(T&) as();
 
-    /// Return a const borrowed reference to the exact internal type @p T; report a type error on mismatch.
+    /**
+     * Access the stored value as its exact internal type.
+     * @tparam T Requested internal alternative type.
+     * @return A const reference to the stored object.
+     * @throws detail::type_error when exceptions are enabled and the active alternative is not exactly T.
+     * @note T must be an internal type_variant alternative; any other T causes a compile-time assertion.
+     * @note The reference is borrowed and may be invalidated when this value is reassigned or emplaced.
+     */
     template <typename T>
     [[nodiscard]] JSONC_RESULT(const T&) as() const;
 
-    /// Convert a stored arithmetic or textual numeric value to @p T; report a type error on mismatch.
+    /**
+     * Convert a compatible stored value to an arithmetic type.
+     * @tparam T Arithmetic result type.
+     * @return A value converted to T. Stored bool values are accepted when bool is convertible to T, as are other
+     * built-in alternatives convertible to T. Textual integer/float alternatives are parsed for conversion; for T=bool,
+     * the result is true unless the stored text is exactly `"0"`.
+     * @throws detail::type_error when exceptions are enabled and the active alternative cannot be converted to T.
+     * @note With JSONC_USE_EXPECTED, an incompatible active alternative is returned as unexpected with
+     * error_code::type_error (or an ErrorInfo carrying that code);
+     * with JSONC_NO_EXCEPTION and no expected mode, it aborts.
+     */
     template <typename T>
         requires std::is_arithmetic_v<T>
     [[nodiscard]] JSONC_RESULT(T) get() const;
 
-    /// Copy the stored string as @p T; report a type error if not a string.
+    /**
+     * Convert a stored string to T.
+     * @tparam T Must satisfy the declared std::is_convertible_v<T, std::string> constraint. The implementation also
+     * requires the return expression to implicitly convert the stored std::string to T.
+     * @return The stored string converted to T.
+     * @throws detail::type_error when exceptions are enabled and this value is not a string.
+     * @note With JSONC_USE_EXPECTED, a type mismatch is returned as unexpected with error_code::type_error
+     * (or an ErrorInfo carrying that code); with JSONC_NO_EXCEPTION
+     * and no expected mode, it aborts.
+     */
     template <typename T>
         requires std::is_convertible_v<T, std::string>
     [[nodiscard]] JSONC_RESULT(T) get() const;
 
-    /// Construct @p T from array iterators; report a type error if not an array.
+    /**
+     * Construct an array-like container from this array's elements.
+     * @tparam T Range type accepted by is_array_like.
+     * @return A T constructed from this value's array iterators.
+     * @throws detail::type_error when exceptions are enabled and this value is not an array.
+     * @note In JSONC_USE_EXPECTED mode, a type mismatch is returned as unexpected with error_code::type_error
+     * (or an ErrorInfo carrying that code); with
+     * JSONC_NO_EXCEPTION and no expected mode, it aborts.
+     */
     template <is_array_like T>
     [[nodiscard]] JSONC_RESULT(T) get() const;
 
-    /// Construct @p T from object iterators; report a type error if not an object.
+    /**
+     * Construct an object-like container from this object's members.
+     * @tparam T Range type accepted by is_object_like.
+     * @return A T constructed from this value's object iterators.
+     * @throws detail::type_error when exceptions are enabled and this value is not an object.
+     * @note In JSONC_USE_EXPECTED mode, a type mismatch is returned as unexpected with error_code::type_error
+     * (or an ErrorInfo carrying that code); with
+     * JSONC_NO_EXCEPTION and no expected mode, it aborts.
+     */
     template <is_object_like T>
     [[nodiscard]] JSONC_RESULT(T) get() const;
 
-    /// Copy the textual big integer; report a type error for other types.
+    /**
+     * Get the textual big-integer representation.
+     * @return A copy of the stored integer text.
+     * @throws detail::type_error when exceptions are enabled unless this value stores a big integer.
+     */
     [[nodiscard]] JSONC_RESULT(std::string) get_big_int_view() const;
-    /// Return integer text, formatting built-in integers; report a type error for other types.
+    /**
+     * Get integer text for any integer representation.
+     * @return The stored big-integer text or a formatted built-in integer.
+     * @throws detail::type_error when exceptions are enabled if this value is not an integer.
+     */
     [[nodiscard]] JSONC_RESULT(std::string) get_any_int_view() const;
 
-    /// Copy the textual high-precision float; report a type error for other types.
+    /**
+     * Get the textual high-precision floating-point representation.
+     * @return A copy of the stored float text.
+     * @throws detail::type_error when exceptions are enabled unless this value stores a high-precision float.
+     */
     [[nodiscard]] JSONC_RESULT(std::string) get_high_precision_float_view() const;
-    /// Return float text, formatting a long double; report a type error for other types.
+    /**
+     * Get text for any floating-point representation.
+     * @return The stored high-precision float text or a formatted long double.
+     * @throws detail::type_error when exceptions are enabled if this value is not a float.
+     */
     [[nodiscard]] JSONC_RESULT(std::string) get_any_float_view() const;
 
-    /// Return numeric text, formatting built-in numbers; report a type error for other types.
+    /**
+     * Get text for any numeric representation.
+     * @return The stored textual representation or a formatted built-in number.
+     * @throws detail::type_error when exceptions are enabled if this value is not numeric.
+     */
     [[nodiscard]] JSONC_RESULT(std::string) get_any_number_view() const;
 
-    /// Return member @p index, converting null to an object and inserting null if absent; otherwise require an object.
+    /**
+     * Find or insert an object member.
+     * @param index Key to find or insert.
+     * @return A mutable borrowed reference to the member value.
+     * @throws detail::type_error when exceptions are enabled if the value is neither null nor an object.
+     * @note A null value is converted to an empty object before insertion. The reference may be invalidated by mutation.
+     */
     [[nodiscard]] JSONC_RESULT(basic_jsonc&) operator[](std::string_view index);
-    /// Return member @p index; report a type error for non-objects or out-of-range for a missing key.
+    /**
+     * Find an object member without insertion.
+     * @param index Key to find.
+     * @return A const borrowed reference to the member value.
+     * @throws detail::type_error if the value is not an object and exceptions are enabled.
+     * @throws detail::out_of_range if the key is absent and exceptions are enabled.
+     */
     [[nodiscard]] JSONC_RESULT(const basic_jsonc&) operator[](std::string_view index) const;
 
-    /// Access key @p index as a string view of its first N-1 characters.
+    /**
+     * Find or insert a member using a character-array key.
+     * @tparam N Extent of the character array, including its presumed terminator.
+     * @param index Key whose final array character is excluded from lookup.
+     * @return A mutable borrowed reference to the member value.
+     * @throws detail::type_error when exceptions are enabled if the value is neither null nor an object.
+     */
     template <std::size_t N>
     [[nodiscard]] JSONC_RESULT(basic_jsonc&) operator[](char const (&index)[N]) {
         return operator[](std::string_view{index, N - 1});
     }
-    /// Access key @p index as a string view of its first N-1 characters.
+    /**
+     * Find a member using a character-array key without insertion.
+     * @tparam N Extent of the character array, including its presumed terminator.
+     * @param index Key whose final array character is excluded from lookup.
+     * @return A const borrowed reference to the member value.
+     * @throws detail::type_error if the value is not an object and exceptions are enabled.
+     * @throws detail::out_of_range if the key is absent and exceptions are enabled.
+     */
     template <std::size_t N>
     [[nodiscard]] JSONC_RESULT(const basic_jsonc&) operator[](char const (&index)[N]) const {
         return operator[](std::string_view{index, N - 1});
     }
 
-    /// Return array element @p index without bounds checking; report a type error for non-arrays.
+    /**
+     * Access an array element without bounds checking.
+     * @param index Zero-based element position.
+     * @return A mutable borrowed reference to the element.
+     * @pre This value is an array and @p index is less than its size.
+     * @throws detail::type_error when exceptions are enabled if this value is not an array.
+     */
     [[nodiscard]] JSONC_RESULT(basic_jsonc&) operator[](std::size_t index);
-    /// Return array element @p index without bounds checking; report a type error for non-arrays.
+    /**
+     * Access an array element without bounds checking.
+     * @param index Zero-based element position.
+     * @return A const borrowed reference to the element.
+     * @pre This value is an array and @p index is less than its size.
+     * @throws detail::type_error when exceptions are enabled if this value is not an array.
+     */
     [[nodiscard]] JSONC_RESULT(const basic_jsonc&) operator[](std::size_t index) const;
 
-    /// Return member @p index; report an error for a missing key or non-object.
+    /**
+     * Access an object member without insertion.
+     * @param index Key to find.
+     * @return A mutable borrowed reference to the member value.
+     * @throws detail::type_error if this value is not an object and exceptions are enabled.
+     * @throws detail::key_error if the key is absent and exceptions are enabled.
+     */
     [[nodiscard]] JSONC_RESULT(basic_jsonc&) at(std::string_view index);
-    /// Return member @p index, inserting @p default_value if absent; report a type error for non-objects.
+    /**
+     * Access an object member or insert a fallback copy.
+     * @param index Key to find or insert.
+     * @param default_value Value copied into the object if the key is absent.
+     * @return A mutable borrowed reference to the existing or inserted value.
+     * @throws detail::type_error when exceptions are enabled unless this value is an object.
+     */
     [[nodiscard]] JSONC_RESULT(basic_jsonc&) at(std::string_view index, const basic_jsonc& default_value);
-    /// Return member @p index; report an error for a missing key or non-object.
+    /**
+     * Access an object member without insertion.
+     * @param index Key to find.
+     * @return A const borrowed reference to the member value.
+     * @throws detail::type_error if this value is not an object and exceptions are enabled.
+     * @throws detail::key_error if the key is absent and exceptions are enabled.
+     */
     [[nodiscard]] JSONC_RESULT(const basic_jsonc&) at(std::string_view index) const;
 
-    /// Return element @p index; report an error for an invalid index or non-array.
+    /**
+     * Access an array element with bounds checking.
+     * @param index Zero-based element position.
+     * @return A mutable borrowed reference to the element.
+     * @throws detail::type_error if this value is not an array and exceptions are enabled.
+     * @throws detail::out_of_range if @p index is invalid and exceptions are enabled.
+     */
     [[nodiscard]] JSONC_RESULT(basic_jsonc&) at(std::size_t index);
-    /// Return element @p index; report an error for an invalid index or non-array.
+    /**
+     * Access an array element with bounds checking.
+     * @param index Zero-based element position.
+     * @return A const borrowed reference to the element.
+     * @throws detail::type_error if this value is not an array and exceptions are enabled.
+     * @throws detail::out_of_range if @p index is invalid and exceptions are enabled.
+     */
     [[nodiscard]] JSONC_RESULT(const basic_jsonc&) at(std::size_t index) const;
 
-    /// Return whether object key @p index exists; report a type error for non-objects.
+    /**
+     * Test whether an object key exists.
+     * @param index Key to test.
+     * @return `true` if the key exists.
+     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     */
     [[nodiscard]] JSONC_RESULT(bool) contains(std::string_view index) const;
-    /// Return whether key @p index exists with @p type; report a type error for non-objects.
+    /**
+     * Test whether an object key exists with a given value type.
+     * @param index Key to test.
+     * @param type Required discriminator.
+     * @return `true` if the key exists and its value has @p type.
+     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     */
     [[nodiscard]] JSONC_RESULT(bool) contains(std::string_view index, value_type type) const;
 
-    /// Clear an object or array; report a type error for other values.
+    /**
+     * Remove every member or element from a structured value.
+     * @return Success when this value is an object or array.
+     * @throws detail::type_error when exceptions are enabled for other JSON types.
+     */
     JSONC_RESULT(void) clear();
 
-    /// Return whether an object or array is empty; report a type error for other values.
+    /**
+     * Test whether a structured value is empty.
+     * @return Whether this object or array has no entries.
+     * @throws detail::type_error when exceptions are enabled for other JSON types.
+     */
     [[nodiscard]] JSONC_RESULT(bool) empty() const;
 
-    /// Erase object member @p index and return whether it existed; report a type error for non-objects.
+    /**
+     * Erase an object member by key.
+     * @param index Key to erase.
+     * @return `true` if a member was erased; otherwise `false`.
+     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     */
     JSONC_RESULT(bool) erase(std::string_view index);
-    /// Erase array element @p where and return whether it existed; report a type error for non-arrays.
+    /**
+     * Erase an array element by position.
+     * @param where Zero-based position to erase.
+     * @return `true` if an element was erased; otherwise `false` for an invalid position.
+     * @throws detail::type_error when exceptions are enabled if this value is not an array.
+     */
     JSONC_RESULT(bool) erase(std::size_t where);
-    /// Erase array range [@p first, @p last); requires first < last < size(); report a type error for non-arrays.
+    /**
+     * Erase a half-open range of array elements.
+     * @param first Inclusive first position.
+     * @param last Exclusive end position.
+     * @return `true` if `first < last < size()` and the range was erased; otherwise `false`.
+     * @throws detail::type_error when exceptions are enabled if this value is not an array.
+     * @note The implementation rejects empty ranges and requires @p last to be strictly less than size().
+     */
     JSONC_RESULT(bool) erase(std::size_t first, std::size_t last);
 
-    /// Append a copy of @p val; convert null to an array or report a type error for other non-arrays.
+    /**
+     * Append a copy of a value to an array.
+     * @param val Value to append.
+     * @return Success after appending the value.
+     * @throws detail::type_error when exceptions are enabled unless this value is null or an array.
+     * @note A null value is converted to an empty array before insertion.
+     */
     JSONC_RESULT(void) push_back(const basic_jsonc& val);
-    /// Append @p val by move; convert null to an array or report a type error for other non-arrays.
+    /**
+     * Append a value to an array by move.
+     * @param val Value to move into the array.
+     * @return Success after appending the value.
+     * @throws detail::type_error when exceptions are enabled unless this value is null or an array.
+     * @note A null value is converted to an empty array before insertion.
+     */
     JSONC_RESULT(void) push_back(basic_jsonc&& val);
 
-    /// Return the first element; require a nonempty array, reporting a type error for non-arrays.
+    /**
+     * Access the first array element.
+     * @return A const borrowed reference to the first element.
+     * @throws detail::type_error when exceptions are enabled if this value is not an array.
+     * @pre This value is a nonempty array.
+     */
     [[nodiscard]] JSONC_RESULT(const basic_jsonc&) front() const;
-    /// Return the first element; require a nonempty array, reporting a type error for non-arrays.
+    /**
+     * Access the first array element.
+     * @return A mutable borrowed reference to the first element.
+     * @throws detail::type_error when exceptions are enabled if this value is not an array.
+     * @pre This value is a nonempty array.
+     */
     [[nodiscard]] JSONC_RESULT(basic_jsonc&) front();
 
-    /// Return the last element; require a nonempty array, reporting a type error for non-arrays.
+    /**
+     * Access the last array element.
+     * @return A const borrowed reference to the last element.
+     * @throws detail::type_error when exceptions are enabled if this value is not an array.
+     * @pre This value is a nonempty array.
+     */
     [[nodiscard]] JSONC_RESULT(const basic_jsonc&) back() const;
-    /// Return the last element; require a nonempty array, reporting a type error for non-arrays.
+    /**
+     * Access the last array element.
+     * @return A mutable borrowed reference to the last element.
+     * @throws detail::type_error when exceptions are enabled if this value is not an array.
+     * @pre This value is a nonempty array.
+     */
     [[nodiscard]] JSONC_RESULT(basic_jsonc&) back();
 
-    /// Return a borrowed range of object key/value pairs; report a type error for non-objects.
+    /**
+     * Get a borrowed range exposing this object's underlying map iterators.
+     * @return A proxy whose begin()/end() are basic_object::iterator values.
+     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @note The proxy and its iterators borrow this value and are invalidated with the object or by backend-specific
+     * mutation rules. Entry access is backend-specific: with TSL ordered storage, use iterator key() and value(),
+     * where value() exposes the stored basic_jsonc pointer; other backends expose their native entries.
+     */
     JSONC_RESULT(iterator_proxy) items() {
         if (auto* storage = std::get_if<basic_object>(&storage_)) { return iterator_proxy(*storage); }
         JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
     }
 
-    /// Return a borrowed const range of object key/value pairs; report a type error for non-objects.
+    /**
+     * Get a borrowed const range exposing this object's underlying map iterators.
+     * @return A proxy whose begin()/end() are basic_object::const_iterator values.
+     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @note The proxy and its iterators borrow this value. Entry access is backend-specific: with TSL ordered
+     * storage, use iterator key() and value(), where value() exposes the stored basic_jsonc pointer; other backends
+     * expose their native entries.
+     */
     JSONC_RESULT(const_iterator_proxy) items() const {
         if (auto* storage = std::get_if<basic_object>(&storage_)) { return const_iterator_proxy(*storage); }
         JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
     }
 
-    /// Return the mutable beginning of the value range; null is empty and other scalars have one element.
+    /**
+     * Get the mutable beginning of this value's range.
+     * @return An iterator to the first value, or end() for null or an empty container.
+     * @note A non-null scalar is represented as a one-element range. The iterator borrows this value and can be
+     * invalidated by storage mutation.
+     */
     [[nodiscard]] iterator begin() noexcept;
-    /// Return the mutable end of the value range.
+    /**
+     * Get the mutable end sentinel of this value's range.
+     * @return An iterator one past the last value (or the sole scalar position).
+     */
     [[nodiscard]] iterator end() noexcept;
 
-    /// Return the const beginning of the value range.
+    /**
+     * Get the const beginning of this value's range.
+     * @return A const iterator to the first value, or end() for null or an empty container.
+     */
     [[nodiscard]] const_iterator begin() const noexcept;
-    /// Return the const end of the value range.
+    /**
+     * Get the const end sentinel of this value's range.
+     * @return A const iterator one past the last value.
+     */
     [[nodiscard]] const_iterator end() const noexcept;
 
-    /// Return the const beginning of the value range.
+    /**
+     * Get the const beginning of this value's range.
+     * @return A const iterator to the first value, or cend() for null or an empty container.
+     */
     [[nodiscard]] const_iterator cbegin() const noexcept;
-    /// Return the const end of the value range.
+    /**
+     * Get the const end sentinel of this value's range.
+     * @return A const iterator one past the last value.
+     */
     [[nodiscard]] const_iterator cend() const noexcept;
 
-    /// Return the mutable beginning of the reverse value range.
+    /**
+     * Get the mutable beginning of the reverse value range.
+     * @return A reverse iterator to the last value, or rend() for null or an empty container.
+     */
     [[nodiscard]] reverse_iterator rbegin() noexcept;
-    /// Return the mutable end of the reverse value range.
+    /**
+     * Get the mutable reverse end sentinel.
+     * @return A reverse iterator one past the first value in reverse traversal.
+     */
     [[nodiscard]] reverse_iterator rend() noexcept;
 
-    /// Return the const beginning of the reverse value range.
+    /**
+     * Get the const beginning of the reverse value range.
+     * @return A const reverse iterator to the last value, or rend() for null or an empty container.
+     */
     [[nodiscard]] const_reverse_iterator rbegin() const noexcept;
-    /// Return the const end of the reverse value range.
+    /**
+     * Get the const reverse end sentinel.
+     * @return A const reverse iterator one past the first value in reverse traversal.
+     */
     [[nodiscard]] const_reverse_iterator rend() const noexcept;
 
-    /// Return the const beginning of the reverse value range.
+    /**
+     * Get the const beginning of the reverse value range.
+     * @return A const reverse iterator to the last value, or crend() for null or an empty container.
+     */
     [[nodiscard]] const_reverse_iterator crbegin() const noexcept;
-    /// Return the const end of the reverse value range.
+    /**
+     * Get the const reverse end sentinel.
+     * @return A const reverse iterator one past the first value in reverse traversal.
+     */
     [[nodiscard]] const_reverse_iterator crend() const noexcept;
 
-    /// Merge objects recursively; if @p merge_list is true merge arrays by union, otherwise replace with @p other.
+    /**
+     * Apply a merge patch from another value.
+     * @param other Value to merge.
+     * @param merge_list If true and both values are arrays, append unique elements; otherwise arrays are replaced.
+     * @return No value; if object/array merge conditions do not apply, this value is replaced by @p other.
+     */
     void merge_patch(const basic_jsonc& other, bool merge_list = false);
-    /// Copy comments from @p other and merge comments in matching object or array contents.
+    /**
+     * Copy comments from another value and merge nested comments.
+     * @param other Source value. Matching object/array contents have their comments merged recursively.
+     * @return No value. If both values are not matching structured types, only the top-level comments are copied.
+     */
     void merge_comments(const basic_jsonc& other)
         requires(JsoncAllowComments);
-    /// Move after-comments to before-comments and process object/array contents.
+    /**
+     * Move this value's after-comments before it and normalize nested comments.
+     * @return No value.
+     */
     void move_comments_to_before()
         requires(JsoncAllowComments);
 
-    /// Compare stored values with @p other; comments are ignored.
+    /**
+     * Compare JSON values.
+     * @param other Value to compare with.
+     * @return `true` when the stored variant values are equal; comments are not part of equality.
+     */
     [[nodiscard]] constexpr bool operator==(const basic_jsonc& other) const;
 
-    /// Convert to arithmetic @p T; type mismatches throw or abort in no-exception builds.
+    /**
+     * Convert a compatible stored value to an arithmetic type.
+     * @tparam T Arithmetic destination type.
+     * @return The converted value. Stored bool is accepted when bool is convertible to T, as are other built-in
+     * alternatives convertible to T. Textual numeric alternatives are converted as for get<T>(); for T=bool, text is
+     * true unless the stored text is exactly `"0"`.
+     * @throws detail::type_error when exceptions are enabled and the stored value cannot be converted to T.
+     * @note This conversion operator has no expected-result channel; with JSONC_NO_EXCEPTION (including
+     * JSONC_USE_EXPECTED) a failed conversion aborts.
+     */
     template <typename T>
         requires std::is_arithmetic_v<T>
     [[nodiscard]] constexpr operator T() const;
 
-    /// Convert a stored string to @p T; type mismatches throw or abort in no-exception builds.
+    /**
+     * Convert a stored string to T.
+     * @tparam T Must satisfy std::is_convertible_v<T, std::string>; the implementation also requires the return
+     * expression to implicitly convert the stored std::string to T.
+     * @return A value converted from the stored string.
+     * @throws detail::type_error when exceptions are enabled and the stored value is not a string.
+     * @note This conversion operator has no expected-result channel; with JSONC_NO_EXCEPTION (including
+     * JSONC_USE_EXPECTED) a failed conversion aborts.
+     */
     template <typename T>
         requires std::is_convertible_v<T, std::string>
     [[nodiscard]] constexpr operator T() const;
 
-    /// Construct array-like @p T from the elements; type mismatches throw or abort.
+    /**
+     * Construct an array-like destination from this array's elements.
+     * @tparam T Array-like destination type.
+     * @return A T initialized from this value's array range.
+     * @throws detail::type_error when exceptions are enabled and this value is not an array.
+     * @note This conversion operator has no expected-result channel; with JSONC_NO_EXCEPTION (including
+     * JSONC_USE_EXPECTED) a failed conversion aborts.
+     */
     template <is_array_like T>
     [[nodiscard]] constexpr operator T() const;
 
-    /// Construct object-like @p T from members; type mismatches throw or abort.
+    /**
+     * Construct an object-like destination from this object's members.
+     * @tparam T Object-like destination type.
+     * @return A T initialized from this value's object range.
+     * @throws detail::type_error when exceptions are enabled and this value is not an object.
+     * @note This conversion operator has no expected-result channel; with JSONC_NO_EXCEPTION (including
+     * JSONC_USE_EXPECTED) a failed conversion aborts.
+     */
     template <is_object_like T>
     [[nodiscard]] constexpr operator T() const;
 
-    /// Convert this value to the requested ordering and comment configuration.
+    /**
+     * Convert to another JSON configuration.
+     * @tparam IsOrdered Whether destination objects preserve insertion order.
+     * @tparam AllowComments Whether destination values store comments.
+     * @return A value converted to the requested configuration.
+     */
     template <bool IsOrdered, bool AllowComments>
     [[nodiscard]] constexpr operator basic_jsonc<IsOrdered, AllowComments>() noexcept;
 
@@ -919,66 +1921,132 @@ public:
      * empty lines, whereas setters copy the supplied strings unchanged.
      * @{
      */
-    /// Return whether this value has before-comments.
+    /**
+     * Test whether this value has before-comments.
+     * @return `true` when the before-comment list is nonempty.
+     */
     [[nodiscard]] constexpr bool has_before_comments() const noexcept
         requires(JsoncAllowComments);
-    /// Return whether this value has after-comments.
+    /**
+     * Test whether this value has after-comments.
+     * @return `true` when the after-comment list is nonempty.
+     */
     [[nodiscard]] constexpr bool has_after_comments() const noexcept
         requires(JsoncAllowComments);
 
-    /// Return a mutable reference to the before-comments.
+    /**
+     * Access the before-comment list.
+     * @return A mutable reference to the stored comments.
+     * @note The reference is borrowed and valid only while this value remains alive; vector mutations may invalidate its
+     * element references and iterators.
+     */
     [[nodiscard]] std::vector<std::string>& before_comments() noexcept
         requires(JsoncAllowComments);
-    /// Return a const reference to the before-comments.
+    /**
+     * Access the before-comment list.
+     * @return A const reference to the stored comments.
+     * @note The reference is borrowed and valid only while this value remains alive.
+     */
     [[nodiscard]] const std::vector<std::string>& before_comments() const noexcept
         requires(JsoncAllowComments);
 
-    /// Return a mutable reference to the after-comments.
+    /**
+     * Access the after-comment list.
+     * @return A mutable reference to the stored comments.
+     * @note The reference is borrowed and valid only while this value remains alive; vector mutations may invalidate its
+     * element references and iterators.
+     */
     [[nodiscard]] std::vector<std::string>& after_comments() noexcept
         requires(JsoncAllowComments);
-    /// Return a const reference to the after-comments.
+    /**
+     * Access the after-comment list.
+     * @return A const reference to the stored comments.
+     * @note The reference is borrowed and valid only while this value remains alive.
+     */
     [[nodiscard]] const std::vector<std::string>& after_comments() const noexcept
         requires(JsoncAllowComments);
 
-    /// Return a copy of the before-comments.
+    /**
+     * Copy the before-comment list.
+     * @return An owned vector containing the stored before-comments.
+     */
     [[nodiscard]] std::vector<std::string> get_before_comments() const
         requires(JsoncAllowComments);
-    /// Return a copy of the after-comments.
+    /**
+     * Copy the after-comment list.
+     * @return An owned vector containing the stored after-comments.
+     */
     [[nodiscard]] std::vector<std::string> get_after_comments() const
         requires(JsoncAllowComments);
 
-    /// Replace the before-comments with @p comments.
+    /**
+     * Replace the before-comment list.
+     * @param comments Comment strings to copy unchanged into the list.
+     * @return No value.
+     */
     void set_before_comments(const std::vector<std::string>& comments)
         requires(JsoncAllowComments);
-    /// Replace the after-comments with @p comments.
+    /**
+     * Replace the after-comment list.
+     * @param comments Comment strings to copy unchanged into the list.
+     * @return No value.
+     */
     void set_after_comments(const std::vector<std::string>& comments)
         requires(JsoncAllowComments);
 
-    /// Append the nonempty lines of @p comment to the before-comments.
+    /**
+     * Append nonempty lines from a text block to the before-comments.
+     * @param comment Text split on newline characters; empty lines are discarded.
+     * @return No value.
+     */
     void add_before_comment(std::string_view comment)
         requires(JsoncAllowComments);
-    /// Append the nonempty lines of @p comment to the after-comments.
+    /**
+     * Append nonempty lines from a text block to the after-comments.
+     * @param comment Text split on newline characters; empty lines are discarded.
+     * @return No value.
+     */
     void add_after_comment(std::string_view comment)
         requires(JsoncAllowComments);
 
-    /// Remove all before-comments.
+    /**
+     * Remove all before-comments.
+     * @return No value.
+     */
     void clear_before_comments()
         requires(JsoncAllowComments);
-    /// Remove all after-comments.
+    /**
+     * Remove all after-comments.
+     * @return No value.
+     */
     void clear_after_comments()
         requires(JsoncAllowComments);
 
-    /// Remove the before-comment at @p comment_index; return false if out of range.
+    /**
+     * Remove one before-comment by position.
+     * @param comment_index Zero-based comment position.
+     * @return `true` if a comment was removed; otherwise `false` when out of range.
+     */
     bool remove_before_comment(std::size_t comment_index)
         requires(JsoncAllowComments);
-    /// Remove the after-comment at @p comment_index; return false if out of range.
+    /**
+     * Remove one after-comment by position.
+     * @param comment_index Zero-based comment position.
+     * @return `true` if a comment was removed; otherwise `false` when out of range.
+     */
     bool remove_after_comment(std::size_t comment_index)
         requires(JsoncAllowComments);
 
-    /// Return the number of before-comments.
+    /**
+     * Get the before-comment count.
+     * @return The number of stored before-comments.
+     */
     [[nodiscard]] constexpr std::size_t before_comments_size() const noexcept
         requires(JsoncAllowComments);
-    /// Return the number of after-comments.
+    /**
+     * Get the after-comment count.
+     * @return The number of stored after-comments.
+     */
     [[nodiscard]] constexpr std::size_t after_comments_size() const noexcept
         requires(JsoncAllowComments);
     /// @}
@@ -989,64 +2057,183 @@ public:
      * object; otherwise a type error is reported. References borrow its storage.
      * @{
      */
-    /// Return whether @p index has before-key comments.
+    /**
+     * Test whether an object's key has before-key comments.
+     * @param index Key whose comments are queried.
+     * @return `true` if the key-comment record exists and has before-comments.
+     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     */
     [[nodiscard]] JSONC_RESULT(bool) has_key_before_comments(std::string_view index) const
         requires(JsoncAllowComments);
-    /// Return whether @p index has after-key comments.
+    /**
+     * Test whether an object's key has after-key comments.
+     * @param index Key whose comments are queried.
+     * @return `true` if the key-comment record exists and has after-comments.
+     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     */
     [[nodiscard]] JSONC_RESULT(bool) has_key_after_comments(std::string_view index) const
         requires(JsoncAllowComments);
 
-    /// Return a mutable reference to before-key comments for @p index, creating a record if absent.
+    /**
+     * Access or create an object's before-key comment list.
+     * @param index Key whose comment list is accessed.
+     * @return A mutable borrowed reference to the list; a record is created if absent, even if the key is not a member.
+     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @note The reference is invalidated if its comment record is erased or this object is destroyed.
+     */
     [[nodiscard]] JSONC_RESULT(std::vector<std::string>&) key_before_comments(std::string_view index)
         requires(JsoncAllowComments);
-    /// Return a const reference to before-key comments for @p index; report an error if no record exists.
+    /**
+     * Access an existing object's before-key comment list.
+     * @param index Key whose comment list is accessed.
+     * @return A borrowed const reference to the list.
+     * @throws detail::type_error if this value is not an object and exceptions are enabled.
+     * @throws detail::key_error if no comment record exists and exceptions are enabled.
+     */
     [[nodiscard]] JSONC_RESULT(const std::vector<std::string>&) key_before_comments(std::string_view index) const
         requires(JsoncAllowComments);
 
-    /// Return a mutable reference to after-key comments for @p index, creating a record if absent.
+    /**
+     * Access or create an object's after-key comment list.
+     * @param index Key whose comment list is accessed.
+     * @return A mutable borrowed reference to the list; a record is created if absent, even if the key is not a member.
+     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @note The reference is invalidated if its comment record is erased or this object is destroyed.
+     */
     [[nodiscard]] JSONC_RESULT(std::vector<std::string>&) key_after_comments(std::string_view index)
         requires(JsoncAllowComments);
-    /// Return a const reference to after-key comments for @p index; report an error if no record exists.
+    /**
+     * Access an existing object's after-key comment list.
+     * @param index Key whose comment list is accessed.
+     * @return A borrowed const reference to the list.
+     * @throws detail::type_error if this value is not an object and exceptions are enabled.
+     * @throws detail::key_error if no comment record exists and exceptions are enabled.
+     */
     [[nodiscard]] JSONC_RESULT(const std::vector<std::string>&) key_after_comments(std::string_view index) const
         requires(JsoncAllowComments);
 
-    /// Copy the before-key comments for @p index; report an error if no record exists.
+    /**
+     * Copy an object's before-key comments.
+     * @param index Key whose comments are copied.
+     * @return An owned vector containing the stored comments.
+     * @throws detail::type_error if this value is not an object and exceptions are enabled.
+     * @throws detail::key_error if no comment record exists and exceptions are enabled.
+     */
     [[nodiscard]] JSONC_RESULT(std::vector<std::string>) get_key_before_comments(std::string_view index) const
         requires(JsoncAllowComments);
-    /// Copy the after-key comments for @p index; report an error if no record exists.
+    /**
+     * Copy an object's after-key comments.
+     * @param index Key whose comments are copied.
+     * @return An owned vector containing the stored comments.
+     * @throws detail::type_error if this value is not an object and exceptions are enabled.
+     * @throws detail::key_error if no comment record exists and exceptions are enabled.
+     */
     [[nodiscard]] JSONC_RESULT(std::vector<std::string>) get_key_after_comments(std::string_view index) const
         requires(JsoncAllowComments);
 
-    /// Copy the before-key comment at @p comment_index; report an error for a missing record or invalid index.
+    /**
+     * Copy one before-key comment.
+     * @param index Key whose comment is copied.
+     * @param comment_index Zero-based comment position.
+     * @return An owned copy of the selected comment.
+     * @throws detail::type_error if this value is not an object and exceptions are enabled.
+     * @throws detail::key_error if the comment record is absent and exceptions are enabled.
+     * @throws detail::out_of_range if @p comment_index is invalid and exceptions are enabled.
+     */
     [[nodiscard]] JSONC_RESULT(std::string) get_key_before_comment(std::string_view index, std::size_t comment_index) const
         requires(JsoncAllowComments);
-    /// Copy the after-key comment at @p comment_index; report an error for a missing record or invalid index.
+    /**
+     * Copy one after-key comment.
+     * @param index Key whose comment is copied.
+     * @param comment_index Zero-based comment position.
+     * @return An owned copy of the selected comment.
+     * @throws detail::type_error if this value is not an object and exceptions are enabled.
+     * @throws detail::key_error if the comment record is absent and exceptions are enabled.
+     * @throws detail::out_of_range if @p comment_index is invalid and exceptions are enabled.
+     */
     [[nodiscard]] JSONC_RESULT(std::string) get_key_after_comment(std::string_view index, std::size_t comment_index) const
         requires(JsoncAllowComments);
 
-    /// Replace before-key @p comments for @p index; return false if the key is absent.
+    /**
+     * Replace an object's before-key comments for a member.
+     * @param index Member key.
+     * @param comments Comment strings copied unchanged.
+     * @return `true` if the member exists and the list was replaced; otherwise `false`.
+     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     */
     JSONC_RESULT(bool) set_key_before_comments(std::string_view index, const std::vector<std::string>& comments)  requires(JsoncAllowComments);
-    /// Replace after-key @p comments for @p index; return false if the key is absent.
+    /**
+     * Replace an object's after-key comments for a member.
+     * @param index Member key.
+     * @param comments Comment strings copied unchanged.
+     * @return `true` if the member exists and the list was replaced; otherwise `false`.
+     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     */
     JSONC_RESULT(bool) set_key_after_comments(std::string_view index, const std::vector<std::string>& comments)  requires(JsoncAllowComments);
 
-    /// Append nonempty lines of @p comment before @p index; return false if the key is absent.
+    /**
+     * Append before-key comments to an object member.
+     * @param index Member key.
+     * @param comment Text split on newlines; empty lines are skipped.
+     * @return `true` if the member exists and the lines were appended; otherwise `false`.
+     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     */
     JSONC_RESULT(bool) add_key_before_comment(std::string_view index, std::string_view comment)  requires(JsoncAllowComments);
-    /// Append nonempty lines of @p comment after @p index; return false if the key is absent.
+    /**
+     * Append after-key comments to an object member.
+     * @param index Member key.
+     * @param comment Text split on newlines; empty lines are skipped.
+     * @return `true` if the member exists and the lines were appended; otherwise `false`.
+     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     */
     JSONC_RESULT(bool) add_key_after_comment(std::string_view index, std::string_view comment)  requires(JsoncAllowComments);
-    /// Clear before-key comments for @p index if a record exists.
+    /**
+     * Clear an object's before-key comments.
+     * @param index Key whose comment list is cleared.
+     * @return Success; a missing comment record is ignored.
+     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     */
     JSONC_RESULT(void) clear_key_before_comments(std::string_view index)  requires(JsoncAllowComments);
-    /// Clear after-key comments for @p index if a record exists.
+    /**
+     * Clear an object's after-key comments.
+     * @param index Key whose comment list is cleared.
+     * @return Success; a missing comment record is ignored.
+     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     */
     JSONC_RESULT(void) clear_key_after_comments(std::string_view index)  requires(JsoncAllowComments);
 
-    /// Remove a before-key comment; see basic_object::remove_key_before_comment() for the implementation caveat.
+    /**
+     * Remove one before-key comment.
+     * @param index Key whose comment is removed.
+     * @param comment_index Zero-based comment position.
+     * @return Whether the requested comment could be removed.
+     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @warning See basic_object::remove_key_before_comment() for the current implementation caveat.
+     */
     JSONC_RESULT(bool) remove_key_before_comment(std::string_view index, std::size_t comment_index)  requires(JsoncAllowComments);
-    /// Remove the after-key comment at @p comment_index; return false if unavailable.
+    /**
+     * Remove one after-key comment.
+     * @param index Key whose comment is removed.
+     * @param comment_index Zero-based comment position.
+     * @return `true` if removed; otherwise `false` when the record or comment is unavailable.
+     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     */
     JSONC_RESULT(bool) remove_key_after_comment(std::string_view index, std::size_t comment_index)  requires(JsoncAllowComments);
 
-    /// Return the before-key comment count for @p index, or zero without a record.
+    /**
+     * Get an object's before-key comment count.
+     * @param index Key whose comments are counted.
+     * @return Number of comments, or zero when no record exists.
+     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     */
     [[nodiscard]] JSONC_RESULT(std::size_t) key_before_comments_size(std::string_view index) const
         requires(JsoncAllowComments);
-    /// Return the after-key comment count for @p index, or zero without a record.
+    /**
+     * Get an object's after-key comment count.
+     * @param index Key whose comments are counted.
+     * @return Number of comments, or zero when no record exists.
+     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     */
     [[nodiscard]] JSONC_RESULT(std::size_t) key_after_comments_size(std::string_view index) const
         requires(JsoncAllowComments);
     /// @}
@@ -1054,32 +2241,67 @@ public:
 public:
     /**
      * Parse a JSON value from @p content.
+     * @param content Input text from which to parse one value.
      * @param allow_trailing_comma Permit trailing commas in objects and arrays.
      * @param ignore_comments Discard comments rather than preserving them.
      * @param float_keep_precision Preserve non-scientific float text when formatting changes it.
-     * @return The parsed value, or a parse error according to JSONC_PARSE_RESULT configuration.
+     * @return The parsed value, or a parse error represented according to JSONC_PARSE_RESULT configuration.
+     * @throws detail::parse_error when exceptions are enabled and parsing fails.
      * @note Parses one value without requiring the entire input to be consumed.
+     * @note With JSONC_USE_EXPECTED, parse failures return unexpected with error_code::parse_error (or an ErrorInfo
+     * carrying that code). With JSONC_NO_EXCEPTION and no expected mode, failures return unexpected(string_view).
      */
     static JSONC_PARSE_RESULT(
         basic_jsonc
     ) parse(std::string_view content, bool allow_trailing_comma = false, bool ignore_comments = false, bool float_keep_precision = true);
 
-    /// Return an empty object value.
+    /**
+     * Create an empty object value.
+     * @return A JSON value containing an empty object using this specialization's ordering/comment configuration.
+     */
     static basic_jsonc object() { return basic_object(); }
-    /// Return an object constructed from @p val; duplicate keys retain their first value.
+    /**
+     * Create an object value from key/value pairs.
+     * @param val Pairs copied into the object.
+     * @return A JSON object containing the first occurrence of each key; later duplicates are ignored.
+     */
     static basic_jsonc object(std::initializer_list<std::pair<std::string, basic_jsonc>> val) { return basic_object(val); }
-    /// Return an empty array value.
+    /**
+     * Create an empty array value.
+     * @return A JSON value containing an empty array.
+     */
     static basic_jsonc array() { return basic_array(); }
-    /// Return an array containing copies of @p val.
+    /**
+     * Create an array value from an initializer list.
+     * @param val Elements copied into the array in order.
+     * @return A JSON array containing copies of @p val.
+     */
     static basic_jsonc array(std::initializer_list<basic_jsonc> val) { return basic_array(val); }
 
-    /// Parse integer text @p view, using textual big-integer storage when needed; return nullopt for floats or unconsumed input.
-    /// @note An empty input is represented as an empty textual big integer.
+    /**
+     * Parse integer text into a built-in or textual integer representation.
+     * @param view Numeric text to parse; input must be fully consumed as an integer.
+     * @return A signed/unsigned built-in integer when representable, or a textual big integer otherwise; `nullopt` for
+     * non-integers or unconsumed input.
+     * @note Empty input is accepted and represented by an empty textual big integer.
+     */
     static std::optional<basic_jsonc> from_any_int(std::string_view view) noexcept;
-    /// Parse float text @p view; @p float_keep_precision can preserve text; return nullopt on non-float input.
+    /**
+     * Parse floating-point text into a normal or textual high-precision representation.
+     * @param view Numeric text to parse; input must be fully consumed as a non-integer number.
+     * @param float_keep_precision Preserve the original non-scientific text when conversion and formatting would change it.
+     * @return A long double or textual high-precision float, or `nullopt` for integer input, non-float input, or
+     * unconsumed text.
+     */
     static std::optional<basic_jsonc> from_any_float(std::string_view view, bool float_keep_precision = false) noexcept;
-    /// Parse numeric text @p view; @p float_keep_precision affects floats; return nullopt when input remains unconsumed.
-    /// @note An empty input is represented as an empty textual big integer.
+    /**
+     * Parse integer or floating-point text into the corresponding numeric representation.
+     * @param view Numeric text to parse; the entire input must be consumed.
+     * @param float_keep_precision Preserve non-scientific float text when conversion and formatting would change it.
+     * @return A built-in integer/float when representable or textual high-precision representation otherwise; `nullopt`
+     * when text remains unconsumed or cannot be parsed as a number.
+     * @note Empty input is accepted and represented by an empty textual big integer.
+     */
     static std::optional<basic_jsonc> from_any_number(std::string_view view, bool float_keep_precision = false) noexcept;
 
 private:
@@ -1095,6 +2317,6 @@ private:
 
 } // namespace detail
 
-} // namespace abi_v1_4_1
+} // namespace abi_v2_0_0
 
 } // namespace sculk::jsonc
