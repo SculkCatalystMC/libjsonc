@@ -691,17 +691,17 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::move_
             basic_jsonc& value = *val;
             if (has_key_after_comments(key)) {
 #ifdef JSONC_USE_EXPECTED
-                auto& source = *get_key_after_comments(key);
+                auto& source = *key_after_comments(key);
 #else
-                auto& source = get_key_after_comments(key);
+                auto& source = key_after_comments(key);
 #endif
                 key_before_comments(key).insert(key_before_comments(key).end(), source.begin(), source.end());
                 clear_key_after_comments(key);
             }
-            auto& before = value.get_before_comments();
+            auto& before = value.before_comments();
             key_before_comments(key).insert(key_before_comments(key).end(), before.begin(), before.end());
             value.clear_before_comments();
-            auto& after = value.get_after_comments();
+            auto& after = value.after_comments();
             key_before_comments(key).insert(key_before_comments(key).end(), after.begin(), after.end());
             value.clear_after_comments();
             value.move_comments_to_before();
@@ -710,17 +710,17 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::move_
 #endif
         if (has_key_after_comments(key)) {
 #ifdef JSONC_USE_EXPECTED
-            auto& source = *get_key_after_comments(key);
+            auto& source = *key_after_comments(key);
 #else
-            auto& source = get_key_after_comments(key);
+            auto& source = key_after_comments(key);
 #endif
             key_before_comments(key).insert(key_before_comments(key).end(), source.begin(), source.end());
             clear_key_after_comments(key);
         }
-        auto& before = operator[](key).get_before_comments();
+        auto& before = operator[](key).before_comments();
         key_before_comments(key).insert(key_before_comments(key).end(), before.begin(), before.end());
         operator[](key).clear_before_comments();
-        auto& after = operator[](key).get_after_comments();
+        auto& after = operator[](key).after_comments();
         key_before_comments(key).insert(key_before_comments(key).end(), after.begin(), after.end());
         operator[](key).clear_after_comments();
         operator[](key).move_comments_to_before();
