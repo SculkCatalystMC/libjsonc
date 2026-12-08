@@ -45,11 +45,11 @@ public:
     using std::runtime_error::runtime_error;
 };
 
-#define _JSONC_THROW_EXCEPTION(TYPE, EXCEPTION) throw TYPE(EXCEPTION)
+#define JSONC_DETAIL_THROW_EXCEPTION(TYPE, EXCEPTION) throw TYPE(EXCEPTION)
 
 #define JSONC_RESULT(...)       __VA_ARGS__
-#define _JSONC_MAKE_RESULT(...) __VA_ARGS__
-#define _JSONC_MAKE_VOID_RESULT()
+#define JSONC_DETAIL_MAKE_RESULT(...) __VA_ARGS__
+#define JSONC_DETAIL_MAKE_VOID_RESULT()
 
 } // namespace sculk::jsonc::inline abi_v1_4_1::detail
 #else
@@ -64,21 +64,25 @@ enum class error_code : std::uint8_t {
 };
 
 #ifndef JSONC_EXPECTED_NO_DETAIL_INFO
+/// Error category and descriptive message returned in expected mode.
 struct ErrorInfo {
     error_code  mErrorCode;
     std::string mErrorInfo;
 
+    /// Copy the diagnostic text and retain the specified error category.
     explicit ErrorInfo(error_code error_code, std::string_view error_info) : mErrorCode(error_code), mErrorInfo(error_info) {}
 };
-#define _JSONC_THROW_EXCEPTION(TYPE, EXCEPTION) return std::unexpected(ErrorInfo(error_code::TYPE, EXCEPTION))
+#define JSONC_DETAIL_THROW_EXCEPTION(TYPE, EXCEPTION) return std::unexpected(ErrorInfo(error_code::TYPE, EXCEPTION))
 #else
 using ErrorInfo = error_code;
-#define _JSONC_THROW_EXCEPTION(TYPE, EXCEPTION) return std::unexpected(error_code::TYPE)
+#define JSONC_DETAIL_THROW_EXCEPTION(TYPE, EXCEPTION) return std::unexpected(error_code::TYPE)
 #endif
 
 template <typename T = void>
 using Result = std::expected<std::conditional_t<std::is_reference_v<T>, std::reference_wrapper<std::remove_reference_t<T>>, T>, ErrorInfo>;
 
+/// Wrap a value or lvalue reference in a successful result.
+/// Reference results borrow the original object and do not extend its lifetime.
 template <typename T>
     requires(!std::is_void_v<T>)
 [[nodiscard]] constexpr Result<T> make_result(T&& t) noexcept {
@@ -89,34 +93,35 @@ template <typename T>
         return Result<T>{std::forward<T>(t)};
     }
 }
+/// Construct a successful result for an operation returning no value.
 template <typename T = void>
     requires std::is_void_v<T>
 [[nodiscard]] constexpr Result<void> make_result() noexcept {
     return Result<void>{};
 }
 
-#define _JSONC_MAKE_RESULT(...)   make_result(__VA_ARGS__)
-#define _JSONC_MAKE_VOID_RESULT() make_result()
+#define JSONC_DETAIL_MAKE_RESULT(...)   make_result(__VA_ARGS__)
+#define JSONC_DETAIL_MAKE_VOID_RESULT() make_result()
 #define JSONC_RESULT(...)         detail::Result<__VA_ARGS__>
 
 } // namespace sculk::jsonc::inline abi_v1_4_1::detail
 
 #else
-#define _JSONC_THROW_EXCEPTION(TYPE, EXCEPTION) std::abort()
+#define JSONC_DETAIL_THROW_EXCEPTION(TYPE, EXCEPTION) std::abort()
 
-#define _JSONC_MAKE_RESULT(RESULT) RESULT
-#define _JSONC_MAKE_VOID_RESULT()
+#define JSONC_DETAIL_MAKE_RESULT(RESULT) RESULT
+#define JSONC_DETAIL_MAKE_VOID_RESULT()
 #define JSONC_RESULT(...) __VA_ARGS__
 #endif
 #endif
 
-#define _JSONC_OUT_OF_RANGE(ERROR) _JSONC_THROW_EXCEPTION(out_of_range, ERROR)
-#define _JSONC_TYPE_ERROR(ERROR)   _JSONC_THROW_EXCEPTION(type_error, ERROR)
-#define _JSONC_KEY_ERROR(ERROR)    _JSONC_THROW_EXCEPTION(parse_error, ERROR)
+#define JSONC_DETAIL_OUT_OF_RANGE(ERROR) JSONC_DETAIL_THROW_EXCEPTION(out_of_range, ERROR)
+#define JSONC_DETAIL_TYPE_ERROR(ERROR)   JSONC_DETAIL_THROW_EXCEPTION(type_error, ERROR)
+#define JSONC_DETAIL_KEY_ERROR(ERROR)    JSONC_DETAIL_THROW_EXCEPTION(key_error, ERROR)
 #if !defined(JSONC_NO_EXCEPTION) || defined(JSONC_USE_EXPECTED)
-#define _JSONC_PARSE_ERROR(ERROR) _JSONC_THROW_EXCEPTION(key_error, std::format("jsonc parse error: {}", ERROR))
+#define JSONC_DETAIL_PARSE_ERROR(ERROR) JSONC_DETAIL_THROW_EXCEPTION(parse_error, std::format("jsonc parse error: {}", ERROR))
 #define JSONC_PARSE_RESULT(...)   JSONC_RESULT(__VA_ARGS__)
 #else
-#define _JSONC_PARSE_ERROR(ERROR) return std::unexpected("jsonc parse error: " ERROR)
+#define JSONC_DETAIL_PARSE_ERROR(ERROR) return std::unexpected("jsonc parse error: " ERROR)
 #define JSONC_PARSE_RESULT(...)   std::expected<__VA_ARGS__, std::string_view>
 #endif

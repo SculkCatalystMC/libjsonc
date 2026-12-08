@@ -60,13 +60,15 @@ public:
     [[nodiscard]] std::size_t size() const noexcept { return storage_.size(); }
     [[nodiscard]] bool        empty() const noexcept { return storage_.empty(); }
 
-    [[nodiscard]] bool contains(std::string_view _Keyval) const noexcept { return entry_.contains(_Keyval); }
+    [[nodiscard]] bool contains(std::string_view key) const noexcept { return entry_.contains(key); }
 
-    [[nodiscard]] bool erase(std::string_view _Keyval) noexcept {
-        auto it = entry_.find(_Keyval);
+    [[nodiscard]] bool erase(std::string_view key) noexcept {
+        auto it = entry_.find(key);
         if (it != entry_.end()) {
-            storage_.erase(it->second);
+            auto storage_it = it->second;
             entry_.erase(it);
+            storage_.erase(storage_it);
+            return true;
         }
         return false;
     }
@@ -89,27 +91,27 @@ public:
     [[nodiscard]] const_reverse_iterator crbegin() const noexcept { return storage_.crbegin(); }
     [[nodiscard]] const_reverse_iterator crend() const noexcept { return storage_.crend(); }
 
-    [[nodiscard]] const_iterator find(std::string_view _Keyval) const {
-        auto it = entry_.find(_Keyval);
+    [[nodiscard]] const_iterator find(std::string_view key) const {
+        auto it = entry_.find(key);
         if (it != entry_.end()) { return it->second; }
         return storage_.end();
     }
-    [[nodiscard]] iterator find(std::string_view _Keyval) {
-        auto it = entry_.find(_Keyval);
+    [[nodiscard]] iterator find(std::string_view key) {
+        auto it = entry_.find(key);
         if (it != entry_.end()) { return it->second; }
         return storage_.end();
     }
 
-    template <typename... _Mappedty>
-    std::pair<iterator, bool> try_emplace(std::string_view _Keyval, _Mappedty&&... _Mapval) {
-        auto it = entry_.find(_Keyval);
+    template <typename... MappedArgs>
+    std::pair<iterator, bool> try_emplace(std::string_view key, MappedArgs&&... mapped_args) {
+        auto it = entry_.find(key);
         if (it != entry_.end()) { return {it->second, false}; }
-        if constexpr (sizeof...(_Mappedty) > 0) {
-            auto res           = storage_.emplace(storage_.end(), _Keyval, std::forward<_Mappedty>(_Mapval)...);
+        if constexpr (sizeof...(MappedArgs) > 0) {
+            auto res           = storage_.emplace(storage_.end(), key, std::forward<MappedArgs>(mapped_args)...);
             entry_[res->first] = res;
             return {res, true};
         } else {
-            auto res           = storage_.emplace(storage_.end(), _Keyval, T{});
+            auto res           = storage_.emplace(storage_.end(), key, T{});
             entry_[res->first] = res;
             return {res, true};
         }
@@ -121,9 +123,9 @@ public:
     }
 
     [[nodiscard]] const std::string& key_index(std::size_t index) const noexcept {
+        if (index >= storage_.size()) { std::abort(); }
         auto it = std::next(storage_.begin(), static_cast<storage_type::difference_type>(index));
-        if (it != storage_.end()) { return it->first; }
-        std::abort();
+        return it->first;
     }
 
     [[nodiscard]] bool operator==(const ordered_string_map& other) const { return storage_ == other.storage_; }

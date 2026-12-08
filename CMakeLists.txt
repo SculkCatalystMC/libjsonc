@@ -101,7 +101,7 @@ if(JSONC_BUILD_C_API)
 		set_target_properties(jsonc_capi PROPERTIES PREFIX "lib")
 		target_compile_definitions(jsonc_capi
 			PRIVATE
-			_JSONC_EXPORT
+			JSONC_BUILDING_LIBRARY
 			INTERFACE
 			JSONC_DLL
 		)
@@ -165,27 +165,72 @@ if(JSONC_BUILD_C_API)
 endif()
 
 if(JSONC_ENABLE_TEST)
+	enable_testing()
 	file(GLOB_RECURSE JSONC_TEST_SOURCES CONFIGURE_DEPENDS
 		"${CMAKE_CURRENT_SOURCE_DIR}/test/*.cpp"
 	)
 
-	add_executable(test ${JSONC_TEST_SOURCES})
-	target_include_directories(test PRIVATE
+	add_executable(jsonc_example ${JSONC_TEST_SOURCES})
+	set_target_properties(jsonc_example PROPERTIES OUTPUT_NAME test)
+	target_include_directories(jsonc_example PRIVATE
 		"${CMAKE_CURRENT_SOURCE_DIR}/test"
 	)
-	target_link_libraries(test PRIVATE jsonc::jsonc)
-	target_compile_definitions(test PRIVATE JSONC_USE_EXPECTED)
+	target_link_libraries(jsonc_example PRIVATE jsonc::jsonc)
+	target_compile_definitions(jsonc_example PRIVATE JSONC_USE_EXPECTED)
 
-	if(MSVC)
-		target_compile_definitions(test PRIVATE NOMINMAX UNICODE)
-		target_compile_options(test PRIVATE /utf-8 /W4)
-	else()
-		target_compile_options(test PRIVATE -Wall -Wextra)
+	foreach(jsonc_mode IN ITEMS exceptions no_exceptions expected expected_no_detail)
+		add_executable(jsonc_error_modes_${jsonc_mode} tests/error_modes.cpp)
+		target_include_directories(jsonc_error_modes_${jsonc_mode} PRIVATE "${JSONC_PUBLIC_INCLUDE_DIR}")
+		target_compile_features(jsonc_error_modes_${jsonc_mode} PRIVATE cxx_std_23)
+
+		if(jsonc_mode STREQUAL "no_exceptions")
+			target_compile_definitions(jsonc_error_modes_${jsonc_mode} PRIVATE JSONC_NO_EXCEPTION)
+		elseif(jsonc_mode STREQUAL "expected" OR jsonc_mode STREQUAL "expected_no_detail")
+			target_compile_definitions(jsonc_error_modes_${jsonc_mode} PRIVATE JSONC_USE_EXPECTED)
+
+			if(jsonc_mode STREQUAL "expected_no_detail")
+				target_compile_definitions(jsonc_error_modes_${jsonc_mode} PRIVATE JSONC_EXPECTED_NO_DETAIL_INFO)
+			endif()
+		endif()
+
+		if(NOT jsonc_mode STREQUAL "exceptions")
+			if(MSVC)
+				target_compile_options(jsonc_error_modes_${jsonc_mode} PRIVATE /EHs-c-)
+			else()
+				target_compile_options(jsonc_error_modes_${jsonc_mode} PRIVATE -fno-exceptions)
+			endif()
+		endif()
+
+		add_test(NAME jsonc_error_modes_${jsonc_mode} COMMAND jsonc_error_modes_${jsonc_mode})
+	endforeach()
+
+	if(JSONC_BUILD_C_API)
+		enable_language(C)
+
+		foreach(jsonc_c_test IN ITEMS c_api c_api_buffer_error)
+			if(jsonc_c_test STREQUAL "c_api")
+				set(jsonc_c_test_source tests/c_api.c)
+			else()
+				set(jsonc_c_test_source test/c_api_buffer_error_test.c)
+			endif()
+
+			add_executable(jsonc_${jsonc_c_test}_test ${jsonc_c_test_source})
+			target_link_libraries(jsonc_${jsonc_c_test}_test PRIVATE jsonc::capi)
+			set_target_properties(jsonc_${jsonc_c_test}_test PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+			add_test(NAME jsonc_${jsonc_c_test}_test COMMAND jsonc_${jsonc_c_test}_test)
+		endforeach()
 	endif()
 
-	add_custom_command(TARGET test POST_BUILD
+	if(MSVC)
+		target_compile_definitions(jsonc_example PRIVATE NOMINMAX UNICODE)
+		target_compile_options(jsonc_example PRIVATE /utf-8 /W4)
+	else()
+		target_compile_options(jsonc_example PRIVATE -Wall -Wextra)
+	endif()
+
+	add_custom_command(TARGET jsonc_example POST_BUILD
 		COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_SOURCE_DIR}/bin"
-		COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:test>" "${CMAKE_CURRENT_SOURCE_DIR}/bin/"
+		COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:jsonc_example>" "${CMAKE_CURRENT_SOURCE_DIR}/bin/"
 		VERBATIM
 		COMMENT "Copying test executable to bin"
 	)

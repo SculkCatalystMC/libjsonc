@@ -25,7 +25,7 @@ The repository uses CMake build system.
 The repository contains two layers:
 
 - Header-only C++ library in `include/jsonc`.
-- Optional compiled C API bridge in `src/jsonc.cpp` with headers in `include/jsonc-c`.
+- Optional compiled C API bridge in `src/jsonc.cpp` with headers in `include/sculk/cjsonc`.
 
 If you only use the C++ API, you do not need to build the project.
 Build output is only required when you want the exported C API library.
@@ -99,13 +99,14 @@ cmake -S . -B build-header -DJSONC_BUILD_C_API=OFF -DJSONC_ENABLE_TEST=OFF
 ```bash
 cmake -S . -B build-test -DJSONC_BUILD_C_API=OFF -DJSONC_ENABLE_TEST=ON
 cmake --build build-test --config Release
+ctest --test-dir build-test -C Release --output-on-failure
 ```
 
 ### 🔧 Important CMake Options
 
 - `JSONC_BUILD_C_API=ON|OFF`: builds or skips the compiled C API library.
 - `JSONC_LIBRARY_KIND=static|shared`: selects the library type.
-- `JSONC_ENABLE_TEST=ON|OFF`: enables or disables the `test` target.
+- `JSONC_ENABLE_TEST=ON|OFF`: enables the `jsonc_example` target and error-handling tests.
 
 The CMake targets are:
 
@@ -162,8 +163,14 @@ int main() {
 
 ## 🔩 C API
 
-The C API is available in `include/jsonc-c/jsonc.h`.
+The C API is available in `include/sculk/cjsonc/jsonc.h`.
 It is implemented in the compiled library target and exposes parsing, querying, mutation, dumping, and memory management helpers for objects, arrays, and scalar values.
+
+Text-copy functions return the required byte count excluding the terminating NUL.
+Pass `NULL` and zero to query the size; a nonempty output buffer is always
+NUL-terminated, including when truncated. Creation and parsing return owned
+handles; accessor handles are borrowed. Diagnostics are stored per thread and
+can be retrieved with `jsonc_get_last_error`.
 
 Typical C API flow:
 
@@ -175,7 +182,7 @@ Typical C API flow:
 ## 🗂️ Repository Layout
 
 - `include/jsonc`: header-only public C++ library.
-- `include/jsonc-c`: public C headers.
+- `include/sculk/cjsonc`: public C headers.
 - `src`: compiled C API bridge sources.
 - `test`: test and usage examples.
 - `artifacts`: packaged shared-library outputs.

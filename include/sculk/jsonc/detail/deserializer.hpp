@@ -16,6 +16,18 @@
 
 namespace sculk::jsonc::inline abi_v1_4_1::detail {
 
+/**
+ * Dispatch one value from @p str after its leading comments have been extracted.
+ * @tparam B Preserve object insertion order.
+ * @tparam A Enable comment storage.
+ * @param str Input cursor, advanced as characters are consumed.
+ * @param comments_before Leading comments to attach when comments are enabled.
+ * @param allow_trailing_comma Permit a trailing comma in arrays and objects.
+ * @param ignore_comments Discard comments during parsing.
+ * @param float_keep_precision Preserve non-scientific float text if formatting changes it.
+ * @return Parsed value or a parse error in the configured error mode.
+ * @note This parses one value and does not require the remaining input to be empty.
+ */
 template <bool B, bool A>
 JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_basic_jsonc_impl(
     std::string_view& str,
@@ -25,6 +37,16 @@ JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_basic_jsonc_impl(
     bool float_keep_precision
 );
 
+/**
+ * Extract leading comments and parse one value from @p str.
+ * @tparam B Preserve object insertion order.
+ * @tparam A Enable comment storage.
+ * @param str Input cursor, advanced as characters are consumed.
+ * @param allow_trailing_comma Permit a trailing comma in arrays and objects.
+ * @param ignore_comments Discard comments; required for comments when A is false.
+ * @param float_keep_precision Preserve non-scientific float text if formatting changes it.
+ * @return Parsed value or a parse error; trailing input can remain in @p str.
+ */
 template <bool B, bool A>
 JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_basic_jsonc(
     std::string_view& str,
@@ -35,8 +57,14 @@ JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_basic_jsonc(
 
 namespace {
 
+/**
+ * Extract a comment after its initial slash has already been consumed.
+ * @param s Input cursor starting with '*' or '/', advanced past the comment.
+ * @return A view of the comment body borrowing the original input.
+ * @note Unterminated block comments and invalid input report a parse error.
+ */
 inline JSONC_PARSE_RESULT(std::string_view) extract_comment(std::string_view& s) {
-    if (s.empty()) { _JSONC_PARSE_ERROR("unexpected eof encountered"); }
+    if (s.empty()) { JSONC_DETAIL_PARSE_ERROR("unexpected eof encountered"); }
     std::size_t      i = 0;
     std::string_view result;
     switch (s[i++]) {
@@ -45,7 +73,7 @@ inline JSONC_PARSE_RESULT(std::string_view) extract_comment(std::string_view& s)
             switch (s[i++]) {
             case static_cast<char>(std::char_traits<char>::eof()):
             case '\0':
-                _JSONC_PARSE_ERROR("unexpected eof encountered");
+                JSONC_DETAIL_PARSE_ERROR("unexpected eof encountered");
             case '*': {
                 switch (s[i]) {
                 case '/':
@@ -67,7 +95,7 @@ inline JSONC_PARSE_RESULT(std::string_view) extract_comment(std::string_view& s)
             switch (s[i++]) {
             case static_cast<char>(std::char_traits<char>::eof()):
             case '\0':
-                _JSONC_PARSE_ERROR("unexpected eof encountered");
+                JSONC_DETAIL_PARSE_ERROR("unexpected eof encountered");
             case '\r':
             case '\n': {
                 result = s.substr(1, i - 2);
@@ -91,7 +119,7 @@ inline JSONC_PARSE_RESULT(std::string_view) extract_comment(std::string_view& s)
             case static_cast<char>(std::char_traits<char>::eof()):
             case '\0':
                 s.remove_prefix(std::min(i, s.size()));
-                _JSONC_PARSE_ERROR("unexpected eof encountered");
+                JSONC_DETAIL_PARSE_ERROR("unexpected eof encountered");
             default:
                 break;
             }
@@ -99,15 +127,17 @@ inline JSONC_PARSE_RESULT(std::string_view) extract_comment(std::string_view& s)
         break;
     }
     }
-    _JSONC_PARSE_ERROR("invalid comments");
+    JSONC_DETAIL_PARSE_ERROR("invalid comments");
 }
 
+/// Advance @p s past leading characters recognized by std::isspace.
 inline void skip_spaces(std::string_view& s) noexcept {
     std::size_t i = 0;
     while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) { ++i; }
     s.remove_prefix(i);
 }
 
+/// Advance @p s past leading spaces, tabs, vertical tabs and form feeds, but not line breaks.
 inline void skip_spaces_nolinefeed(std::string_view& s) noexcept {
     std::size_t i                  = 0;
     static auto isspace_nolinefeed = [](char c) { return c == ' ' || c == '\t' || c == '\v' || c == '\f'; };
@@ -115,6 +145,8 @@ inline void skip_spaces_nolinefeed(std::string_view& s) noexcept {
     s.remove_prefix(i);
 }
 
+/// Split @p comment into nonempty lines, trimming leading whitespace and block-style markers as implemented.
+/// @return Owned comment lines.
 inline std::vector<std::string> parse_comments(std::string_view comment) {
     std::vector<std::string> result{};
     std::size_t              pos = 0;
@@ -133,6 +165,14 @@ inline std::vector<std::string> parse_comments(std::string_view comment) {
     return result;
 }
 
+/**
+ * Consume leading whitespace and comments from @p s.
+ * @tparam A Enable storing parsed comment lines.
+ * @param comments Destination to which retained lines are appended.
+ * @param ignore_comments Discard comments; if A is false, comments require this flag.
+ * @return True on success, false for rejected comments or parse failure in non-throwing modes.
+ * @note In exception mode malformed comments can throw.
+ */
 template <bool A>
 inline bool extract_comments(std::string_view& s, std::vector<std::string>& comments, bool ignore_comments) {
     skip_spaces(s);
@@ -157,6 +197,15 @@ inline bool extract_comments(std::string_view& s, std::vector<std::string>& comm
     return true;
 }
 
+/**
+ * Consume horizontal whitespace and at most one comment after a comma.
+ * @tparam A Enable storing parsed comment lines.
+ * @param s Input cursor, advanced past consumed text.
+ * @param comments Destination to which retained lines are appended.
+ * @param ignore_comments Discard comments; if A is false, comments require this flag.
+ * @return True on success, false for rejected comments or parse failure in non-throwing modes.
+ * @note In exception mode malformed comments can throw.
+ */
 template <bool A>
 inline bool extarct_comma_back_comments(std::string_view& s, std::vector<std::string>& comments, bool ignore_comments) {
     skip_spaces_nolinefeed(s);
@@ -180,6 +229,7 @@ inline bool extarct_comma_back_comments(std::string_view& s, std::vector<std::st
     return true;
 }
 
+/// Consume and return the first character of @p s, or return NUL without advancing if empty.
 inline constexpr char get_current_char(std::string_view& s) {
     if (s.empty()) { return '\0'; }
     char c = s.front();
@@ -187,6 +237,12 @@ inline constexpr char get_current_char(std::string_view& s) {
     return c;
 }
 
+/**
+ * Parse all of @p num_str as a finite long double.
+ * @param out Destination for the parsed value on the from_chars path.
+ * @return True if conversion consumed the input and produced a finite value.
+ * @warning The legacy Apple strtold path currently shadows @p out and does not update it.
+ */
 inline bool parse_float_compat(std::string_view num_str, long double& out) {
 #if !defined(__APPLE__) || (defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) && __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ >= 260000)
     auto [ptr, ec] = std::from_chars(num_str.data(), num_str.data() + num_str.size(), out);
@@ -201,6 +257,8 @@ inline bool parse_float_compat(std::string_view num_str, long double& out) {
 #endif
 }
 
+/// Parse the null prefix from @p str, attach supplied comments when enabled, and consume following comments.
+/// @return The value or a parse error.
 template <bool B, bool A>
 inline JSONC_PARSE_RESULT(
     basic_jsonc<B, A>
@@ -209,16 +267,20 @@ inline JSONC_PARSE_RESULT(
         str.remove_prefix(4);
         basic_jsonc<B, A>        result{nullptr};
         std::vector<std::string> comments_after{};
-        if (!extract_comments<A>(str, comments_after, ignore_comments)) { _JSONC_PARSE_ERROR("invalid comments"); }
+        if (!extract_comments<A>(str, comments_after, ignore_comments)) { JSONC_DETAIL_PARSE_ERROR("invalid comments"); }
         if constexpr (A) {
             result.before_comments() = std::move(comments_before);
             result.after_comments()  = std::move(comments_after);
         }
         return result;
     }
-    _JSONC_PARSE_ERROR("invalid value");
+    JSONC_DETAIL_PARSE_ERROR("invalid value");
 }
 
+/// Parse the boolean prefix selected by Value from @p str and consume following comments.
+/// @param comments_before Leading comments to attach when enabled.
+/// @param ignore_comments Discard comments during parsing.
+/// @return The value or a parse error.
 template <bool Value, bool B, bool A>
 inline JSONC_PARSE_RESULT(
     basic_jsonc<B, A>
@@ -228,7 +290,7 @@ inline JSONC_PARSE_RESULT(
             str.remove_prefix(4);
             basic_jsonc<B, A>        result{true};
             std::vector<std::string> comments_after{};
-            if (!extract_comments<A>(str, comments_after, ignore_comments)) { _JSONC_PARSE_ERROR("invalid comments"); }
+            if (!extract_comments<A>(str, comments_after, ignore_comments)) { JSONC_DETAIL_PARSE_ERROR("invalid comments"); }
             if constexpr (A) {
                 result.before_comments() = std::move(comments_before);
                 result.after_comments()  = std::move(comments_after);
@@ -240,7 +302,7 @@ inline JSONC_PARSE_RESULT(
             str.remove_prefix(5);
             basic_jsonc<B, A>        result{false};
             std::vector<std::string> comments_after{};
-            if (!extract_comments<A>(str, comments_after, ignore_comments)) { _JSONC_PARSE_ERROR("invalid comments"); }
+            if (!extract_comments<A>(str, comments_after, ignore_comments)) { JSONC_DETAIL_PARSE_ERROR("invalid comments"); }
             if constexpr (A) {
                 result.before_comments() = std::move(comments_before);
                 result.after_comments()  = std::move(comments_after);
@@ -248,9 +310,17 @@ inline JSONC_PARSE_RESULT(
             return result;
         }
     }
-    _JSONC_PARSE_ERROR("invalid value");
+    JSONC_DETAIL_PARSE_ERROR("invalid value");
 }
 
+/**
+ * Extract a numeric prefix and advance @p s past it.
+ * @param is_int Set false when a decimal point or exponent is encountered.
+ * @param is_negative Set true when a minus sign is encountered.
+ * @param is_scientific Set true when an exponent marker is encountered.
+ * @return A view into the original input; incomplete fractional or exponent suffixes remain in @p s.
+ * @note Flags are modified selectively and should be initialized by the caller.
+ */
 constexpr std::string_view extract_jsonc_number(std::string_view& s, bool& is_int, bool& is_negative, bool& is_scientific) noexcept {
     auto n = s.size();
     auto i = 0uz;
@@ -299,6 +369,14 @@ constexpr std::string_view extract_jsonc_number(std::string_view& s, bool& is_in
     return num;
 }
 
+/**
+ * Parse a numeric prefix from @p str and consume following comments.
+ * @param comments_before Leading comments to attach when enabled.
+ * @param ignore_comments Discard comments during parsing.
+ * @param float_keep_precision Keep non-scientific float text when conversion changes its formatting.
+ * @return A numeric value, using textual storage when conversion fails, or a parse error.
+ * @note Float text has trailing zeroes and a final decimal point removed before conversion.
+ */
 template <bool B, bool A>
 inline JSONC_PARSE_RESULT(
     basic_jsonc<B, A>
@@ -344,7 +422,7 @@ inline JSONC_PARSE_RESULT(
     }
 
     std::vector<std::string> comments_after{};
-    if (!extract_comments<A>(str, comments_after, ignore_comments)) { _JSONC_PARSE_ERROR("invalid comments"); }
+    if (!extract_comments<A>(str, comments_after, ignore_comments)) { JSONC_DETAIL_PARSE_ERROR("invalid comments"); }
     if constexpr (A) {
         result.before_comments() = std::move(comments_before);
         result.after_comments()  = std::move(comments_after);
@@ -352,6 +430,7 @@ inline JSONC_PARSE_RESULT(
     return result;
 }
 
+/// Consume four hexadecimal digits from @p s and return their value, or report a parse error.
 inline JSONC_PARSE_RESULT(int) get_codepoint(std::string_view& s) {
     int codepoint = 0;
     for (const auto factor : {12u, 8u, 4u, 0u}) {
@@ -363,12 +442,19 @@ inline JSONC_PARSE_RESULT(int) get_codepoint(std::string_view& s) {
         } else if (current >= 'a' && current <= 'f') {
             codepoint += static_cast<int>((static_cast<std::uint32_t>(current) - 0x57u) << factor);
         } else {
-            _JSONC_PARSE_ERROR("invalid code point");
+            JSONC_DETAIL_PARSE_ERROR("invalid code point");
         }
     }
     return codepoint;
 }
 
+/**
+ * Parse a quoted string from @p str, decode escapes and consume following comments.
+ * @param comments_before Leading comments to attach when enabled.
+ * @param ignore_comments Discard comments during parsing.
+ * @return The string value or a parse error for invalid escapes, Unicode or unterminated input.
+ * @pre @p str starts with an opening double quote.
+ */
 template <bool B, bool A>
 inline JSONC_PARSE_RESULT(
     basic_jsonc<B, A>
@@ -380,7 +466,7 @@ inline JSONC_PARSE_RESULT(
         auto current = get_current_char(str);
         switch (current) {
         case '\"': {
-            if (!extract_comments<A>(str, comments_after, ignore_comments)) { _JSONC_PARSE_ERROR("invalid comments"); }
+            if (!extract_comments<A>(str, comments_after, ignore_comments)) { JSONC_DETAIL_PARSE_ERROR("invalid comments"); }
             basic_jsonc<B, A> result{res};
             if constexpr (A) {
                 result.before_comments() = std::move(comments_before);
@@ -392,7 +478,7 @@ inline JSONC_PARSE_RESULT(
             switch (get_current_char(str)) {
             case '\r':
             case '\n': {
-                _JSONC_PARSE_ERROR("unexpected line break encountered in string");
+                JSONC_DETAIL_PARSE_ERROR("unexpected line break encountered in string");
             }
             case '\"': {
                 res.push_back('\"');
@@ -440,7 +526,7 @@ inline JSONC_PARSE_RESULT(
                 if (auto getted = get_codepoint(str); getted) {
                     codepoint1 = *getted;
                 } else {
-                    _JSONC_PARSE_ERROR("invalid code point");
+                    JSONC_DETAIL_PARSE_ERROR("invalid code point");
                 }
 #else
                 int codepoint1 = get_codepoint(str);
@@ -453,7 +539,7 @@ inline JSONC_PARSE_RESULT(
                         if (auto getted = get_codepoint(str); getted) {
                             codepoint2 = *getted;
                         } else {
-                            _JSONC_PARSE_ERROR("invalid code point");
+                            JSONC_DETAIL_PARSE_ERROR("invalid code point");
                         }
 #else
                         int codepoint2 = get_codepoint(str);
@@ -463,13 +549,13 @@ inline JSONC_PARSE_RESULT(
                                 (static_cast<std::uint32_t>(codepoint1) << 10u) + static_cast<std::uint32_t>(codepoint2) - 0x35FDC00u
                             );
                         } else {
-                            _JSONC_PARSE_ERROR("invalid code point");
+                            JSONC_DETAIL_PARSE_ERROR("invalid code point");
                         }
                     } else {
-                        _JSONC_PARSE_ERROR("invalid code point");
+                        JSONC_DETAIL_PARSE_ERROR("invalid code point");
                     }
                 } else {
-                    if (0xDC00 <= codepoint1 && codepoint1 <= 0xDFFF) { _JSONC_PARSE_ERROR("invalid code point"); }
+                    if (0xDC00 <= codepoint1 && codepoint1 <= 0xDFFF) { JSONC_DETAIL_PARSE_ERROR("invalid code point"); }
                 }
                 if (codepoint < 0x80) {
                     res.push_back(static_cast<char>(codepoint));
@@ -489,7 +575,7 @@ inline JSONC_PARSE_RESULT(
                 break;
             }
             default:
-                _JSONC_PARSE_ERROR("invalid code point");
+                JSONC_DETAIL_PARSE_ERROR("invalid code point");
             }
             break;
         }
@@ -499,9 +585,18 @@ inline JSONC_PARSE_RESULT(
         }
         }
     }
-    _JSONC_PARSE_ERROR("invalid code point");
+    JSONC_DETAIL_PARSE_ERROR("invalid code point");
 }
 
+/**
+ * Parse an array from @p str, including element and surrounding comments.
+ * @param comments_before Leading comments to attach when enabled.
+ * @param allow_trailing_comma Permit a trailing comma.
+ * @param ignore_comments Discard comments during parsing.
+ * @param float_keep_precision Control preservation of float text in nested values.
+ * @return The array value or a parse error.
+ * @pre @p str starts with '['.
+ */
 template <bool B, bool A>
 inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_list(
     std::string_view&          str,
@@ -515,13 +610,13 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_list(
     bool                                   requre_value = false;
     while (!str.empty()) {
         std::vector<std::string> element_comment_before;
-        if (!extract_comments<A>(str, element_comment_before, ignore_comments)) { _JSONC_PARSE_ERROR("invalid comments"); }
+        if (!extract_comments<A>(str, element_comment_before, ignore_comments)) { JSONC_DETAIL_PARSE_ERROR("invalid comments"); }
 
         if (str.starts_with(']')) {
-            if (requre_value) { _JSONC_PARSE_ERROR("trailing comma"); }
+            if (requre_value) { JSONC_DETAIL_PARSE_ERROR("trailing comma"); }
             str.remove_prefix(1);
             std::vector<std::string> comments_after{};
-            if (!extract_comments<A>(str, comments_after, ignore_comments)) { _JSONC_PARSE_ERROR("invalid comments"); }
+            if (!extract_comments<A>(str, comments_after, ignore_comments)) { JSONC_DETAIL_PARSE_ERROR("invalid comments"); }
             basic_jsonc<B, A> result{res};
             if constexpr (A) {
                 result.before_comments() = std::move(comments_before);
@@ -533,15 +628,15 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_list(
         auto value =
             parse_basic_jsonc_impl<B, A>(str, std::move(element_comment_before), allow_trailing_comma, ignore_comments, float_keep_precision);
 
-        if (str.empty()) { _JSONC_PARSE_ERROR("invalid array"); }
+        if (str.empty()) { JSONC_DETAIL_PARSE_ERROR("invalid array"); }
 
         switch (str.front()) {
         case ']': {
 #ifdef JSONC_NO_EXCEPTION
 #ifdef JSONC_USE_EXPECTED
-            if (!value) { _JSONC_PARSE_ERROR(value.error().mErrorInfo); }
+            if (!value) { JSONC_DETAIL_PARSE_ERROR(value.error().mErrorInfo); }
 #else
-            if (!value) { _JSONC_PARSE_ERROR("fail to parse list value"); }
+            if (!value) { JSONC_DETAIL_PARSE_ERROR("fail to parse list value"); }
 #endif
             res.push_back(std::move(*value));
 #else
@@ -549,7 +644,7 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_list(
 #endif
             str.remove_prefix(1);
             std::vector<std::string> comments_after{};
-            if (!extract_comments<A>(str, comments_after, ignore_comments)) { _JSONC_PARSE_ERROR("invalid comments"); }
+            if (!extract_comments<A>(str, comments_after, ignore_comments)) { JSONC_DETAIL_PARSE_ERROR("invalid comments"); }
             basic_jsonc<B, A> result{res};
             if constexpr (A) {
                 result.before_comments() = std::move(comments_before);
@@ -573,18 +668,27 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_list(
         }
 #ifdef JSONC_NO_EXCEPTION
 #ifdef JSONC_USE_EXPECTED
-        if (!value) { _JSONC_PARSE_ERROR(value.error().mErrorInfo); }
+        if (!value) { JSONC_DETAIL_PARSE_ERROR(value.error().mErrorInfo); }
 #else
-        if (!value) { _JSONC_PARSE_ERROR("fail to parse list value"); }
+        if (!value) { JSONC_DETAIL_PARSE_ERROR("fail to parse list value"); }
 #endif
         res.push_back(std::move(*value));
 #else
         res.push_back(std::move(value));
 #endif
     }
-    _JSONC_PARSE_ERROR("invalid array");
+    JSONC_DETAIL_PARSE_ERROR("invalid array");
 }
 
+/**
+ * Parse an object from @p str, including key, value and surrounding comments.
+ * @param comments_before Leading comments to attach when enabled.
+ * @param allow_trailing_comma Permit a trailing comma.
+ * @param ignore_comments Discard comments during parsing.
+ * @param float_keep_precision Control preservation of float text in nested values.
+ * @return The object value or a parse error. Later duplicate keys replace earlier values.
+ * @pre @p str starts with '{'.
+ */
 template <bool B, bool A>
 inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_object(
     std::string_view&          str,
@@ -599,13 +703,13 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_object(
     while (!str.empty()) {
 
         std::vector<std::string> pair_comment_before;
-        if (!extract_comments<A>(str, pair_comment_before, ignore_comments)) { _JSONC_PARSE_ERROR("invalid comments"); }
+        if (!extract_comments<A>(str, pair_comment_before, ignore_comments)) { JSONC_DETAIL_PARSE_ERROR("invalid comments"); }
 
         if (str.starts_with('}')) {
-            if (requre_value) { _JSONC_PARSE_ERROR("trailing comma"); }
+            if (requre_value) { JSONC_DETAIL_PARSE_ERROR("trailing comma"); }
             str.remove_prefix(1);
             std::vector<std::string> comments_after{};
-            if (!extract_comments<A>(str, comments_after, ignore_comments)) { _JSONC_PARSE_ERROR("invalid comments"); }
+            if (!extract_comments<A>(str, comments_after, ignore_comments)) { JSONC_DETAIL_PARSE_ERROR("invalid comments"); }
             basic_jsonc<B, A> result{res};
             if constexpr (A) {
                 result.before_comments() = std::move(comments_before);
@@ -615,20 +719,20 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_object(
         }
 
 
-        if (str.front() != '\"') { _JSONC_PARSE_ERROR("key must be a string"); }
+        if (str.front() != '\"') { JSONC_DETAIL_PARSE_ERROR("key must be a string"); }
         auto key = parse_string<B, A>(str, std::move(pair_comment_before), ignore_comments, float_keep_precision);
 
 #ifdef JSONC_NO_EXCEPTION
-        if (!key) { _JSONC_PARSE_ERROR("key must be a string"); }
+        if (!key) { JSONC_DETAIL_PARSE_ERROR("key must be a string"); }
 #endif
 
-        if (get_current_char(str) != ':') { _JSONC_PARSE_ERROR("illegal key and value separator"); }
+        if (get_current_char(str) != ':') { JSONC_DETAIL_PARSE_ERROR("illegal key and value separator"); }
         auto value = parse_basic_jsonc<B, A>(str, allow_trailing_comma, ignore_comments, float_keep_precision);
 
-        if (str.empty()) { _JSONC_PARSE_ERROR("invalid object"); }
+        if (str.empty()) { JSONC_DETAIL_PARSE_ERROR("invalid object"); }
 
 #ifdef JSONC_NO_EXCEPTION
-        if (!value) { _JSONC_PARSE_ERROR("invalid object value"); }
+        if (!value) { JSONC_DETAIL_PARSE_ERROR("invalid object value"); }
 
         auto key_str = key->template get<std::string>();
 
@@ -668,7 +772,7 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_object(
         case '}': {
             str.remove_prefix(1);
             std::vector<std::string> comments_after{};
-            if (!extract_comments<A>(str, comments_after, ignore_comments)) { _JSONC_PARSE_ERROR("invalid comments"); }
+            if (!extract_comments<A>(str, comments_after, ignore_comments)) { JSONC_DETAIL_PARSE_ERROR("invalid comments"); }
             basic_jsonc<B, A> result{res};
             if constexpr (A) {
                 result.before_comments() = std::move(comments_before);
@@ -690,7 +794,7 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_object(
             break;
         }
     }
-    _JSONC_PARSE_ERROR("invalid object");
+    JSONC_DETAIL_PARSE_ERROR("invalid object");
 }
 
 } // namespace
@@ -703,7 +807,7 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_basic_jsonc_impl(
     bool                       ignore_comments,
     bool                       float_keep_precision
 ) {
-    if (str.empty()) { _JSONC_PARSE_ERROR("empty string"); }
+    if (str.empty()) { JSONC_DETAIL_PARSE_ERROR("empty string"); }
     switch (str.front()) {
     case 't':
         return parse_boolean<true, B, A>(str, std::move(comments_before), ignore_comments, float_keep_precision);
@@ -713,9 +817,9 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_basic_jsonc_impl(
         return parse_null<B, A>(str, std::move(comments_before), ignore_comments, float_keep_precision);
     case ']':
     case '}':
-        _JSONC_PARSE_ERROR("unclosed bracket");
+        JSONC_DETAIL_PARSE_ERROR("unclosed bracket");
     case static_cast<char>(std::char_traits<char>::eof()):
-        _JSONC_PARSE_ERROR("unexpected eof encountered");
+        JSONC_DETAIL_PARSE_ERROR("unexpected eof encountered");
     case '-':
     case '0':
     case '1':
@@ -737,7 +841,7 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_basic_jsonc_impl(
     default:
         break;
     }
-    _JSONC_PARSE_ERROR("illegal escape");
+    JSONC_DETAIL_PARSE_ERROR("illegal escape");
 }
 
 template <bool B, bool A>
@@ -745,7 +849,7 @@ inline JSONC_PARSE_RESULT(
     basic_jsonc<B, A>
 ) parse_basic_jsonc(std::string_view& str, bool allow_trailing_comma, bool ignore_comments, bool float_keep_precision) {
     std::vector<std::string> comments_before{};
-    if (!extract_comments<A>(str, comments_before, ignore_comments)) { _JSONC_PARSE_ERROR("invalid comments"); }
+    if (!extract_comments<A>(str, comments_before, ignore_comments)) { JSONC_DETAIL_PARSE_ERROR("invalid comments"); }
     return parse_basic_jsonc_impl<B, A>(str, std::move(comments_before), allow_trailing_comma, ignore_comments, float_keep_precision);
 }
 

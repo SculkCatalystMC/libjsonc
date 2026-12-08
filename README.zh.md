@@ -25,7 +25,7 @@ JSONC 是一个面向 C++23 的 JSON with Comments 库。
 仓库可以分为两层：
 
 - 位于 `include/jsonc` 的纯头文件 C++ 库。
-- 位于 `src/jsonc.cpp`、头文件在 `include/jsonc-c` 中的可选编译型 C API 桥接层。
+- 位于 `src/jsonc.cpp`、头文件在 `include/sculk/cjsonc` 中的可选编译型 C API 桥接层。
 
 如果你只使用 C++ API，则不需要构建项目。
 只有在你需要导出的 C API 库时，才需要执行构建。
@@ -99,13 +99,14 @@ cmake -S . -B build-header -DJSONC_BUILD_C_API=OFF -DJSONC_ENABLE_TEST=OFF
 ```bash
 cmake -S . -B build-test -DJSONC_BUILD_C_API=OFF -DJSONC_ENABLE_TEST=ON
 cmake --build build-test --config Release
+ctest --test-dir build-test -C Release --output-on-failure
 ```
 
 ### 🔧 重要的 CMake 选项
 
 - `JSONC_BUILD_C_API=ON|OFF`：是否构建编译型 C API 库。
 - `JSONC_LIBRARY_KIND=static|shared`：选择库类型。
-- `JSONC_ENABLE_TEST=ON|OFF`：启用或关闭 `test` 目标。
+- `JSONC_ENABLE_TEST=ON|OFF`：启用示例目标 `jsonc_example` 和错误处理测试。
 
 CMake 中可用的目标为：
 
@@ -162,8 +163,12 @@ int main() {
 
 ## 🔩 C API
 
-C API 位于 `include/jsonc-c/jsonc.h`。
+C API 位于 `include/sculk/cjsonc/jsonc.h`。
 它由编译生成的库提供，实现了解析、查询、修改、序列化以及对象、数组和标量值的内存管理接口。
+
+文本复制接口返回所需字节数（不含结尾的 NUL），可以传入 `NULL` 和零查询大小；
+非空输出缓冲区即使被截断也会以 NUL 结尾。创建和解析返回的句柄由调用者释放，
+访问器返回的句柄则是借用的。错误信息按线程保存，可通过 `jsonc_get_last_error` 获取。
 
 典型的 C API 使用流程：
 
@@ -175,7 +180,7 @@ C API 位于 `include/jsonc-c/jsonc.h`。
 ## 🗂️ 仓库结构
 
 - `include/jsonc`：纯头文件的公开 C++ 库。
-- `include/jsonc-c`：公开的 C 头文件。
+- `include/sculk/cjsonc`：公开的 C 头文件。
 - `src`：编译型 C API 桥接层源码。
 - `test`：测试和示例代码。
 - `artifacts`：共享库打包产物。

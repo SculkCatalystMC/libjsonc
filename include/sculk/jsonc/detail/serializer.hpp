@@ -10,6 +10,14 @@
 
 namespace sculk::jsonc::inline abi_v1_4_1::detail {
 
+/**
+ * Format comment lines for insertion into serialized output.
+ * @param comments Comment text without delimiters.
+ * @param indent_space Prefix used on subsequent block or line-comment lines.
+ * @param nolinefeed Use block form suitable for an inline position.
+ * @param multi_line_comments_format Use a block for multiple standalone lines.
+ * @return Formatted text, or an empty string when there are no comments.
+ */
 inline std::string
 format_comments(const std::vector<std::string>& comments, std::string_view indent_space, bool nolinefeed, bool multi_line_comments_format) {
     std::string result{};
@@ -63,6 +71,7 @@ format_comments(const std::vector<std::string>& comments, std::string_view inden
     return result;
 }
 
+/// Insert @p indent_space after every newline in @p str and return @p str by reference.
 inline std::string& fix_indent(std::string& str, std::string_view indent_space) {
     if (!indent_space.empty()) {
         for (std::string::size_type pos(0); pos != std::string::npos; pos += indent_space.length()) {
@@ -76,11 +85,18 @@ inline std::string& fix_indent(std::string& str, std::string_view indent_space) 
     return str;
 }
 
+/// Serialize null as "null"; the formatting arguments are unused.
 template <bool B, bool A>
 inline std::string dump_typed(const std::monostate&, bool, int, bool, bool) {
     return "null";
 }
 
+/**
+ * Serialize @p str as a quoted, escaped string.
+ * @param ensure_ascii Decode UTF-8 and emit non-ASCII code points as Unicode escapes.
+ * @return The quoted representation.
+ * @warning The ASCII path assumes complete UTF-8 sequences; it does not validate input.
+ */
 template <bool B, bool A>
 inline std::string dump_typed(const std::string& str, bool ensure_ascii, int, bool, bool) {
     if (str.empty()) { return "\"\""; }
@@ -176,6 +192,14 @@ inline std::string dump_typed(const std::string& str, bool ensure_ascii, int, bo
     return "\"" + result + "\"";
 }
 
+/**
+ * Serialize array @p val with its element comments.
+ * @param ensure_ascii Request ASCII escaping for strings.
+ * @param indent Spaces per level; negative produces compact output.
+ * @param ignore_comments Omit comments when true.
+ * @param multi_line_comments_format Choose block formatting for multiple standalone comment lines.
+ * @return The serialized array.
+ */
 template <bool B, bool A>
 inline std::string
 dump_typed(const typename basic_jsonc<B, A>::array_type& val, bool ensure_ascii, int indent, bool ignore_comments, bool multi_line_comments_format) {
@@ -219,6 +243,14 @@ dump_typed(const typename basic_jsonc<B, A>::array_type& val, bool ensure_ascii,
     return result;
 }
 
+/**
+ * Serialize object @p val with key and value comments.
+ * @param ensure_ascii Request ASCII escaping for strings.
+ * @param indent Spaces per level; negative produces compact output.
+ * @param ignore_comments Omit comments when true.
+ * @param multi_line_comments_format Choose block formatting for multiple standalone comment lines.
+ * @return The serialized object.
+ */
 template <bool B, bool A>
 inline std::string
 dump_typed(const typename basic_jsonc<B, A>::object_type& val, bool ensure_ascii, int indent, bool ignore_comments, bool multi_line_comments_format) {
@@ -247,7 +279,7 @@ dump_typed(const typename basic_jsonc<B, A>::object_type& val, bool ensure_ascii
             }
         }
 
-        result += dump_typed<B, A>(k, indent, ensure_ascii, ignore_comments, multi_line_comments_format);
+        result += dump_typed<B, A>(k, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
 
         if constexpr (A) {
             if (!ignore_comments && val.has_key_after_comments(k)) {
@@ -293,17 +325,20 @@ dump_typed(const typename basic_jsonc<B, A>::object_type& val, bool ensure_ascii
     return result;
 }
 
+/// Serialize arithmetic @p val using std::format; other formatting arguments are unused.
 template <bool B, bool A, typename T>
     requires std::is_arithmetic_v<T>
 inline std::string dump_typed(T val, bool, int, bool, bool) {
     return std::format("{}", val);
 }
 
+/// Return the stored text of big integer @p val unchanged; other formatting arguments are unused.
 template <bool B, bool A>
 inline std::string dump_typed(basic_big_integer val, bool, int, bool, bool) {
     return val.view_;
 }
 
+/// Return the stored text of high-precision float @p val unchanged; other formatting arguments are unused.
 template <bool B, bool A>
 inline std::string dump_typed(basic_high_precision_float val, bool, int, bool, bool) {
     return val.view_;
