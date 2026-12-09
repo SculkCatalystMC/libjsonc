@@ -508,7 +508,7 @@ CMake 中可用的目标为：
 
 C API 库名为 `libjsonc`（例如 `libjsonc.so`、`libjsonc.dylib` 或 `libjsonc.dll`）。构建动态库时，构建脚本会在 `artifacts` 中生成 zip 包，其中 `include/sculk/cjsonc` 包含 C 头文件，`lib` 包含链接库，`bin` 包含动态库。Windows 下编译使用动态库的程序时需定义 `JSONC_DLL`，并确保运行时能找到 DLL；其他平台的动态库同时位于 `lib` 和 `bin`。
 
-Linux 动态库打包需要与目标架构兼容的 `readelf`（binutils）。压缩包名为 `libjsonc-linux-<架构>-glibc-<版本>.zip`，版本号是库实际导入的最高 glibc 符号版本，而非构建系统的 glibc 版本。构建会拒绝 glibc 动态库及其加载器以外的动态依赖；libstdc++ 和 libgcc 静态链接。符号版本并不保证兼容所有发行版或架构。CI 目前使用 Ubuntu 24.04；在受支持的较旧 glibc 环境中使用支持 C++23 的 GCC 构建可以提高兼容性。
+Linux 动态库打包需要与目标架构兼容的 `readelf`（binutils）。压缩包名为 `libjsonc-linux-<架构>-glibc-<版本>.zip`，版本号是库实际导入的最高 glibc 符号版本，而非构建系统的 glibc 版本。构建会拒绝 glibc 动态库及其加载器以外的动态依赖；libstdc++ 和 libgcc 静态链接。CI 在 manylinux_2_28 容器中构建并测试 Linux 包，并拒绝高于 glibc 2.28 的版本。符号版本并不保证兼容所有发行版或架构。
 
 GitHub Actions 的 Linux 下载 artifact 名称也包含相同的 glibc 版本和提交 SHA；下载的外层归档内包含上述发布压缩包。
 
