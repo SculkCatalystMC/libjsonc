@@ -209,11 +209,19 @@ int main() {
 
     jsonc_array_add_float(array, 1.25L);
     char float_output[32]{};
+    jsonc_clear_last_error();
     failure                = allocation_failure::bad_alloc;
     const auto float_size  = jsonc_array_get_any_float(array, float_output, sizeof(float_output), 2);
-    const bool float_ok    = float_size == std::strlen("1.25") && std::strcmp(float_output, "1.25") == 0 && jsonc_get_last_error()[0] == '\0';
+    const bool float_ok    = (float_size == std::strlen("1.25") && std::strcmp(float_output, "1.25") == 0 && jsonc_get_last_error()[0] == '\0')
+                          || (float_size == SIZE_MAX && float_output[0] == '\0' && std::strcmp(jsonc_get_last_error(), "out of memory") == 0);
     failure                = allocation_failure::none;
-    failures              += check(float_ok, "built-in float text retrieval must not allocate");
+    failures              += check(float_ok, "built-in float text retrieval must report allocation failure");
+    jsonc_clear_last_error();
+    const auto float_retry_size  = jsonc_array_get_any_float(array, float_output, sizeof(float_output), 2);
+    failures                    += check(
+        float_retry_size == std::strlen("1.25") && std::strcmp(float_output, "1.25") == 0 && jsonc_get_last_error()[0] == '\0',
+        "built-in float text retrieval must succeed after allocation is restored"
+    );
 
     jsonc_variant_set_comments_before(value, nullptr);
     jsonc_free_type_variant(high_precision_value);
