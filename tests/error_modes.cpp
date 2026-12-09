@@ -268,11 +268,18 @@ int main(int argc, char** argv) {
 #elif defined(JSONC_NO_EXCEPTION)
     failures += check(!json::parse("{"), "invalid input must fail");
 #else
+    struct unwind_guard {
+        bool& destroyed;
+        ~unwind_guard() { destroyed = true; }
+    };
+    bool unwound     = false;
     bool parse_error = false;
     try {
+        unwind_guard guard{unwound};
         (void)json::parse("{");
     } catch (const sculk::jsonc::detail::parse_error&) { parse_error = true; }
     failures       += check(parse_error, "invalid input must throw parse_error");
+    failures       += check(unwound, "exceptions must unwind local objects");
     bool key_error  = false;
     try {
         (void)object.at("missing");
