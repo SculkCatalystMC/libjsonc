@@ -1,0 +1,67 @@
+name: Release libjsonc
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: libjsonc-*-${{ github.sha }}
+          path: packages
+          merge-multiple: true
+      - name: Generate release notes
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import os
+          from pathlib import Path
+          import re
+
+          expected = {
+              f"libjsonc-{platform}-{arch}.zip"
+              for platform in ("windows", "linux", "darwin")
+              for arch in ("x86_64", "arm64")
+          }
+          packages = Path("packages")
+          actual = {p.name for p in packages.iterdir() if p.is_file()}
+          if actual != expected:
+              raise SystemExit(f"Unexpected packages: missing={sorted(expected - actual)}, extra={sorted(actual - expected)}")
+
+          changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          sections = dict(re.findall(r"^## \[([^\]]+)\][^\n]*\n(.*?)(?=^## \[|\Z)", changelog, re.M | re.S))
+          tag = os.environ["RELEASE_TAG"]
+          changes = sections.get(tag, sections.get(tag.removeprefix("v"), sections.get("Unreleased", ""))).strip()
+          if not changes:
+              raise SystemExit(f"No changelog entries for {tag} or Unreleased")
+
+          rows = ["| Package | SHA256 |", "| --- | --- |"]
+          for name in sorted(expected):
+              digest = hashlib.sha256((packages / name).read_bytes()).hexdigest()
+              rows.append(f"| `{name}` | `{digest}` |")
+          Path("release-notes.md").write_text(
+              f"## Changes\n\n{changes}\n\n## SHA256\n\n" + "\n".join(rows) + "\n",
+              encoding="utf-8",
+          )
+          PY
+      - name: Create release and upload packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: gh release create "$RELEASE_TAG" packages/*.zip --verify-tag --title "$RELEASE_TAG" --notes-file release-notes.md

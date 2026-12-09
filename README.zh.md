@@ -117,6 +117,8 @@ CMake 中可用的目标为：
 
 C API 库名为 `libjsonc`（例如 `libjsonc.so`、`libjsonc.dylib` 或 `libjsonc.dll`）。构建动态库时，构建脚本会在 `artifacts` 中生成 zip 包，其中 `include/sculk/cjsonc` 包含 C 头文件，`lib` 包含链接库，`bin` 包含动态库。Windows 下编译使用动态库的程序时需定义 `JSONC_DLL`，并确保运行时能找到 DLL；其他平台的动态库同时位于 `lib` 和 `bin`。
 
+推送 `v*` 标签时，CI 会为 Windows、Linux 和 macOS 的 x64、ARM64 构建并发布这些压缩包。Release 说明包含 SHA256 校验值及 [CHANGELOG.md](CHANGELOG.md) 中对应版本的变更；若没有对应版本，则使用 `Unreleased` 条目。请在打标签前更新变更记录。
+
 ## 🔗 在其他 CMake 工程中使用
 
 对于纯头文件 C++ 用法：
