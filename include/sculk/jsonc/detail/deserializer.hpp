@@ -61,7 +61,7 @@ JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_basic_jsonc(
     bool allow_trailing_comma,
     bool ignore_comments,
     bool float_keep_precision,
-    std::size_t depth = 0
+    std::size_t depth
 );
 
 namespace {
@@ -84,6 +84,7 @@ inline JSONC_PARSE_RESULT(std::string_view) extract_comment(std::string_view& s)
             case '\0':
                 JSONC_DETAIL_PARSE_ERROR("unexpected eof encountered");
             case '*': {
+                if (i == s.size()) { JSONC_DETAIL_PARSE_ERROR("unexpected eof encountered"); }
                 switch (s[i]) {
                 case '/':
                     result = s.substr(1, i - 2);
@@ -188,23 +189,18 @@ inline bool extract_comments(std::string_view& s, std::vector<std::string>& comm
     while (s.starts_with('/')) {
         s.remove_prefix(1);
         auto comment = extract_comment(s);
-        if constexpr (A) {
 #ifdef JSONC_NO_EXCEPTION
-            if (!comment) { return false; }
-            if (!ignore_comments) {
-                auto parsed = parse_comments(*comment);
-                comments.insert(comments.end(), parsed.begin(), parsed.end());
-            }
+        if (!comment) { return false; }
+        const auto text = *comment;
 #else
+        const auto text = comment;
+#endif
+        if constexpr (A) {
             if (!ignore_comments) {
-                auto parsed = parse_comments(comment);
+                auto parsed = parse_comments(text);
                 comments.insert(comments.end(), parsed.begin(), parsed.end());
             }
-#endif
         } else {
-#ifdef JSONC_NO_EXCEPTION
-            if (!comment) { return false; }
-#endif
             if (!ignore_comments) { return false; }
         }
         skip_spaces(s);
@@ -227,23 +223,18 @@ inline bool extarct_comma_back_comments(std::string_view& s, std::vector<std::st
     if (s.starts_with('/')) {
         s.remove_prefix(1);
         auto comment = extract_comment(s);
-        if constexpr (A) {
 #ifdef JSONC_NO_EXCEPTION
-            if (!comment) { return false; }
-            if (!ignore_comments) {
-                auto parsed = parse_comments(*comment);
-                comments.insert(comments.end(), parsed.begin(), parsed.end());
-            }
+        if (!comment) { return false; }
+        const auto text = *comment;
 #else
+        const auto text = comment;
+#endif
+        if constexpr (A) {
             if (!ignore_comments) {
-                auto parsed = parse_comments(comment);
+                auto parsed = parse_comments(text);
                 comments.insert(comments.end(), parsed.begin(), parsed.end());
             }
-#endif
         } else {
-#ifdef JSONC_NO_EXCEPTION
-            if (!comment) { return false; }
-#endif
             if (!ignore_comments) { return false; }
         }
     }
@@ -406,6 +397,7 @@ inline JSONC_PARSE_RESULT(
     bool is_negative{false};
     bool is_scientific{false};
     auto num_str = extract_jsonc_number(str, is_int, is_negative, is_scientific);
+    if (num_str.empty()) { JSONC_DETAIL_PARSE_ERROR("invalid number"); }
 
     basic_jsonc<B, A> result{};
 
@@ -414,7 +406,9 @@ inline JSONC_PARSE_RESULT(
             std::int64_t res{};
             auto [ptr, ec] = std::from_chars(num_str.data(), num_str.data() + num_str.size(), res);
             if (ec != std::errc() || ptr != num_str.data() + num_str.size()) {
-                result = basic_big_integer(num_str);
+                auto big_integer = basic_big_integer::from_text(num_str);
+                if (!big_integer) { JSONC_DETAIL_PARSE_ERROR("invalid big integer"); }
+                result = std::move(*big_integer);
             } else {
                 result = res;
             }
@@ -422,7 +416,9 @@ inline JSONC_PARSE_RESULT(
             std::uint64_t res{};
             auto [ptr, ec] = std::from_chars(num_str.data(), num_str.data() + num_str.size(), res);
             if (ec != std::errc() || ptr != num_str.data() + num_str.size()) {
-                result = basic_big_integer(num_str);
+                auto big_integer = basic_big_integer::from_text(num_str);
+                if (!big_integer) { JSONC_DETAIL_PARSE_ERROR("invalid big integer"); }
+                result = std::move(*big_integer);
             } else {
                 result = res;
             }
@@ -432,10 +428,14 @@ inline JSONC_PARSE_RESULT(
         if (num_str.ends_with('.')) { num_str.remove_suffix(1); }
         long double res{};
         if (!parse_float_compat(num_str, res)) {
-            result = basic_high_precision_float(num_str);
+            auto high_precision_float = basic_high_precision_float::from_text(num_str);
+            if (!high_precision_float) { JSONC_DETAIL_PARSE_ERROR("invalid high-precision float"); }
+            result = std::move(*high_precision_float);
         } else {
             if (float_keep_precision && !is_scientific && std::format("{}", res) != num_str) {
-                result = basic_high_precision_float(num_str);
+                auto high_precision_float = basic_high_precision_float::from_text(num_str);
+                if (!high_precision_float) { JSONC_DETAIL_PARSE_ERROR("invalid high-precision float"); }
+                result = std::move(*high_precision_float);
             } else {
                 result = res;
             }
@@ -650,8 +650,10 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_list(
         auto value =
             parse_basic_jsonc_impl<B, A>(str, std::move(element_comment_before), allow_trailing_comma, ignore_comments, float_keep_precision, depth);
 
-#ifdef JSONC_NO_EXCEPTION
-        if (!value) { return std::unexpected(value.error()); }
+#ifdef JSONC_USE_EXPECTED
+        if (!value) { return std::unexpected(std::move(value.error())); }
+#elif defined(JSONC_NO_EXCEPTION)
+        if (!value) { return std::nullopt; }
 #endif
 
         if (str.empty()) { JSONC_DETAIL_PARSE_ERROR("invalid array"); }
@@ -677,15 +679,16 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_list(
             str.remove_prefix(1);
             if constexpr (A) {
 #ifdef JSONC_NO_EXCEPTION
-                extarct_comma_back_comments<A>(str, value->after_comments(), ignore_comments);
+                if (!extarct_comma_back_comments<A>(str, value->after_comments(), ignore_comments)) { JSONC_DETAIL_PARSE_ERROR("invalid comments"); }
 #else
-                extarct_comma_back_comments<A>(str, value.after_comments(), ignore_comments);
+                if (!extarct_comma_back_comments<A>(str, value.after_comments(), ignore_comments)) { JSONC_DETAIL_PARSE_ERROR("invalid comments"); }
 #endif
             }
             if (!allow_trailing_comma) { requre_value = true; }
+            break;
         }
         default:
-            break;
+            JSONC_DETAIL_PARSE_ERROR("invalid array");
         }
 #ifdef JSONC_NO_EXCEPTION
         res.push_back(std::move(*value));
@@ -721,6 +724,7 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_object(
 
         std::vector<std::string> pair_comment_before;
         if (!extract_comments<A>(str, pair_comment_before, ignore_comments)) { JSONC_DETAIL_PARSE_ERROR("invalid comments"); }
+        if (str.empty()) { JSONC_DETAIL_PARSE_ERROR("invalid object"); }
 
         if (str.starts_with('}')) {
             if (requre_value) { JSONC_DETAIL_PARSE_ERROR("trailing comma"); }
@@ -739,53 +743,44 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_object(
         if (str.front() != '\"') { JSONC_DETAIL_PARSE_ERROR("key must be a string"); }
         auto key = parse_string<B, A>(str, std::move(pair_comment_before), ignore_comments, float_keep_precision);
 
-#ifdef JSONC_NO_EXCEPTION
-        if (!key) { JSONC_DETAIL_PARSE_ERROR("key must be a string"); }
+#ifdef JSONC_USE_EXPECTED
+        if (!key) { return std::unexpected(std::move(key.error())); }
+#elif defined(JSONC_NO_EXCEPTION)
+        if (!key) { return std::nullopt; }
 #endif
 
         if (get_current_char(str) != ':') { JSONC_DETAIL_PARSE_ERROR("illegal key and value separator"); }
         auto value = parse_basic_jsonc<B, A>(str, allow_trailing_comma, ignore_comments, float_keep_precision, depth);
 
-#ifdef JSONC_NO_EXCEPTION
-        if (!value) { return std::unexpected(value.error()); }
+#ifdef JSONC_USE_EXPECTED
+        if (!value) { return std::unexpected(std::move(value.error())); }
+#elif defined(JSONC_NO_EXCEPTION)
+        if (!value) { return std::nullopt; }
 #endif
 
         if (str.empty()) { JSONC_DETAIL_PARSE_ERROR("invalid object"); }
 
 #ifdef JSONC_NO_EXCEPTION
-        auto key_str = key->template get<std::string>();
-
+        auto& parsed_key   = *key;
+        auto& parsed_value = *value;
+#else
+        auto& parsed_key   = key;
+        auto& parsed_value = value;
+#endif
 #ifdef JSONC_USE_EXPECTED
-        res[*key_str] = *value;
-
-        if constexpr (A) {
-            res.key_before_comments(*key_str) = std::move(key->before_comments());
-            res.key_after_comments(*key_str)  = std::move(key->after_comments());
-            res[*key_str].before_comments()   = std::move(value->before_comments());
-            res[*key_str].after_comments()    = std::move(value->after_comments());
-        }
+        auto        key_result = parsed_key.template get<std::string>();
+        const auto& key_str    = *key_result;
 #else
-        res[key_str] = *value;
+        auto key_str = parsed_key.template get<std::string>();
+#endif
+        res[key_str] = parsed_value;
 
         if constexpr (A) {
-            res.key_before_comments(key_str) = std::move(key->before_comments());
-            res.key_after_comments(key_str)  = std::move(key->after_comments());
-            res[key_str].before_comments()   = std::move(value->before_comments());
-            res[key_str].after_comments()    = std::move(value->after_comments());
+            res.key_before_comments(key_str) = std::move(parsed_key.before_comments());
+            res.key_after_comments(key_str)  = std::move(parsed_key.after_comments());
+            res[key_str].before_comments()   = std::move(parsed_value.before_comments());
+            res[key_str].after_comments()    = std::move(parsed_value.after_comments());
         }
-#endif
-
-#else
-        auto key_str = key.template get<std::string>();
-        res[key_str] = value;
-
-        if constexpr (A) {
-            res.key_before_comments(key_str) = std::move(key.before_comments());
-            res.key_after_comments(key_str)  = std::move(key.after_comments());
-            res[key_str].before_comments()   = std::move(value.before_comments());
-            res[key_str].after_comments()    = std::move(value.after_comments());
-        }
-#endif
 
         switch (str.front()) {
         case '}': {
@@ -802,15 +797,14 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_object(
         case ',':
             str.remove_prefix(1);
             if constexpr (A) {
-#ifdef JSONC_USE_EXPECTED
-                extarct_comma_back_comments<A>(str, res[*key_str].after_comments(), ignore_comments);
-#else
-                extarct_comma_back_comments<A>(str, res[key_str].after_comments(), ignore_comments);
-#endif
+                if (!extarct_comma_back_comments<A>(str, res[key_str].after_comments(), ignore_comments)) {
+                    JSONC_DETAIL_PARSE_ERROR("invalid comments");
+                }
             }
             if (!allow_trailing_comma) { requre_value = true; }
-        default:
             break;
+        default:
+            JSONC_DETAIL_PARSE_ERROR("invalid object");
         }
     }
     JSONC_DETAIL_PARSE_ERROR("invalid object");

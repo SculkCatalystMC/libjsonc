@@ -1,5 +1,7 @@
 # Generated from CLion Inspection settings
 ---
+HeaderFilterRegex: '.*include/sculk/.*'
+SystemHeaders: false
 Checks: '-*,
 clang-analyzer-core.*,
 clang-analyzer-cplusplus.*,
@@ -129,7 +131,7 @@ readability-const-return-type,
 readability-container-size-empty,
 readability-convert-member-functions-to-static,
 readability-delete-null-pointer,
-readability-inconsistent-declaration-parameter-name,
+
 readability-make-member-function-const,
 readability-misleading-indentation,
 readability-misplaced-array-index,

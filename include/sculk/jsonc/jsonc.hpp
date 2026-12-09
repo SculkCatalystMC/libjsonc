@@ -19,8 +19,9 @@ namespace sculk::jsonc {
  *
  * By default, failing operations throw exceptions. Define JSONC_USE_EXPECTED
  * before including this header to return std::expected-based results instead;
- * it also enables JSONC_NO_EXCEPTION. With JSONC_NO_EXCEPTION alone, parsing
- * returns std::expected and other reported errors terminate the process.
+ * it also enables JSONC_NO_EXCEPTION. With JSONC_NO_EXCEPTION alone, parse
+ * returns std::optional; other reported errors terminate the process.
+ * Validate before ASCII dump.
  * Define JSONC_EXPECTED_NO_DETAIL_INFO with JSONC_USE_EXPECTED to return only
  * the error category rather than an owned diagnostic message.
  * JSONC_USE_TSL_ORDERED_MAP selects the optional ordered-object backend and

@@ -7,8 +7,26 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <new>
+#include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
+
+#ifndef JSONC_NO_EXCEPTION
+namespace {
+bool fail_next_allocation = false;
+}
+
+void* operator new(std::size_t size) {
+    if (fail_next_allocation) { throw std::bad_alloc(); }
+    if (void* memory = std::malloc(size == 0 ? 1 : size)) { return memory; }
+    throw std::bad_alloc();
+}
+
+void operator delete(void* memory) noexcept { std::free(memory); }
+void operator delete(void* memory, std::size_t) noexcept { std::free(memory); }
+#endif
 
 namespace {
 
@@ -16,15 +34,132 @@ static_assert(std::is_nothrow_default_constructible_v<sculk::jsonc::json>);
 static_assert(std::is_nothrow_default_constructible_v<sculk::jsonc::jsonc>);
 static_assert(std::is_nothrow_default_constructible_v<sculk::jsonc::ordered_json>);
 static_assert(std::is_nothrow_default_constructible_v<sculk::jsonc::ordered_jsonc>);
+static_assert(!std::is_constructible_v<sculk::jsonc::detail::basic_big_integer, std::string_view>);
+static_assert(!std::is_constructible_v<sculk::jsonc::detail::basic_high_precision_float, std::string_view>);
+
+#ifdef JSONC_USE_EXPECTED
+using dump_result  = std::expected<std::string, sculk::jsonc::detail::ErrorInfo>;
+using parse_result = std::expected<sculk::jsonc::json, sculk::jsonc::detail::ErrorInfo>;
+#elif defined(JSONC_NO_EXCEPTION)
+using dump_result  = std::string;
+using parse_result = std::optional<sculk::jsonc::json>;
+#else
+using dump_result  = std::string;
+using parse_result = sculk::jsonc::json;
+#endif
+static_assert(std::is_same_v<decltype(std::declval<const sculk::jsonc::json&>().dump()), dump_result>);
+static_assert(std::is_same_v<decltype(std::declval<const sculk::jsonc::json::object_type&>().dump()), dump_result>);
+static_assert(std::is_same_v<decltype(std::declval<const sculk::jsonc::json::array_type&>().dump()), dump_result>);
+static_assert(std::is_same_v<decltype(sculk::jsonc::json::parse("{}")), parse_result>);
+#if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
+using try_dump_result = std::optional<std::string>;
+static_assert(std::is_same_v<decltype(std::declval<const sculk::jsonc::json&>().try_dump()), try_dump_result>);
+static_assert(std::is_same_v<decltype(std::declval<const sculk::jsonc::json::object_type&>().try_dump()), try_dump_result>);
+static_assert(std::is_same_v<decltype(std::declval<const sculk::jsonc::json::array_type&>().try_dump()), try_dump_result>);
+#endif
+
+#ifdef JSONC_USE_EXPECTED
+struct potentially_throwing_move {
+    potentially_throwing_move(potentially_throwing_move&&) noexcept(false) {}
+};
+static_assert(!noexcept(sculk::jsonc::detail::make_result(std::declval<potentially_throwing_move>())));
+static_assert(noexcept(sculk::jsonc::detail::make_result(std::declval<potentially_throwing_move&>())));
+#endif
 
 int check(bool condition, const char* message) {
     if (!condition) { std::fprintf(stderr, "%s\n", message); }
     return condition ? 0 : 1;
 }
 
+template <typename T, typename... Args>
+std::string dump_text(const T& value, Args... args) {
+#ifdef JSONC_USE_EXPECTED
+    auto result = value.dump(args...);
+    if (!result) {
+        std::fprintf(stderr, "unexpected serialization error\n");
+        std::exit(EXIT_FAILURE);
+    }
+    return std::move(*result);
+#else
+    return value.dump(args...);
+#endif
+}
+
+#ifndef JSONC_NO_EXCEPTION
+template <typename F>
+int check_allocation_failure(F&& operation, const char* message) {
+    struct allocation_guard {
+        allocation_guard() { fail_next_allocation = true; }
+        ~allocation_guard() { fail_next_allocation = false; }
+    };
+    bool caught = false;
+    try {
+        allocation_guard guard;
+        operation();
+    } catch (const std::bad_alloc&) { caught = true; }
+    return check(caught, message);
+}
+
+int check_allocation_exceptions() {
+    using sculk::jsonc::jsonc;
+    using sculk::jsonc::ordered_jsonc;
+    using sculk::jsonc::value_type;
+    using sculk::jsonc::detail::basic_big_integer;
+    using sculk::jsonc::detail::basic_high_precision_float;
+
+    const std::string text(128, '9');
+    const std::string float_text = "1." + text + "e9999";
+    ordered_jsonc     source     = ordered_jsonc::array({1, 2});
+    jsonc             destination;
+    int               failures = 0;
+    failures += check_allocation_failure([&] { (void)jsonc(std::string_view(text)); }, "string construction must propagate bad_alloc");
+    failures += check_allocation_failure([&] { (void)jsonc(text); }, "string copy must propagate bad_alloc");
+    failures += check_allocation_failure([&] { (void)basic_big_integer::from_text(text); }, "big integer construction must propagate bad_alloc");
+    failures += check_allocation_failure(
+        [&] { (void)basic_high_precision_float::from_text(float_text); },
+        "high precision construction must propagate bad_alloc"
+    );
+    failures += check_allocation_failure([&] { (void)jsonc::from_any_int(text); }, "integer parsing must propagate bad_alloc");
+    failures += check_allocation_failure([&] { (void)jsonc::from_any_float(float_text); }, "float parsing must propagate bad_alloc");
+    failures += check_allocation_failure([&] { (void)jsonc::from_any_number(text); }, "number parsing must propagate bad_alloc");
+    failures += check_allocation_failure([&] { (void)sculk::jsonc::detail::split_comments(text); }, "comment splitting must propagate bad_alloc");
+    failures += check_allocation_failure([&] { (void)jsonc(source); }, "cross-configuration copy must propagate bad_alloc");
+    failures += check_allocation_failure([&] { destination = source; }, "cross-configuration copy assignment must propagate bad_alloc");
+    failures += check_allocation_failure([&] { (void)jsonc(std::move(source)); }, "cross-configuration move must propagate bad_alloc");
+    source    = ordered_jsonc::array({1, 2});
+    failures += check_allocation_failure([&] { destination = std::move(source); }, "cross-configuration move assignment must propagate bad_alloc");
+#ifdef _MSC_VER
+    failures += check_allocation_failure([&] { (void)jsonc(value_type::object); }, "object construction must propagate bad_alloc");
+    failures += check_allocation_failure([&] { destination.emplace(value_type::object); }, "object emplacement must propagate bad_alloc");
+    ordered_jsonc::object_type object;
+    object["first"]  = 1;
+    object["second"] = ordered_jsonc::object({
+        {"child", 2}
+    });
+    object.add_key_before_comment("second", "comment");
+    failures         += check_allocation_failure([&] { (void)object.erase("first"); }, "ordered object erase must propagate bad_alloc");
+    failures         += check(object.empty() && !object.has_key_before_comments("second"), "failed ordered object erase must leave an empty object");
+    object["reused"]  = 3;
+    failures         += check(object.contains("reused"), "ordered object must remain usable after a failed erase");
+#endif
+    using map_type = sculk::jsonc::detail::ordered_string_map<int>;
+    if constexpr (!std::is_nothrow_move_constructible_v<map_type>) {
+        map_type map;
+        map.try_emplace("key", 7);
+        const auto move_failure =
+            check_allocation_failure([&] { (void)map_type(std::move(map)); }, "ordered map move must propagate bad_alloc");
+        failures += move_failure;
+        if (move_failure == 0) {
+            failures += check(map.contains("key") && map.begin()->second == 7, "failed ordered map move must preserve its source");
+        }
+    }
+    return failures;
+}
+#endif
+
 int check_jsonc(const sculk::jsonc::ordered_jsonc& value) {
     int        failures = 0;
-    const auto rendered = value.dump(-1, false, false);
+    const auto rendered = dump_text(value, -1, false, false);
     const auto first    = rendered.find("\"first\"");
     const auto second   = rendered.find("\"second\"");
     failures += check(first != std::string::npos && second != std::string::npos && first < second, "JSONC serialization must preserve object order");
@@ -42,6 +177,8 @@ int check_order_conversion() {
     object.add_key_after_comment("key", "after key");
     const ordered_jsonc source = object;
     jsonc               copied(source);
+    ordered_jsonc       mutable_source = source;
+    jsonc               converted      = mutable_source.operator jsonc();
     jsonc               assigned;
     assigned                  = source;
     ordered_jsonc move_source = source;
@@ -50,8 +187,8 @@ int check_order_conversion() {
     jsonc move_assigned;
     move_assigned = std::move(move_source);
     int failures  = 0;
-    for (const auto* value : {&copied, &assigned, &moved, &move_assigned}) {
-        const auto text  = value->dump(-1, false, false);
+    for (const auto* value : {&copied, &converted, &assigned, &moved, &move_assigned}) {
+        const auto text  = dump_text(*value, -1, false, false);
         failures        += check(
             text.find("before key") != std::string::npos && text.find("after key") != std::string::npos && text.find("[1,2]") != std::string::npos,
             "ordering conversion must preserve values and key comments"
@@ -73,8 +210,10 @@ int check_parse_depth() {
 #else
         (void)Json::parse(input);
 #endif
+        failures += check(Json::validate(input), "maximum nesting depth must validate");
         input.insert(0, kind == 1 ? "{\"a\":" : "[");
-        input += kind == 1 ? "}" : "]";
+        input    += kind == 1 ? "}" : "]";
+        failures += check(!Json::validate(input), "excessive nesting must not validate");
 #ifdef JSONC_NO_EXCEPTION
         failures += check(!Json::parse(input), "excessive nesting must fail");
 #else
@@ -85,6 +224,70 @@ int check_parse_depth() {
         failures += check(rejected, "excessive nesting must throw parse_error");
 #endif
     }
+    return failures;
+}
+
+template <typename Json>
+int check_parse_validation() {
+    int failures  = 0;
+    failures     += check(Json::validate(R"({"a":[true,null,"text"]})"), "valid nested input must validate");
+    failures     += check(!Json::validate("{} trailing"), "validation must reject trailing input");
+    failures     += check(!Json::validate("-"), "an incomplete number must fail validation");
+    failures     += check(!Json::validate("[-]"), "an incomplete nested number must fail validation");
+    failures     += check(!Json::validate("{  "), "an incomplete object must fail validation");
+    failures     += check(!Json::validate("/* *", false, true), "an incomplete comment must fail validation");
+    failures     += check(!Json::validate(R"({"a":["\uZZZZ"]})"), "invalid nested Unicode must fail validation");
+    failures     += check(!Json::validate(R"({"\uZZZZ":1})"), "an invalid Unicode key must fail validation");
+    failures     += check(!Json::validate("[1,/*", false, true), "an incomplete comma comment must fail validation");
+    failures     += check(!Json::validate("[1 2]"), "array elements require a comma");
+    failures     += check(!Json::validate(R"({"a":1 "b":2})"), "object members require a comma");
+    failures     += check(!Json::validate("[1,]"), "trailing commas must be rejected by default");
+    failures     += check(Json::validate("[1,]", true), "trailing commas must be accepted when enabled");
+    failures     += check(Json::validate("{} // comment", false, true), "ignored comments must be accepted");
+
+#ifdef JSONC_NO_EXCEPTION
+    auto parsed_full = Json::parse_full("{} \n");
+    failures += check(parsed_full.has_value(), "parse_full must accept a complete input with trailing whitespace");
+    auto trailing_full = Json::parse_full("{} trailing");
+    failures += check(!trailing_full, "parse_full must reject trailing input");
+#ifdef JSONC_USE_EXPECTED
+#ifdef JSONC_EXPECTED_NO_DETAIL_INFO
+    if (!trailing_full) {
+        failures += check(
+            trailing_full.error() == sculk::jsonc::detail::error_code::parse_error,
+            "parse_full trailing input must report parse_error"
+        );
+    }
+#else
+    if (!trailing_full) {
+        failures += check(
+            trailing_full.error().mErrorCode == sculk::jsonc::detail::error_code::parse_error
+                && trailing_full.error().mErrorInfo == "jsonc parse error: unexpected trailing input",
+            "parse_full trailing input must preserve its diagnostic"
+        );
+    }
+#endif
+#endif
+#else
+    bool complete_input_accepted = false;
+    try {
+        (void)Json::parse_full("{} \n");
+        complete_input_accepted = true;
+    } catch (const sculk::jsonc::detail::parse_error&) {}
+    failures += check(complete_input_accepted, "parse_full must accept a complete input with trailing whitespace");
+
+    bool trailing_input_rejected = false;
+    try {
+        (void)Json::parse_full("{} trailing");
+    } catch (const sculk::jsonc::detail::parse_error&) { trailing_input_rejected = true; }
+    failures += check(trailing_input_rejected, "parse_full must reject trailing input");
+#endif
+
+#if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
+    for (std::string_view input : {"", "-", "[-]", "{", "[1,]", "[1 2]", R"({"\uZZZZ":1})", R"({"a":["\uZZZZ"]})", "[1,/*"}) {
+        failures += check(!Json::parse(input), "invalid input must return an empty optional");
+    }
+#endif
     return failures;
 }
 
@@ -205,10 +408,10 @@ int check_objects(bool ordered) {
         failures            += check(object.add_key_before_comment("a", "note"), "existing keys must accept comments");
         failures            += check(!object.add_key_before_comment("missing", "note"), "missing keys must reject comments");
         failures            += check(object.has_key_before_comments("a"), "added key comment must be available");
-        failures            += check(object.dump(-1, false, false).find("note") != std::string::npos, "serialization must retain key comments");
+        failures            += check(dump_text(object, -1, false, false).find("note") != std::string::npos, "serialization must retain key comments");
         failures            += check(object.add_key_after_comment("a", "after first"), "existing keys must accept after comments");
         failures            += check(object.add_key_after_comment("a", "after second"), "existing keys must accept multiple after comments");
-        const auto rendered  = object.dump(2, false, false);
+        const auto rendered  = dump_text(object, 2, false, false);
         failures            += check(
             rendered.find("after first") != std::string::npos && rendered.find("after second") != std::string::npos,
             "serialization must retain multiple key after comments"
@@ -221,7 +424,7 @@ int check_objects(bool ordered) {
         failures += check(comment_source.add_key_before_comment("missing", "missing note"), "missing key comment must be added to source");
         object.merge_comments(comment_source);
         object.move_comments_to_before();
-        const auto merged_comments  = object.dump(-1, false, false);
+        const auto merged_comments  = dump_text(object, -1, false, false);
         failures                   += check(
             merged_comments.find("key note") != std::string::npos && merged_comments.find("value note") != std::string::npos,
             "merging and moving comments must preserve comments on existing keys"
@@ -242,7 +445,7 @@ int check_objects(bool ordered) {
     moved.clear();
     failures += check(moved.empty() && object.size() == 3, "clearing a moved copy must not affect its source");
     failures += check(object.at("new", Json(42)).type() == value_type::number_integer_signed, "fallback lookup must insert the supplied value");
-    failures += check(object.contains("new") && object.at("new", Json(7)).dump(-1) == "42", "fallback lookup must preserve an existing value");
+    failures += check(object.contains("new") && dump_text(object.at("new", Json(7)), -1) == "42", "fallback lookup must preserve an existing value");
 
     typename Json::object_type many;
     for (int i = 0; i < 256; ++i) { many[std::to_string(i)] = i; }
@@ -257,7 +460,8 @@ int check_objects(bool ordered) {
     failures    += check(parsed.has_value(), "valid nested object must parse");
     if (parsed) {
         failures += check(
-            parsed->dump(-1, false, true) == (ordered ? R"({"z":1,"a":[true,null],"m":{"x":"v"}})" : R"({"a":[true,null],"m":{"x":"v"},"z":1})"),
+            dump_text(*parsed, -1, false, true)
+                == (ordered ? R"({"z":1,"a":[true,null],"m":{"x":"v"}})" : R"({"a":[true,null],"m":{"x":"v"},"z":1})"),
             "nested serialization must follow the configured order"
         );
     }
@@ -269,14 +473,14 @@ int check_objects(bool ordered) {
     } catch (const sculk::jsonc::detail::parse_error&) { invalid = true; }
     failures += check(invalid, "invalid input must throw for each value type");
     failures += check(
-        parsed.dump(-1, false, true) == (ordered ? R"({"z":1,"a":[true,null],"m":{"x":"v"}})" : R"({"a":[true,null],"m":{"x":"v"},"z":1})"),
+        dump_text(parsed, -1, false, true) == (ordered ? R"({"z":1,"a":[true,null],"m":{"x":"v"}})" : R"({"a":[true,null],"m":{"x":"v"},"z":1})"),
         "nested serialization must follow the configured order"
     );
 #endif
     return failures;
 }
 
-#if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
+#if defined(JSONC_NO_EXCEPTION)
 template <typename Json>
 void trigger_abort(std::string_view test) {
     if (test == "key") {
@@ -288,9 +492,86 @@ void trigger_abort(std::string_view test) {
     } else if (test == "range") {
         Json value = Json::array({1});
         (void)value.at(std::size_t{2});
+    } else if (test == "utf8") {
+        (void)Json(std::string("\xf0")).dump(-1, true);
+    } else if (test == "object_utf8") {
+        typename Json::object_type object;
+        object[std::string("\xf0")] = 1;
+        (void)object.dump(-1, true);
+    } else if (test == "array_utf8") {
+        typename Json::array_type array;
+        array.push_back(Json(std::string("\xf0")));
+        (void)array.dump(-1, true);
     }
 }
 #endif
+
+template <typename T>
+int check_invalid_ascii_dump(const T& value) {
+    int failures = check(!value.validate_ascii(), "invalid UTF-8 must fail validation");
+#ifdef JSONC_USE_EXPECTED
+    auto result = value.dump(-1, true);
+    if (result) { return failures + check(false, "invalid UTF-8 must return an error"); }
+#ifdef JSONC_EXPECTED_NO_DETAIL_INFO
+    return failures
+         + check(result.error() == sculk::jsonc::detail::error_code::serialization_error, "serialization error category must be preserved");
+#else
+    return failures
+         + check(
+               result.error().mErrorCode == sculk::jsonc::detail::error_code::serialization_error
+                   && result.error().mErrorInfo == "invalid UTF-8 during serialization",
+               "serialization error category and message must be preserved"
+         );
+#endif
+#elif defined(JSONC_NO_EXCEPTION)
+    auto result = value.try_dump(-1, true);
+    return failures + check(!result, "try_dump must return an empty optional for invalid UTF-8");
+#else
+    try {
+        (void)value.dump(-1, true);
+    } catch (const sculk::jsonc::detail::serialization_error&) { return failures; }
+    return failures + check(false, "invalid UTF-8 must throw serialization_error");
+#endif
+}
+
+template <typename Json>
+int check_serialization_errors() {
+    int failures = 0;
+    for (const std::string_view invalid : {"\xf0", "\xe2\x82", "\x80", "\xc0\x80", "\xe2\x28\xa1", "\xed\xa0\x80", "\xf4\x90\x80\x80"}) {
+        Json value  = std::string(invalid);
+        failures   += check_invalid_ascii_dump(value);
+        failures   += check(dump_text(value, -1, false) == "\"" + std::string(invalid) + "\"", "non-ASCII serialization must preserve bytes");
+    }
+    typename Json::object_type object;
+    object[std::string("\xf0")]  = 1;
+    failures                    += check_invalid_ascii_dump(object);
+    typename Json::array_type array;
+    array.push_back(Json(42));
+    array.push_back(Json(object));
+    failures    += check_invalid_ascii_dump(array);
+    Json nested  = Json::object({
+        {"array", Json(array)}
+    });
+    failures    += check_invalid_ascii_dump(nested);
+    object.clear();
+    object["value"]  = std::string("\xe2\x82");
+    failures        += check_invalid_ascii_dump(object);
+    array.clear();
+    array.push_back(Json(object));
+    failures += check_invalid_ascii_dump(array);
+    failures += check(dump_text(Json("ok"), -1, true) == "\"ok\"", "serialization must remain usable after an error");
+    failures += check(Json("ok").validate_ascii(), "valid UTF-8 must pass validation");
+    failures += check(dump_text(Json(""), -1, true) == "\"\"", "empty strings must serialize correctly");
+    failures += check(dump_text(Json(), -1, true) == "null", "null must serialize correctly");
+#if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
+    auto valid_try_dump      = Json("ok").try_dump(-1, true);
+    failures                += check(valid_try_dump && *valid_try_dump == "\"ok\"", "try_dump must serialize valid UTF-8");
+    auto unchecked_try_dump  = Json(std::string("\xf0")).try_dump(-1, false);
+    failures +=
+        check(unchecked_try_dump && *unchecked_try_dump == std::string("\"\xf0\""), "try_dump must preserve bytes when ASCII escaping is disabled");
+#endif
+    return failures;
+}
 
 template <typename Json>
 int check_error_paths() {
@@ -330,7 +611,7 @@ int check_error_paths() {
 } // namespace
 
 int main(int argc, char** argv) {
-#if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
+#if defined(JSONC_NO_EXCEPTION)
     if (argc == 2) {
         std::signal(SIGABRT, [](int) { std::_Exit(86); });
         const std::string_view     test      = argv[1];
@@ -368,17 +649,49 @@ int main(int argc, char** argv) {
     failures += check(!sculk::jsonc::detail::parse_float_compat("", float_value), "empty floating-point input must fail");
     failures += check(!sculk::jsonc::detail::parse_float_compat("1.25x", float_value), "trailing floating-point input must fail");
     failures += check(!sculk::jsonc::detail::parse_float_compat("1e99999", float_value), "out-of-range floating-point input must fail");
+    failures += check(!json::from_any_int("").has_value(), "empty integer text must not create an invalid numeric value");
+    failures += check(!json::from_any_number("").has_value(), "empty number text must not create an invalid numeric value");
+    failures                += check(
+        sculk::jsonc::detail::basic_big_integer::from_text("18446744073709551616").has_value(),
+        "valid integer text must create a big-integer representation"
+    );
+    failures                += check(
+        !sculk::jsonc::detail::basic_big_integer::from_text("1.0").has_value()
+            && !sculk::jsonc::detail::basic_big_integer::from_text("01").has_value()
+            && !sculk::jsonc::detail::basic_big_integer::from_text("1x").has_value(),
+        "invalid integer text must not create a big-integer representation"
+    );
+    failures                += check(
+        sculk::jsonc::detail::basic_high_precision_float::from_text("1.25e9999").has_value(),
+        "valid floating-point text must create a high-precision representation"
+    );
+    failures                += check(
+        !sculk::jsonc::detail::basic_high_precision_float::from_text("1").has_value()
+            && !sculk::jsonc::detail::basic_high_precision_float::from_text("1.0x").has_value(),
+        "invalid floating-point text must not create a high-precision representation"
+    );
     failures += check_objects<sculk::jsonc::ordered_json>(true);
     failures += check_objects<sculk::jsonc::json>(false);
     failures += check_objects<sculk::jsonc::ordered_jsonc>(true);
     failures += check_objects<sculk::jsonc::jsonc>(false);
     failures += check_order_conversion();
+#ifndef JSONC_NO_EXCEPTION
+    failures += check_allocation_exceptions();
+#endif
     failures += check_parse_depth<sculk::jsonc::ordered_json>();
     failures += check_parse_depth<sculk::jsonc::ordered_jsonc>();
+    failures += check_parse_validation<sculk::jsonc::ordered_json>();
+    failures += check_parse_validation<sculk::jsonc::json>();
+    failures += check_parse_validation<sculk::jsonc::ordered_jsonc>();
+    failures += check_parse_validation<sculk::jsonc::jsonc>();
     failures += check_error_paths<sculk::jsonc::ordered_json>();
     failures += check_error_paths<sculk::jsonc::json>();
     failures += check_error_paths<sculk::jsonc::ordered_jsonc>();
     failures += check_error_paths<sculk::jsonc::jsonc>();
+    failures += check_serialization_errors<sculk::jsonc::ordered_json>();
+    failures += check_serialization_errors<sculk::jsonc::json>();
+    failures += check_serialization_errors<sculk::jsonc::ordered_jsonc>();
+    failures += check_serialization_errors<sculk::jsonc::jsonc>();
     json::object_type object;
     object["first"]   = 1;
     object["second"]  = 2;
@@ -393,22 +706,32 @@ int main(int argc, char** argv) {
     json::object_type unicode;
     unicode["\xc3\xa9"]  = 1;
     failures            += check(
-        unicode.dump(-1, false, true).find("\xc3\xa9") != std::string::npos,
+        dump_text(unicode, -1, false, true).find("\xc3\xa9") != std::string::npos,
         "non-ASCII object keys must remain UTF-8 when ensure_ascii is false"
     );
-    failures +=
-        check(unicode.dump(0, true, true).find("\\u00e9") != std::string::npos, "non-ASCII object keys must be escaped when ensure_ascii is true");
+    failures += check(
+        dump_text(unicode, 0, true, true).find("\\u00e9") != std::string::npos,
+        "non-ASCII object keys must be escaped when ensure_ascii is true"
+    );
+    const std::string valid_utf8  = "\xc2\x80\xe0\xa0\x80\xed\x9f\xbf\xf0\x90\x80\x80\xf4\x8f\xbf\xbf";
+    failures                     += check(
+        dump_text(json(valid_utf8), -1, true) == R"("\u0080\u0800\ud7ff\ud800\udc00\udbff\udfff")",
+        "valid UTF-8 boundaries must be escaped correctly"
+    );
+    for (const std::string_view invalid : {"\xf0", "\xe2\x82", "\x80", "\xc0\x80", "\xe2\x28\xa1", "\xed\xa0\x80", "\xf4\x90\x80\x80"}) {
+        failures += check(!sculk::jsonc::detail::valid_utf8(invalid), "malformed UTF-8 must be rejected");
+    }
 
 #ifdef JSONC_NO_EXCEPTION
     auto valid  = json::parse(R"({"first":1,"second":2})");
     failures   += check(valid.has_value(), "valid input must parse");
-    if (valid) { failures += check(valid->dump(-1) == R"({"first":1,"second":2})", "serialization must preserve object order"); }
+    if (valid) { failures += check(dump_text(*valid, -1) == R"({"first":1,"second":2})", "serialization must preserve object order"); }
     auto commented  = sculk::jsonc::ordered_jsonc::parse("{\n// key comment\n\"first\":1,\"second\":[true,null]}");
     failures       += check(commented.has_value(), "valid JSONC input must parse");
     if (commented) { failures += check_jsonc(*commented); }
 #else
     auto valid  = json::parse(R"({"first":1,"second":2})");
-    failures   += check(valid.dump(-1) == R"({"first":1,"second":2})", "serialization must preserve object order");
+    failures   += check(dump_text(valid, -1) == R"({"first":1,"second":2})", "serialization must preserve object order");
     failures   += check_jsonc(sculk::jsonc::ordered_jsonc::parse("{\n// key comment\n\"first\":1,\"second\":[true,null]}"));
 #endif
 
@@ -422,6 +745,28 @@ int main(int argc, char** argv) {
         failures += check(invalid.error().mErrorCode == sculk::jsonc::detail::error_code::parse_error, "invalid input must report parse_error");
 #endif
     }
+    auto invalid_nested  = json::parse(R"({"a":[0,{"b":"\uZZZZ"}]})");
+    failures            += check(!invalid_nested, "invalid nested Unicode must fail");
+    if (!invalid_nested) {
+#ifdef JSONC_EXPECTED_NO_DETAIL_INFO
+        failures += check(invalid_nested.error() == sculk::jsonc::detail::error_code::parse_error, "nested parse error category must be preserved");
+#else
+        failures += check(
+            invalid_nested.error().mErrorCode == sculk::jsonc::detail::error_code::parse_error
+                && invalid_nested.error().mErrorInfo == "jsonc parse error: invalid code point",
+            "nested parse error details must be preserved"
+        );
+#endif
+    }
+    auto invalid_key  = json::parse(R"({"\uZZZZ":1})");
+    failures         += check(!invalid_key, "invalid Unicode in an object key must fail");
+    if (!invalid_key) {
+#ifdef JSONC_EXPECTED_NO_DETAIL_INFO
+        failures += check(invalid_key.error() == sculk::jsonc::detail::error_code::parse_error, "invalid key must retain parse error category");
+#else
+        failures += check(invalid_key.error().mErrorInfo == "jsonc parse error: invalid code point", "invalid key must retain its diagnostic");
+#endif
+    }
     auto missing  = object.at("missing");
     failures     += check(!missing, "missing key must fail");
     if (!missing) {
@@ -432,7 +777,8 @@ int main(int argc, char** argv) {
 #endif
     }
 #elif defined(JSONC_NO_EXCEPTION)
-    failures += check(!json::parse("{"), "invalid input must fail");
+    failures += check(!json::parse("{"), "invalid input must return an empty optional");
+    failures += check(!json::parse(R"({"a":[0,{"b":"\uZZZZ"}]})"), "invalid nested Unicode must return an empty optional");
 #else
     struct unwind_guard {
         bool& destroyed;

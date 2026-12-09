@@ -49,9 +49,14 @@ int main() {
         std::cerr << new_map_items.error().mErrorInfo << '\n';
         return 1;
     }
-    std::map<std::string, int> map = json["new_map"]->get();
-    auto                       vec = *json["new_vec"]->get().get<std::vector<int>>();
-    JSONC_PRINTLN("{}", json.dump());
+    std::map<std::string, int> map      = json["new_map"]->get();
+    auto                       vec      = *json["new_vec"]->get().get<std::vector<int>>();
+    auto                       rendered = json.dump();
+    if (!rendered) {
+        std::cerr << rendered.error().mErrorInfo << '\n';
+        return 1;
+    }
+    JSONC_PRINTLN("{}", *rendered);
     JSONC_PRINTLN("{}", "map");
     JSONC_PRINTLN("{}", "vec");
     const auto& vec_value = json["new_vec"];
@@ -62,17 +67,16 @@ int main() {
     }
     return 0;
 #else
+#ifndef JSONC_NO_EXCEPTION
     try {
+#endif
 #ifdef JSONC_NO_EXCEPTION
-        auto res = sculk::jsonc::ordered_json::parse(content, false, true);
-        if (!res) {
+        if (!sculk::jsonc::ordered_json::validate(content, false, true)) {
             std::cerr << "parse failed\n";
             return 1;
         }
-        auto json = *res;
-#else
-        auto json = sculk::jsonc::ordered_json::parse(content, false, true);
 #endif
+        auto json       = sculk::jsonc::ordered_json::parse(content, false, true);
         json["new_map"] = {
             {"5", 6},
             {"7", 8},
@@ -82,13 +86,21 @@ int main() {
         json["new_vec"]                = sculk::jsonc::ordered_json::array({1, 2, 3, 4, 5, 6, 7, 8});
         std::map<std::string, int> map = json["new_map"];
         auto                       vec = json["new_vec"].get<std::vector<int>>();
-        JSONC_PRINTLN("{}", json.dump());
+#ifdef JSONC_NO_EXCEPTION
+        if (!json.validate_ascii()) {
+            std::cerr << "serialization failed\n";
+            return 1;
+        }
+#endif
+        JSONC_PRINTLN("{}", json.dump(-1, true));
         JSONC_PRINTLN("{}", "map");
         JSONC_PRINTLN("{}", "vec");
         const auto& vec_value = json["new_vec"];
         for (int val : vec_value) { JSONC_PRINTLN("{}", val); }
         for (auto& [k, v] : json["new_map"].items()) { JSONC_PRINTLN("{}: {}", k, v.template get<int>()); }
         return 0;
+#ifndef JSONC_NO_EXCEPTION
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; }
+#endif
 #endif
 }

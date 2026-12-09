@@ -10,6 +10,44 @@
 
 namespace sculk::jsonc::inline abi_v2_0_0::detail {
 
+template <bool TryDump>
+using dump_result_t = std::conditional_t<TryDump, std::optional<std::string>, JSONC_RESULT(std::string)>;
+
+[[nodiscard]] inline bool valid_utf8(std::string_view text) noexcept {
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        const auto first = static_cast<std::uint8_t>(text[pos++]);
+        if (first < 0x80) { continue; }
+
+        std::size_t   count;
+        std::uint32_t codepoint;
+        std::uint32_t minimum;
+        if (first >= 0xC2 && first <= 0xDF) {
+            count     = 1;
+            codepoint = first & 0x1Fu;
+            minimum   = 0x80;
+        } else if (first >= 0xE0 && first <= 0xEF) {
+            count     = 2;
+            codepoint = first & 0x0Fu;
+            minimum   = 0x800;
+        } else if (first >= 0xF0 && first <= 0xF4) {
+            count     = 3;
+            codepoint = first & 0x07u;
+            minimum   = 0x10000;
+        } else {
+            return false;
+        }
+        if (count > text.size() - pos) { return false; }
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto next = static_cast<std::uint8_t>(text[pos++]);
+            if ((next & 0xC0u) != 0x80u) { return false; }
+            codepoint = (codepoint << 6u) | (next & 0x3Fu);
+        }
+        if (codepoint < minimum || codepoint > 0x10FFFF || (codepoint >= 0xD800 && codepoint <= 0xDFFF)) { return false; }
+    }
+    return true;
+}
+
 /**
  * Format comment lines for insertion into serialized output.
  * @param comments Comment text without delimiters.
@@ -86,20 +124,28 @@ inline std::string& fix_indent(std::string& str, std::string_view indent_space) 
 }
 
 /// Serialize null as "null"; the formatting arguments are unused.
-template <bool B, bool A>
-inline std::string dump_typed(const std::monostate&, bool, int, bool, bool) {
-    return "null";
+template <bool B, bool A, bool TryDump = false>
+inline dump_result_t<TryDump> dump_typed(const std::monostate&, bool, int, bool, bool) {
+    return {"null"};
 }
 
 /**
  * Serialize @p str as a quoted, escaped string.
  * @param ensure_ascii Decode UTF-8 and emit non-ASCII code points as Unicode escapes.
  * @return The quoted representation.
- * @warning The ASCII path assumes complete UTF-8 sequences; it does not validate input.
+ * @note Invalid UTF-8 is rejected when ASCII escaping is enabled.
  */
-template <bool B, bool A>
-inline std::string dump_typed(const std::string& str, bool ensure_ascii, int, bool, bool) {
-    if (str.empty()) { return "\"\""; }
+template <bool B, bool A, bool TryDump = false>
+inline dump_result_t<TryDump> dump_typed(const std::string& str, bool ensure_ascii, int, bool, bool) {
+    if (str.empty()) { return {"\"\""}; }
+
+    if (ensure_ascii && !valid_utf8(str)) {
+        if constexpr (TryDump) {
+            return std::nullopt;
+        } else {
+            JSONC_DETAIL_SERIALIZATION_ERROR("invalid UTF-8 during serialization");
+        }
+    }
 
     std::string result{};
     result.reserve(static_cast<std::size_t>(static_cast<long double>(str.size()) * 1.2));
@@ -200,8 +246,8 @@ inline std::string dump_typed(const std::string& str, bool ensure_ascii, int, bo
  * @param multi_line_comments_format Choose block formatting for multiple standalone comment lines.
  * @return The serialized array.
  */
-template <bool B, bool A>
-inline std::string
+template <bool B, bool A, bool TryDump = false>
+inline dump_result_t<TryDump>
 dump_typed(const typename basic_jsonc<B, A>::array_type& val, bool ensure_ascii, int indent, bool ignore_comments, bool multi_line_comments_format) {
     std::string result{"["};
 
@@ -223,8 +269,19 @@ dump_typed(const typename basic_jsonc<B, A>::array_type& val, bool ensure_ascii,
                 result += indent_space;
             }
         }
-        auto value  = element.dump(indent, ensure_ascii, ignore_comments, multi_line_comments_format, false);
-        result     += fix_indent(value, indent_space);
+        if constexpr (TryDump) {
+            auto value = element.try_dump(indent, ensure_ascii, ignore_comments, multi_line_comments_format, false);
+            if (!value) { return std::nullopt; }
+            result += fix_indent(*value, indent_space);
+        } else {
+            auto value = element.dump(indent, ensure_ascii, ignore_comments, multi_line_comments_format, false);
+#ifdef JSONC_USE_EXPECTED
+            if (!value) { return std::unexpected(std::move(value.error())); }
+            result += fix_indent(*value, indent_space);
+#else
+            result += fix_indent(value, indent_space);
+#endif
+        }
 
         if (i > 0) { result.push_back(','); }
 
@@ -251,8 +308,8 @@ dump_typed(const typename basic_jsonc<B, A>::array_type& val, bool ensure_ascii,
  * @param multi_line_comments_format Choose block formatting for multiple standalone comment lines.
  * @return The serialized object.
  */
-template <bool B, bool A>
-inline std::string
+template <bool B, bool A, bool TryDump = false>
+inline dump_result_t<TryDump>
 dump_typed(const typename basic_jsonc<B, A>::object_type& val, bool ensure_ascii, int indent, bool ignore_comments, bool multi_line_comments_format) {
     std::string result{"{"};
 
@@ -280,7 +337,18 @@ dump_typed(const typename basic_jsonc<B, A>::object_type& val, bool ensure_ascii
             }
         }
 
-        result += dump_typed<B, A>(k, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
+        auto key = dump_typed<B, A, TryDump>(k, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
+        if constexpr (TryDump) {
+            if (!key) { return std::nullopt; }
+            result += *key;
+        } else {
+#ifdef JSONC_USE_EXPECTED
+            if (!key) { return std::unexpected(std::move(key.error())); }
+            result += *key;
+#else
+            result += key;
+#endif
+        }
 
         if constexpr (A) {
             if (!ignore_comments && val.has_key_after_comments(k)) {
@@ -305,7 +373,19 @@ dump_typed(const typename basic_jsonc<B, A>::object_type& val, bool ensure_ascii
                 if (line_feed) { value.push_back(' '); }
             }
         }
-        value  += value_json.dump(indent, ensure_ascii, ignore_comments, multi_line_comments_format, false);
+        if constexpr (TryDump) {
+            auto serialized_value = value_json.try_dump(indent, ensure_ascii, ignore_comments, multi_line_comments_format, false);
+            if (!serialized_value) { return std::nullopt; }
+            value += *serialized_value;
+        } else {
+            auto serialized_value = value_json.dump(indent, ensure_ascii, ignore_comments, multi_line_comments_format, false);
+#ifdef JSONC_USE_EXPECTED
+            if (!serialized_value) { return std::unexpected(std::move(serialized_value.error())); }
+            value += *serialized_value;
+#else
+            value += serialized_value;
+#endif
+        }
         result += fix_indent(value, indent_space);
 
         if (i > 0) { result.push_back(','); }
@@ -327,22 +407,22 @@ dump_typed(const typename basic_jsonc<B, A>::object_type& val, bool ensure_ascii
 }
 
 /// Serialize arithmetic @p val using std::format; other formatting arguments are unused.
-template <bool B, bool A, typename T>
+template <bool B, bool A, bool TryDump = false, typename T>
     requires std::is_arithmetic_v<T>
-inline std::string dump_typed(T val, bool, int, bool, bool) {
+inline dump_result_t<TryDump> dump_typed(T val, bool, int, bool, bool) {
     return std::format("{}", val);
 }
 
 /// Return the stored text of big integer @p val unchanged; other formatting arguments are unused.
-template <bool B, bool A>
-inline std::string dump_typed(const basic_big_integer& val, bool, int, bool, bool) {
-    return val.view_;
+template <bool B, bool A, bool TryDump = false>
+inline dump_result_t<TryDump> dump_typed(const basic_big_integer& val, bool, int, bool, bool) {
+    return std::string(val.text());
 }
 
 /// Return the stored text of high-precision float @p val unchanged; other formatting arguments are unused.
-template <bool B, bool A>
-inline std::string dump_typed(const basic_high_precision_float& val, bool, int, bool, bool) {
-    return val.view_;
+template <bool B, bool A, bool TryDump = false>
+inline dump_result_t<TryDump> dump_typed(const basic_high_precision_float& val, bool, int, bool, bool) {
+    return std::string(val.text());
 }
 
 } // namespace sculk::jsonc::inline abi_v2_0_0::detail

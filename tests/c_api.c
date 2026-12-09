@@ -7,6 +7,32 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef __cplusplus
+#include <type_traits>
+#define CHECK_DISTINCT_HANDLES(A, B) static_assert(!std::is_convertible_v<A, B> && !std::is_convertible_v<B, A>)
+CHECK_DISTINCT_HANDLES(jsonc_variant_t, jsonc_object_t);
+CHECK_DISTINCT_HANDLES(jsonc_variant_t, jsonc_array_t);
+CHECK_DISTINCT_HANDLES(jsonc_variant_t, jsonc_object_iterator_t);
+CHECK_DISTINCT_HANDLES(jsonc_variant_t, jsonc_array_iterator_t);
+CHECK_DISTINCT_HANDLES(jsonc_object_t, jsonc_array_t);
+CHECK_DISTINCT_HANDLES(jsonc_object_t, jsonc_object_iterator_t);
+CHECK_DISTINCT_HANDLES(jsonc_object_t, jsonc_array_iterator_t);
+CHECK_DISTINCT_HANDLES(jsonc_array_t, jsonc_object_iterator_t);
+CHECK_DISTINCT_HANDLES(jsonc_array_t, jsonc_array_iterator_t);
+CHECK_DISTINCT_HANDLES(jsonc_object_iterator_t, jsonc_array_iterator_t);
+#undef CHECK_DISTINCT_HANDLES
+#else
+#define JSONC_HANDLE_KIND(value)                                                                                                                     \
+    _Generic((value), jsonc_variant_t: 1, jsonc_object_t: 2, jsonc_array_t: 3, jsonc_object_iterator_t: 4, jsonc_array_iterator_t: 5, default: 0)
+_Static_assert(JSONC_HANDLE_KIND((jsonc_variant_t)0) == 1, "variant handles must be distinct");
+_Static_assert(JSONC_HANDLE_KIND((jsonc_object_t)0) == 2, "object handles must be distinct");
+_Static_assert(JSONC_HANDLE_KIND((jsonc_array_t)0) == 3, "array handles must be distinct");
+_Static_assert(JSONC_HANDLE_KIND((jsonc_object_iterator_t)0) == 4, "object iterator handles must be distinct");
+_Static_assert(JSONC_HANDLE_KIND((jsonc_array_iterator_t)0) == 5, "array iterator handles must be distinct");
+_Static_assert(JSONC_HANDLE_KIND((void*)0) == 0, "handles must not be void pointers");
+#undef JSONC_HANDLE_KIND
+#endif
+
 #ifndef JSONC_MAX_PARSE_DEPTH
 #define JSONC_MAX_PARSE_DEPTH 128
 #endif
@@ -20,7 +46,12 @@ static int check(bool condition, const char* message) {
 }
 
 int main(void) {
-    int failures = 0;
+    int failures  = 0;
+    failures     += check(
+        jsonc_get_library_version_major() == 2 && jsonc_get_library_version_minor() == 0 && jsonc_get_library_version_patch() == 0
+            && strcmp(jsonc_get_library_version_string(), "v2.0.0") == 0,
+        "C API version must match 2.0.0"
+    );
     jsonc_clear_last_error();
     failures += check(jsonc_parse_content(NULL, false) == NULL, "NULL input must fail");
     failures += check(strlen(jsonc_get_last_error()) != 0, "failure must set a diagnostic");
@@ -32,6 +63,35 @@ int main(void) {
     deep[sizeof(deep) - 1]  = '\0';
     failures               += check(jsonc_parse_content(deep, false) == NULL, "excessive nesting must fail");
     failures               += check(strstr(jsonc_get_last_error(), "maximum nesting depth") != NULL, "excessive nesting must report its cause");
+
+    const char      input_without_terminator[]  = {'t', 'r', 'u', 'e'};
+    jsonc_variant_t length_parsed               = jsonc_parse_content_n(input_without_terminator, sizeof(input_without_terminator), false);
+    failures                                   += check(length_parsed != NULL, "length-based parse must accept a non-NUL-terminated range");
+    if (length_parsed != NULL) {
+        failures += check(jsonc_variant_to_bool(length_parsed), "length-based parse must parse the supplied range");
+        jsonc_free_type_variant(length_parsed);
+    }
+    failures += check(jsonc_parse_content_n(input_without_terminator, 3, false) == NULL, "length-based parse must respect the supplied length");
+    failures += check(strlen(jsonc_get_last_error()) != 0, "length-based parse failure must set a diagnostic");
+    failures += check(jsonc_parse_content_n(NULL, 0, false) == NULL, "length-based parse must reject a NULL input");
+    const char*     strict_comment = "true /* accepted trailing comment */";
+    jsonc_variant_t strict_value   = jsonc_parse_content_strict(strict_comment, false);
+    failures += check(strict_value != NULL && jsonc_variant_to_bool(strict_value), "strict parse must allow trailing whitespace and comments");
+    jsonc_free_type_variant(strict_value);
+    const char strict_without_terminator[] = {'t', 'r', 'u', 'e'};
+    strict_value                           = jsonc_parse_content_n_strict(strict_without_terminator, sizeof(strict_without_terminator), false);
+    failures += check(strict_value != NULL && jsonc_variant_to_bool(strict_value), "strict length-based parse must accept a complete range");
+    jsonc_free_type_variant(strict_value);
+    const char strict_with_trailing[]  = {'t', 'r', 'u', 'e', ' ', 'x'};
+    failures                          += check(
+        jsonc_parse_content_n_strict(strict_with_trailing, sizeof(strict_with_trailing), false) == NULL,
+        "strict length-based parse must reject trailing bytes"
+    );
+    failures += check(strcmp(jsonc_get_last_error(), "trailing input after JSONC value") == 0, "strict parse must report unconsumed input");
+
+    failures += check(jsonc_parse_content("{\"a\":[0,{\"b\":\"\\uZZZZ\"}]}", false) == NULL, "invalid nested Unicode must fail");
+    failures +=
+        check(strcmp(jsonc_get_last_error(), "jsonc parse error: invalid code point") == 0, "nested parse failure must preserve its diagnostic");
 
     jsonc_variant_t value  = jsonc_parse_content("{\"a\":1,\"b\":2}", false);
     failures              += check(value != NULL, "valid input must parse");
@@ -45,6 +105,23 @@ int main(void) {
     size_t truncated  = jsonc_variant_dump(value, buffer, sizeof(buffer), -1, false, false, true);
     failures         += check(required > sizeof(buffer) - 1 && truncated == required, "dump must report full size after truncation");
     failures         += check(buffer[sizeof(buffer) - 1] == '\0', "truncated output must be NUL-terminated");
+    failures         += check(strncmp(buffer, "{\"a\"", sizeof(buffer) - 1) == 0, "truncated output must contain the prefix");
+
+    char            full_buffer[64]  = {0};
+    jsonc_variant_t other            = jsonc_parse_content("[1]", false);
+    failures                        += check(other != NULL, "second variant must parse");
+    if (other != NULL) {
+        jsonc_variant_dump(value, full_buffer, sizeof(full_buffer), -1, false, true, true);
+        failures += check(strcmp(full_buffer, "{\"a\":1,\"b\":2}") == 0, "first variant must serialize correctly");
+        jsonc_variant_dump(other, full_buffer, sizeof(full_buffer), -1, false, true, true);
+        failures += check(strcmp(full_buffer, "[1]") == 0, "successive dumps must serialize the requested variant");
+        jsonc_array_set_signed(jsonc_variant_as_array(other), 0, 3);
+        jsonc_variant_dump(other, full_buffer, sizeof(full_buffer), -1, false, true, true);
+        failures += check(strcmp(full_buffer, "[3]") == 0, "dump must reflect mutations");
+        jsonc_variant_dump(other, full_buffer, sizeof(full_buffer), 2, false, true, true);
+        failures += check(strchr(full_buffer, '\n') != NULL, "dump must reflect formatting options");
+        jsonc_free_type_variant(other);
+    }
 
     buffer[0]  = 'x';
     failures  += check(
@@ -121,8 +198,179 @@ int main(void) {
         jsonc_free_type_variant(array_value);
     }
 
-    failures += check(!jsonc_object_set_any_int(object, "b", "invalid"), "invalid integer must fail");
-    failures += check(strlen(jsonc_get_last_error()) != 0, "invalid integer must set a diagnostic");
+    jsonc_object_t owned_object  = jsonc_create_object();
+    jsonc_array_t  owned_array   = jsonc_create_array();
+    failures                    += check(owned_object != NULL && owned_array != NULL, "owned containers must be created");
+    if (owned_object != NULL && owned_array != NULL) {
+        jsonc_object_t child = jsonc_object_add_new_object(owned_object, "child");
+        jsonc_object_set_signed(child, "number", 42);
+        jsonc_array_t  list    = jsonc_object_add_new_array(owned_object, "list");
+        jsonc_object_t element = jsonc_array_add_new_object(list);
+        jsonc_object_set_bool(element, "flag", true);
+        jsonc_array_t nested = jsonc_array_add_new_array(list);
+        jsonc_array_add_signed(nested, 9);
+        failures += check(
+            jsonc_object_get_signed(jsonc_object_get_object(owned_object, "child"), "number") == 42
+                && jsonc_object_get_bool(jsonc_array_get_object(jsonc_object_get_array(owned_object, "list"), 0), "flag")
+                && jsonc_array_get_signed(jsonc_array_get_array(jsonc_object_get_array(owned_object, "list"), 1), 0) == 9,
+            "borrowed object and array handles must refer to their nested values"
+        );
+        jsonc_array_add_new_object(owned_array);
+        jsonc_array_set_object(owned_array, 0, jsonc_object_get_object(owned_object, "child"));
+        jsonc_object_set_array(owned_object, "copy", owned_array);
+        failures += check(
+            jsonc_object_get_signed(jsonc_array_get_object(jsonc_object_get_array(owned_object, "copy"), 0), "number") == 42,
+            "container setters must copy values from typed handles"
+        );
+    }
+    jsonc_free_array(owned_array);
+    jsonc_free_object(owned_object);
+    jsonc_free_type_variant(NULL);
+    jsonc_free_object(NULL);
+    jsonc_free_array(NULL);
+    jsonc_object_iterator_free(NULL);
+    jsonc_array_iterator_free(NULL);
+
+    failures                                += check(!jsonc_object_set_any_int(object, "b", "invalid"), "invalid integer must fail");
+    failures                                += check(strlen(jsonc_get_last_error()) != 0, "invalid integer must set a diagnostic");
+    const size_t size_before_invalid_number  = jsonc_object_get_size(object);
+    failures                                += check(!jsonc_object_set_any_int(object, "empty-int", ""), "empty integer text must fail");
+    failures                                += check(!jsonc_object_set_any_number(object, "empty-number", ""), "empty numeric text must fail");
+    failures += check(jsonc_object_get_size(object) == size_before_invalid_number, "invalid empty numeric input must not insert object members");
+
+    const char     binary_key[]    = {'k', '\0', 'x'};
+    const char     binary_value[]  = {'a', '\0', 'b'};
+    jsonc_object_t binary_object   = jsonc_create_object();
+    failures                      += check(binary_object != NULL, "binary-key object must be created");
+    if (binary_object != NULL) {
+        failures += check(
+            !jsonc_object_contains_n(binary_object, NULL, 1) && strcmp(jsonc_get_last_error(), "key must not be NULL") == 0,
+            "length-aware object APIs must reject NULL keys with nonzero length"
+        );
+        jsonc_object_set_string_n(binary_object, binary_key, sizeof(binary_key), binary_value, sizeof(binary_value));
+        failures += check(
+            jsonc_object_contains_n(binary_object, binary_key, sizeof(binary_key)),
+            "length-aware object lookup must preserve embedded NUL key bytes"
+        );
+        char binary_output[8]  = {0};
+        failures              += check(
+            jsonc_object_get_string_copy_n(binary_object, binary_key, sizeof(binary_key), binary_output, sizeof(binary_output))
+                    == sizeof(binary_value)
+                && memcmp(binary_output, binary_value, sizeof(binary_value)) == 0 && binary_output[sizeof(binary_value)] == '\0',
+            "length-aware object string copy must preserve embedded NUL value bytes"
+        );
+        jsonc_variant_t binary_member  = jsonc_object_get_variant_n(binary_object, binary_key, sizeof(binary_key));
+        binary_output[0]               = 'x';
+        failures                      += check(
+            jsonc_variant_get_string_copy(binary_member, binary_output, sizeof(binary_output)) == sizeof(binary_value)
+                && memcmp(binary_output, binary_value, sizeof(binary_value)) == 0,
+            "borrowed variant string copy must preserve embedded NUL bytes"
+        );
+        char key_output[8]  = {0};
+        failures           += check(
+            jsonc_object_get_key_at_index_copy(binary_object, 0, key_output, sizeof(key_output)) == sizeof(binary_key)
+                && memcmp(key_output, binary_key, sizeof(binary_key)) == 0,
+            "key copy must preserve embedded NUL bytes"
+        );
+        char            binary_dump[128] = {0};
+        const size_t    binary_dump_size = jsonc_object_dump(binary_object, binary_dump, sizeof(binary_dump), -1, false, false, true);
+        jsonc_variant_t binary_roundtrip = binary_dump_size == SIZE_MAX ? NULL : jsonc_parse_content_n_strict(binary_dump, binary_dump_size, false);
+        failures += check(binary_roundtrip != NULL, "length-aware strict parse must round-trip embedded NUL strings and keys");
+        if (binary_roundtrip != NULL) {
+            char roundtrip_output[8]  = {0};
+            failures                 += check(
+                jsonc_object_get_string_copy_n(
+                    jsonc_variant_as_object(binary_roundtrip),
+                    binary_key,
+                    sizeof(binary_key),
+                    roundtrip_output,
+                    sizeof(roundtrip_output)
+                ) == sizeof(binary_value)
+                    && memcmp(roundtrip_output, binary_value, sizeof(binary_value)) == 0,
+                "serialized embedded NUL values must parse back without loss"
+            );
+            jsonc_free_type_variant(binary_roundtrip);
+        }
+        jsonc_object_iterator_t binary_iterator  = jsonc_object_iterator_begin(binary_object);
+        key_output[0]                            = 'x';
+        failures                                += check(
+            jsonc_object_iterator_key_copy(binary_iterator, key_output, sizeof(key_output)) == sizeof(binary_key)
+                && memcmp(key_output, binary_key, sizeof(binary_key)) == 0,
+            "iterator key copy must preserve embedded NUL bytes"
+        );
+        jsonc_object_iterator_free(binary_iterator);
+        jsonc_object_set_key_comments_before_n(binary_object, binary_key, sizeof(binary_key), "key comment");
+        failures += check(
+            jsonc_object_get_key_comments_before_n(binary_object, NULL, 0, binary_key, sizeof(binary_key)) > 0,
+            "length-aware key comment access must find embedded NUL keys"
+        );
+        jsonc_object_set_key_comments_after_n(binary_object, binary_key, sizeof(binary_key), "key after");
+        jsonc_object_set_value_comments_before_n(binary_object, binary_key, sizeof(binary_key), "value before");
+        jsonc_object_set_value_comments_after_n(binary_object, binary_key, sizeof(binary_key), "value after");
+        failures += check(
+            jsonc_object_get_key_comments_after_n(binary_object, NULL, 0, binary_key, sizeof(binary_key)) > 0
+                && jsonc_object_get_value_comments_before_n(binary_object, NULL, 0, binary_key, sizeof(binary_key)) > 0
+                && jsonc_object_get_value_comments_after_n(binary_object, NULL, 0, binary_key, sizeof(binary_key)) > 0,
+            "length-aware comment access must handle embedded NUL keys"
+        );
+        jsonc_variant_t replacement  = jsonc_parse_content_strict("42", false);
+        failures                    += check(replacement != NULL, "strict parser must create a replacement value");
+        if (replacement != NULL) {
+            jsonc_object_set_variant_n(binary_object, binary_key, sizeof(binary_key), replacement);
+            failures += check(
+                jsonc_variant_to_signed(jsonc_object_get_variant_n(binary_object, binary_key, sizeof(binary_key))) == 42,
+                "length-aware generic setter must replace the exact key"
+            );
+            jsonc_free_type_variant(replacement);
+        }
+        jsonc_object_set_null_n(binary_object, binary_key, sizeof(binary_key));
+        failures += check(
+            jsonc_get_variant_type(jsonc_object_get_variant_n(binary_object, binary_key, sizeof(binary_key))) == JSONC_VALUE_TYPE_NULL,
+            "length-aware null setter must store JSON null"
+        );
+        failures += check(
+            jsonc_object_remove_n(binary_object, binary_key, sizeof(binary_key))
+                && !jsonc_object_contains_n(binary_object, binary_key, sizeof(binary_key)),
+            "length-aware remove must erase the exact key"
+        );
+        jsonc_object_set_null(binary_object, "plain");
+        failures += check(jsonc_object_get_type(binary_object, "plain") == JSONC_VALUE_TYPE_NULL, "object null setter must store JSON null");
+        jsonc_free_object(binary_object);
+    }
+
+    jsonc_array_t binary_array  = jsonc_create_array();
+    failures                   += check(binary_array != NULL, "binary string array must be created");
+    if (binary_array != NULL) {
+        jsonc_array_add_string_n(binary_array, NULL, 1);
+        failures += check(
+            jsonc_array_get_size(binary_array) == 0 && strcmp(jsonc_get_last_error(), "value must not be NULL") == 0,
+            "length-aware array APIs must reject NULL values with nonzero length"
+        );
+        jsonc_array_add_string_n(binary_array, binary_value, sizeof(binary_value));
+        char binary_output[8]  = {0};
+        failures              += check(
+            jsonc_array_get_string_copy(binary_array, 0, binary_output, sizeof(binary_output)) == sizeof(binary_value)
+                && memcmp(binary_output, binary_value, sizeof(binary_value)) == 0,
+            "array string copy must preserve embedded NUL bytes"
+        );
+        jsonc_array_set_string_n(binary_array, 0, binary_value, sizeof(binary_value));
+        jsonc_array_add_string_n(binary_array, NULL, 0);
+        binary_output[0]  = 'x';
+        failures         += check(
+            jsonc_array_get_string_copy(binary_array, 1, binary_output, sizeof(binary_output)) == 0 && binary_output[0] == '\0',
+            "length-aware array setter must accept an empty string"
+        );
+        jsonc_array_set_null(binary_array, 0);
+        jsonc_array_set_null(binary_array, 1);
+        jsonc_array_add_null(binary_array);
+        failures += check(
+            jsonc_get_variant_type(jsonc_array_get_variant(binary_array, 0)) == JSONC_VALUE_TYPE_NULL
+                && jsonc_array_get_type(binary_array, 1) == JSONC_VALUE_TYPE_NULL && jsonc_array_get_type(binary_array, 2) == JSONC_VALUE_TYPE_NULL,
+            "array null setters must store JSON null"
+        );
+        jsonc_free_array(binary_array);
+    }
+
     jsonc_free_type_variant(value);
     return failures == 0 ? 0 : 1;
 }

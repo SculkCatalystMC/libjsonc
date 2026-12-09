@@ -73,12 +73,12 @@ jobs:
         if: matrix.platform == 'linux' && matrix.arch == 'x64'
         run: |
           cmake -S . -B build-tidy -G Ninja -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON \
-            '-DCMAKE_CXX_CLANG_TIDY=clang-tidy-21;--header-filter=.*include/sculk/.*;--warnings-as-errors=*' \
-            '-DCMAKE_C_CLANG_TIDY=clang-tidy-21;--header-filter=.*include/sculk/.*;--warnings-as-errors=*'
+            '-DCMAKE_CXX_CLANG_TIDY=clang-tidy-21;--header-filter=.*include/sculk/.*;--system-headers=false;--warnings-as-errors=*' \
+            '-DCMAKE_C_CLANG_TIDY=clang-tidy-21;--header-filter=.*include/sculk/.*;--system-headers=false;--warnings-as-errors=*'
           cmake --build build-tidy
           cmake -S . -B build-tidy-tsl -G Ninja -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=ON \
-            '-DCMAKE_CXX_CLANG_TIDY=clang-tidy-21;--header-filter=.*include/sculk/.*;--warnings-as-errors=*' \
-            '-DCMAKE_C_CLANG_TIDY=clang-tidy-21;--header-filter=.*include/sculk/.*;--warnings-as-errors=*'
+            '-DCMAKE_CXX_CLANG_TIDY=clang-tidy-21;--header-filter=.*include/sculk/.*;--system-headers=false;--warnings-as-errors=*' \
+            '-DCMAKE_C_CLANG_TIDY=clang-tidy-21;--header-filter=.*include/sculk/.*;--system-headers=false;--warnings-as-errors=*'
           cmake --build build-tidy-tsl
       - name: Benchmark backends
         if: matrix.platform == 'linux' && matrix.arch == 'x64'

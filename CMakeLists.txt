@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.10)
 
-project(libjsonc VERSION 1.4.0 LANGUAGES CXX)
+project(libjsonc VERSION 2.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -136,6 +136,11 @@ if(JSONC_BUILD_C_API)
 	target_include_directories(libjsonc_capi PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 	target_compile_features(libjsonc_capi PUBLIC cxx_std_23)
 
+	if(MSVC AND JSONC_ENABLE_TEST AND NOT JSONC_BUILD_SHARED_LIBRARY)
+		# Debug iterator proxies interfere with allocation-failure injection in the static C API test build.
+		target_compile_definitions(libjsonc_capi PRIVATE _ITERATOR_DEBUG_LEVEL=0)
+	endif()
+
 	if(NOT WIN32)
 		set_target_properties(libjsonc_capi PROPERTIES POSITION_INDEPENDENT_CODE ON)
 	endif()
@@ -156,19 +161,22 @@ if(JSONC_BUILD_C_API)
 		target_compile_options(libjsonc_capi PRIVATE
 			/utf-8
 			/W4
-			/wd4530
 			/GR-
-			/EHs-c-
+			/EHsc
 			$<$<CONFIG:Release>:/O2>
 			$<$<CONFIG:Release>:/Ob3>
 		)
+
+		if(CMAKE_CXX_CLANG_TIDY)
+			set_property(TARGET libjsonc_capi APPEND PROPERTY CXX_CLANG_TIDY "--extra-arg=/EHsc")
+		endif()
 	else()
 		target_compile_options(libjsonc_capi PRIVATE
 			-Wall
 			-Wextra
 			-Wconversion
 			-pedantic
-			-fno-exceptions
+			-fexceptions
 			-fPIC
 			-fno-rtti
 			$<$<CONFIG:Release>:-O3>
@@ -272,6 +280,9 @@ if(JSONC_ENABLE_TEST)
 		elseif(MSVC)
 			target_compile_options(libjsonc_error_modes_${jsonc_mode} PRIVATE /EHsc)
 
+			# MSVC debug iterator proxies allocate in noexcept vector constructors and interfere with allocation-failure injection.
+			target_compile_definitions(libjsonc_error_modes_${jsonc_mode} PRIVATE _ITERATOR_DEBUG_LEVEL=0)
+
 			if(CMAKE_CXX_CLANG_TIDY)
 				set_property(TARGET libjsonc_error_modes_${jsonc_mode} APPEND PROPERTY CXX_CLANG_TIDY "--extra-arg=/EHsc")
 			endif()
@@ -297,6 +308,7 @@ if(JSONC_ENABLE_TEST)
 		else()
 			set(jsonc_tool_directory benchmarks)
 		endif()
+
 		add_executable(libjsonc_${jsonc_tool} ${jsonc_tool_directory}/${jsonc_tool}.cpp)
 		target_link_libraries(libjsonc_${jsonc_tool} PRIVATE libjsonc::libjsonc)
 
@@ -313,7 +325,7 @@ if(JSONC_ENABLE_TEST)
 	endforeach()
 
 	foreach(jsonc_value_type IN ITEMS ordered_json json ordered_jsonc jsonc)
-		foreach(jsonc_abort_case IN ITEMS key type range)
+		foreach(jsonc_abort_case IN ITEMS key type range utf8 object_utf8 array_utf8)
 			add_test(NAME libjsonc_abort_${jsonc_value_type}_${jsonc_abort_case}
 				COMMAND ${CMAKE_COMMAND}
 				-DTEST_EXECUTABLE=$<TARGET_FILE:libjsonc_error_modes_no_exceptions>
@@ -324,6 +336,7 @@ if(JSONC_ENABLE_TEST)
 
 	if(JSONC_BUILD_C_API)
 		enable_language(C)
+		find_package(Threads REQUIRED)
 
 		foreach(jsonc_c_test IN ITEMS c_api c_api_buffer_error)
 			if(jsonc_c_test STREQUAL "c_api")
@@ -337,6 +350,39 @@ if(JSONC_ENABLE_TEST)
 			set_target_properties(libjsonc_${jsonc_c_test}_test PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 			add_test(NAME libjsonc_${jsonc_c_test}_test COMMAND libjsonc_${jsonc_c_test}_test)
 		endforeach()
+
+		add_executable(libjsonc_c_api_cache_test tests/c_api_cache.cpp)
+		target_link_libraries(libjsonc_c_api_cache_test PRIVATE libjsonc::capi Threads::Threads)
+
+		if(MSVC)
+			if(NOT JSONC_BUILD_SHARED_LIBRARY)
+				target_compile_definitions(libjsonc_c_api_cache_test PRIVATE _ITERATOR_DEBUG_LEVEL=0)
+			endif()
+
+			target_compile_options(libjsonc_c_api_cache_test PRIVATE /EHsc)
+
+			if(CMAKE_CXX_CLANG_TIDY)
+				set_property(TARGET libjsonc_c_api_cache_test APPEND PROPERTY CXX_CLANG_TIDY "--extra-arg=/EHsc")
+			endif()
+		endif()
+
+		add_test(NAME libjsonc_c_api_cache_test COMMAND libjsonc_c_api_cache_test)
+
+		if(NOT JSONC_BUILD_SHARED_LIBRARY)
+			add_executable(libjsonc_c_api_exception_test tests/c_api_exception.cpp)
+			target_link_libraries(libjsonc_c_api_exception_test PRIVATE libjsonc::capi Threads::Threads)
+
+			if(MSVC)
+				target_compile_definitions(libjsonc_c_api_exception_test PRIVATE _ITERATOR_DEBUG_LEVEL=0)
+				target_compile_options(libjsonc_c_api_exception_test PRIVATE /EHsc)
+
+				if(CMAKE_CXX_CLANG_TIDY)
+					set_property(TARGET libjsonc_c_api_exception_test APPEND PROPERTY CXX_CLANG_TIDY "--extra-arg=/EHsc")
+				endif()
+			endif()
+
+			add_test(NAME libjsonc_c_api_exception_test COMMAND libjsonc_c_api_exception_test)
+		endif()
 
 		if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND JSONC_BUILD_SHARED_LIBRARY)
 			add_test(NAME libjsonc_c_api_linux_package

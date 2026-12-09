@@ -14,6 +14,7 @@
 #include <optional>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -115,16 +116,25 @@ public:
 
     ordered_string_map() = default;
     ordered_string_map(const ordered_string_map& other)
-    : storage_(other.storage_)
 #if !defined(JSONC_USE_TSL_ORDERED_MAP)
-      ,
-      index_(other.index_)
+    : index_(other.index_),
+      storage_(other.storage_)
+#else
+    : storage_(other.storage_)
 #endif
     {
         reserve_proxies(other.size());
         rebuild_proxies();
     }
-    ordered_string_map(ordered_string_map&&) noexcept = default;
+
+    ordered_string_map(ordered_string_map&&) noexcept(
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+        std::is_nothrow_move_constructible_v<storage_type> &&
+#else
+        std::is_nothrow_move_constructible_v<index_type> && std::is_nothrow_move_constructible_v<storage_type> &&
+#endif
+        std::is_nothrow_move_constructible_v<std::vector<entry_proxy>> && std::is_nothrow_move_constructible_v<std::vector<const_entry_proxy>>
+    ) = default;
     ordered_string_map& operator=(const ordered_string_map& other) {
         if (this != &other) {
             ordered_string_map copy(other);
@@ -149,10 +159,17 @@ public:
 
     [[nodiscard]] bool contains(std::string_view key) const noexcept { return find(key) != end(); }
 
-    [[nodiscard]] bool erase(std::string_view key) noexcept {
+    [[nodiscard]] bool erase(std::string_view key) {
         auto it = find(key);
         if (it == end()) { return false; }
         const auto position = it.index_;
+        struct erase_guard {
+            ordered_string_map& self;
+            bool                active = true;
+            ~erase_guard() {
+                if (active) { self.clear(); }
+            }
+        } guard{*this};
 #if defined(JSONC_USE_TSL_ORDERED_MAP)
         storage_.erase(storage_.nth(position));
 #else
@@ -161,6 +178,7 @@ public:
         for (auto i = position; i < storage_.size(); ++i) { index_.find(storage_[i].first)->second = i; }
 #endif
         rebuild_proxies();
+        guard.active = false;
         return true;
     }
 
@@ -288,10 +306,11 @@ private:
         entries_.swap(other.entries_);
         const_entries_.swap(other.const_entries_);
     }
-    storage_type storage_;
 #if !defined(JSONC_USE_TSL_ORDERED_MAP)
+    // Move the potentially allocating index before moving the entry storage.
     index_type index_;
 #endif
+    storage_type                   storage_;
     std::vector<entry_proxy>       entries_;
     std::vector<const_entry_proxy> const_entries_;
 };

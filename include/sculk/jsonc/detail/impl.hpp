@@ -16,7 +16,7 @@
 
 namespace sculk::jsonc::inline abi_v2_0_0::detail {
 
-inline std::vector<std::string> split_comments(std::string_view comment) noexcept {
+inline std::vector<std::string> split_comments(std::string_view comment) {
     std::vector<std::string> result{};
     if (!comment.empty()) {
         std::size_t pos = 0;
@@ -115,13 +115,22 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::empty
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::erase(std::string_view index) noexcept {
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::erase(std::string_view index) {
     if constexpr (JsoncAllowComments) {
         auto comment_it = key_comments_.find(index);
         if (comment_it != key_comments_.end()) { key_comments_.erase(comment_it); }
     }
     if constexpr (JsoncIsOrdered) {
-        return storage_.erase(index);
+        struct erase_guard {
+            basic_object& self;
+            bool          active = true;
+            ~erase_guard() {
+                if (active) { self.clear(); }
+            }
+        } guard{*this};
+        const bool erased = storage_.erase(index);
+        guard.active      = false;
+        return erased;
     } else {
         auto it = storage_.find(index);
         if (it == storage_.end()) { return false; }
@@ -137,13 +146,30 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::clear
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline std::string basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::dump(
+inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::dump(
     int  indent,
     bool ensure_ascii,
     bool ignore_comments,
     bool multi_line_comments_format
 ) const {
     return dump_typed<JsoncIsOrdered, JsoncAllowComments>(*this, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
+}
+
+#if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
+template <bool JsoncIsOrdered, bool JsoncAllowComments>
+inline std::optional<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::try_dump(
+    int  indent,
+    bool ensure_ascii,
+    bool ignore_comments,
+    bool multi_line_comments_format
+) const {
+    return dump_typed<JsoncIsOrdered, JsoncAllowComments, true>(*this, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
+}
+#endif
+
+template <bool JsoncIsOrdered, bool JsoncAllowComments>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::validate_ascii() const noexcept {
+    return std::all_of(begin(), end(), [](const auto& entry) { return valid_utf8(entry.first) && entry.second.validate_ascii(); });
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
@@ -703,13 +729,30 @@ inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& basic_jsonc<JsoncIsOrder
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline std::string basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::dump(
+inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::dump(
     int  indent,
     bool ensure_ascii,
     bool ignore_comments,
     bool multi_line_comments_format
 ) const {
     return dump_typed<JsoncIsOrdered, JsoncAllowComments>(*this, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
+}
+
+#if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
+template <bool JsoncIsOrdered, bool JsoncAllowComments>
+inline std::optional<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::try_dump(
+    int  indent,
+    bool ensure_ascii,
+    bool ignore_comments,
+    bool multi_line_comments_format
+) const {
+    return dump_typed<JsoncIsOrdered, JsoncAllowComments, true>(*this, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
+}
+#endif
+
+template <bool JsoncIsOrdered, bool JsoncAllowComments>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::validate_ascii() const noexcept {
+    return std::all_of(begin(), end(), [](const auto& value) { return value.validate_ascii(); });
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
@@ -850,7 +893,7 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::operator==(const b
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
 template <bool IsOrdered, bool AllowComments>
-inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_jsonc(const basic_jsonc<IsOrdered, AllowComments>& other) noexcept {
+inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_jsonc(const basic_jsonc<IsOrdered, AllowComments>& other) {
     if constexpr (JsoncIsOrdered == IsOrdered && JsoncAllowComments == AllowComments) {
         storage_ = other.storage_;
         if constexpr (JsoncAllowComments && AllowComments) {
@@ -885,7 +928,7 @@ inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_jsonc(co
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
 template <bool IsOrdered, bool AllowComments>
-inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_jsonc(basic_jsonc<IsOrdered, AllowComments>&& other) noexcept {
+inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_jsonc(basic_jsonc<IsOrdered, AllowComments>&& other) {
     if constexpr (JsoncIsOrdered == IsOrdered && JsoncAllowComments == AllowComments) {
         storage_ = std::move(other.storage_);
         if constexpr (JsoncAllowComments && AllowComments) {
@@ -921,7 +964,7 @@ inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_jsonc(ba
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
 template <bool IsOrdered, bool AllowComments>
 inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator=(const basic_jsonc<IsOrdered, AllowComments>& other) noexcept {
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator=(const basic_jsonc<IsOrdered, AllowComments>& other) {
     if constexpr (JsoncIsOrdered == IsOrdered && JsoncAllowComments == AllowComments) {
         storage_ = other.storage_;
         if constexpr (JsoncAllowComments && AllowComments) {
@@ -958,7 +1001,7 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator=(const basic_jsonc<IsO
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
 template <bool IsOrdered, bool AllowComments>
 inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator=(basic_jsonc<IsOrdered, AllowComments>&& other) noexcept {
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator=(basic_jsonc<IsOrdered, AllowComments>&& other) {
     if constexpr (JsoncIsOrdered == IsOrdered && JsoncAllowComments == AllowComments) {
         storage_ = std::move(other.storage_);
         if constexpr (JsoncAllowComments && AllowComments) {
@@ -1206,15 +1249,15 @@ inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator T() c
                 return static_cast<T>(val);
             } else if constexpr (std::same_as<Type, basic_big_integer>) {
                 if constexpr (std::same_as<T, bool>) {
-                    return val.view_ != "0";
+                    return val.text() != "0";
                 } else {
-                    return truncate_high_precision_number<T>(val.view_);
+                    return truncate_high_precision_number<T>(val.text());
                 }
             } else if constexpr (std::same_as<Type, basic_high_precision_float>) {
                 if constexpr (std::same_as<T, bool>) {
-                    return val.view_ != "0";
+                    return val.text() != "0";
                 } else {
-                    return static_cast<T>(truncate_high_precision_number<long double>(val.view_));
+                    return static_cast<T>(truncate_high_precision_number<long double>(val.text()));
                 }
             } else {
 #ifdef JSONC_NO_EXCEPTION
@@ -1264,12 +1307,12 @@ inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator T() c
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
 template <bool IsOrdered, bool AllowComments>
-[[nodiscard]] inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator basic_jsonc<IsOrdered, AllowComments>() noexcept {
-    return basic_jsonc<IsOrdered, AllowComments>(*this);
+[[nodiscard]] inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator basic_jsonc<IsOrdered, AllowComments>() {
+    return basic_jsonc<IsOrdered, AllowComments>(std::as_const(*this));
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline std::string basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::dump(
+inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::dump(
     int  indent,
     bool ensure_ascii,
     bool ignore_comments,
@@ -1283,13 +1326,19 @@ inline std::string basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::dump(
             },
             storage_
         );
+#ifdef JSONC_USE_EXPECTED
+        if (!result) { return result; }
+        auto& text = *result;
+#else
+        auto& text = result;
+#endif
         if (!ignore_comments && global_comments) {
             auto before = format_comments(before_comments_, "", false, multi_line_comments_format);
-            if (!before.empty()) { result = before + result; }
+            if (!before.empty()) { text = before + text; }
             auto after = format_comments(after_comments_, "", false, multi_line_comments_format);
             if (!after.empty()) {
-                if (indent >= 0) { result.push_back(' '); }
-                result.append(after);
+                if (indent >= 0) { text.push_back(' '); }
+                text.append(after);
             }
         }
         return result;
@@ -1301,6 +1350,57 @@ inline std::string basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::dump(
             storage_
         );
     }
+}
+
+#if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
+template <bool JsoncIsOrdered, bool JsoncAllowComments>
+inline std::optional<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::try_dump(
+    int  indent,
+    bool ensure_ascii,
+    bool ignore_comments,
+    bool multi_line_comments_format,
+    bool global_comments
+) const {
+    auto result = std::visit(
+        [&](const auto& val) {
+            return dump_typed<JsoncIsOrdered, JsoncAllowComments, true>(val, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
+        },
+        storage_
+    );
+    if (!result) { return std::nullopt; }
+
+    if constexpr (JsoncAllowComments) {
+        if (!ignore_comments && global_comments) {
+            auto before = format_comments(before_comments_, "", false, multi_line_comments_format);
+            if (!before.empty()) { *result = before + *result; }
+            auto after = format_comments(after_comments_, "", false, multi_line_comments_format);
+            if (!after.empty()) {
+                if (indent >= 0) { result->push_back(' '); }
+                result->append(after);
+            }
+        }
+    }
+
+    return result;
+}
+#endif
+
+template <bool JsoncIsOrdered, bool JsoncAllowComments>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::validate_ascii() const noexcept {
+    if (storage_.valueless_by_exception()) { return false; }
+    return std::visit(
+        [](const auto& value) {
+            using T = std::remove_cvref_t<decltype(value)>;
+            if constexpr (std::is_same_v<T, std::string>) {
+                return valid_utf8(value);
+            } else if constexpr (std::is_same_v<T, basic_object> || std::is_same_v<T, basic_array>) {
+                return value.validate_ascii();
+            } else {
+                return true;
+            }
+        },
+        storage_
+    );
 }
 
 template <typename T>
@@ -1364,15 +1464,15 @@ inline JSONC_RESULT(T) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get() co
                 return static_cast<T>(val);
             } else if constexpr (std::same_as<Type, basic_big_integer>) {
                 if constexpr (std::same_as<T, bool>) {
-                    return val.view_ != "0";
+                    return val.text() != "0";
                 } else {
-                    return truncate_high_precision_number<T>(val.view_);
+                    return truncate_high_precision_number<T>(val.text());
                 }
             } else if constexpr (std::same_as<Type, basic_high_precision_float>) {
                 if constexpr (std::same_as<T, bool>) {
-                    return val.view_ != "0";
+                    return val.text() != "0";
                 } else {
-                    return static_cast<T>(truncate_high_precision_number<long double>(val.view_));
+                    return static_cast<T>(truncate_high_precision_number<long double>(val.text()));
                 }
             } else {
                 JSONC_DETAIL_TYPE_ERROR("bad type cast");
@@ -1405,18 +1505,18 @@ inline JSONC_RESULT(T) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get() co
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_big_int_view() const {
-    if (auto* storage = std::get_if<basic_big_integer>(&storage_)) { return storage->view_; }
+inline JSONC_RESULT(std::string_view) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_big_int_view() const {
+    if (auto* storage = std::get_if<basic_big_integer>(&storage_)) { return storage->text(); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be a big integer, but is {}", type_name()));
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_any_int_view() const {
+inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_any_int_string() const {
     return std::visit(
         [&](const auto& val) -> JSONC_RESULT(std::string) {
             using Type = std::decay_t<decltype(val)>;
             if constexpr (std::same_as<basic_big_integer, Type>) {
-                return val.view_;
+                return std::string(val.text());
             } else if constexpr (std::same_as<std::int64_t, Type> || std::same_as<std::uint64_t, Type>) {
                 return std::to_string(val);
             } else {
@@ -1428,18 +1528,18 @@ inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_high_precision_float_view() const {
-    if (auto* storage = std::get_if<basic_high_precision_float>(&storage_)) { return storage->view_; }
+inline JSONC_RESULT(std::string_view) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_high_precision_float_view() const {
+    if (auto* storage = std::get_if<basic_high_precision_float>(&storage_)) { return storage->text(); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be a high-precision float, but is {}", type_name()));
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_any_float_view() const {
+inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_any_float_string() const {
     return std::visit(
         [&](const auto& val) -> JSONC_RESULT(std::string) {
             using Type = std::decay_t<decltype(val)>;
             if constexpr (std::same_as<basic_high_precision_float, Type>) {
-                return val.view_;
+                return std::string(val.text());
             } else if constexpr (std::same_as<long double, Type>) {
                 return std::format("{}", val);
             } else {
@@ -1451,12 +1551,12 @@ inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_any_number_view() const {
+inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_any_number_string() const {
     return std::visit(
         [&](const auto& val) -> JSONC_RESULT(std::string) {
             using Type = std::decay_t<decltype(val)>;
             if constexpr (std::same_as<basic_high_precision_float, Type> || std::same_as<basic_big_integer, Type>) {
-                return val.view_;
+                return std::string(val.text());
             } else if constexpr (std::same_as<long double, Type> || std::same_as<std::int64_t, Type> || std::same_as<std::uint64_t, Type>) {
                 return std::format("{}", val);
             } else {
@@ -2044,6 +2144,26 @@ inline JSONC_RESULT(std::size_t) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
+inline std::optional<basic_big_integer> basic_big_integer::from_text(std::string_view text) {
+    if (text.empty()) { return std::nullopt; }
+    bool       is_integer{true};
+    bool       is_negative{false};
+    bool       is_scientific{false};
+    const auto number = extract_jsonc_number(text, is_integer, is_negative, is_scientific);
+    if (number.empty() || !text.empty() || !is_integer) { return std::nullopt; }
+    return basic_big_integer(number, validated_text_t{});
+}
+
+inline std::optional<basic_high_precision_float> basic_high_precision_float::from_text(std::string_view text) {
+    if (text.empty()) { return std::nullopt; }
+    bool       is_integer{true};
+    bool       is_negative{false};
+    bool       is_scientific{false};
+    const auto number = extract_jsonc_number(text, is_integer, is_negative, is_scientific);
+    if (number.empty() || !text.empty() || is_integer) { return std::nullopt; }
+    return basic_high_precision_float(number, validated_text_t{});
+}
+
 inline bool is_int(std::string_view view) {
     if (view.starts_with('-') || view.starts_with('+')) { view.remove_prefix(1); }
     return std::ranges::all_of(view, [](unsigned char c) { return std::isdigit(c); });
@@ -2051,7 +2171,8 @@ inline bool is_int(std::string_view view) {
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
 inline std::optional<basic_jsonc<JsoncIsOrdered, JsoncAllowComments>>
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::from_any_int(std::string_view view) noexcept {
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::from_any_int(std::string_view view) {
+    if (view.empty()) { return std::nullopt; }
     bool is_int{true};
     bool is_negative{false};
     bool is_scientific{false};
@@ -2060,12 +2181,20 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::from_any_int(std::string_view v
         if (is_negative) {
             std::int64_t res{};
             auto [ptr, ec] = std::from_chars(num_str.data(), num_str.data() + num_str.size(), res);
-            if (ec != std::errc() || ptr != num_str.data() + num_str.size()) { return basic_big_integer(num_str); }
+            if (ec != std::errc() || ptr != num_str.data() + num_str.size()) {
+                auto big_integer = basic_big_integer::from_text(num_str);
+                if (!big_integer) { return std::nullopt; }
+                return basic_jsonc(*big_integer);
+            }
             return res;
         } else {
             std::uint64_t res{};
             auto [ptr, ec] = std::from_chars(num_str.data(), num_str.data() + num_str.size(), res);
-            if (ec != std::errc() || ptr != num_str.data() + num_str.size()) { return basic_big_integer(num_str); }
+            if (ec != std::errc() || ptr != num_str.data() + num_str.size()) {
+                auto big_integer = basic_big_integer::from_text(num_str);
+                if (!big_integer) { return std::nullopt; }
+                return basic_jsonc(*big_integer);
+            }
             return res;
         }
     }
@@ -2074,15 +2203,18 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::from_any_int(std::string_view v
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
 inline std::optional<basic_jsonc<JsoncIsOrdered, JsoncAllowComments>>
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::from_any_float(std::string_view view, bool float_keep_precision) noexcept {
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::from_any_float(std::string_view view, bool float_keep_precision) {
     bool is_int{true};
     bool is_negative{false};
     bool is_scientific{false};
     auto num_str = extract_jsonc_number(view, is_int, is_negative, is_scientific);
     if (!is_int && view.empty()) {
         long double res{};
-        if (!parse_float_compat(num_str, res)) { return basic_high_precision_float(num_str); }
-        if (float_keep_precision && !is_scientific && std::format("{}", res) != num_str) { return basic_high_precision_float(num_str); }
+        if (!parse_float_compat(num_str, res) || (float_keep_precision && !is_scientific && std::format("{}", res) != num_str)) {
+            auto high_precision_float = basic_high_precision_float::from_text(num_str);
+            if (!high_precision_float) { return std::nullopt; }
+            return basic_jsonc(*high_precision_float);
+        }
         return res;
     }
     return std::nullopt;
@@ -2090,7 +2222,8 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::from_any_float(std::string_view
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
 inline std::optional<basic_jsonc<JsoncIsOrdered, JsoncAllowComments>>
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::from_any_number(std::string_view view, bool float_keep_precision) noexcept {
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::from_any_number(std::string_view view, bool float_keep_precision) {
+    if (view.empty()) { return std::nullopt; }
     bool is_int{true};
     bool is_negative{false};
     bool is_scientific{false};
@@ -2100,18 +2233,29 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::from_any_number(std::string_vie
             if (is_negative) {
                 std::int64_t res{};
                 auto [ptr, ec] = std::from_chars(num_str.data(), num_str.data() + num_str.size(), res);
-                if (ec != std::errc() || ptr != num_str.data() + num_str.size()) { return basic_big_integer(num_str); }
+                if (ec != std::errc() || ptr != num_str.data() + num_str.size()) {
+                    auto big_integer = basic_big_integer::from_text(num_str);
+                    if (!big_integer) { return std::nullopt; }
+                    return basic_jsonc(*big_integer);
+                }
                 return res;
             } else {
                 std::uint64_t res{};
                 auto [ptr, ec] = std::from_chars(num_str.data(), num_str.data() + num_str.size(), res);
-                if (ec != std::errc() || ptr != num_str.data() + num_str.size()) { return basic_big_integer(num_str); }
+                if (ec != std::errc() || ptr != num_str.data() + num_str.size()) {
+                    auto big_integer = basic_big_integer::from_text(num_str);
+                    if (!big_integer) { return std::nullopt; }
+                    return basic_jsonc(*big_integer);
+                }
                 return res;
             }
         } else {
             long double res{};
-            if (!parse_float_compat(num_str, res)) { return basic_high_precision_float(num_str); }
-            if (float_keep_precision && !is_scientific && std::format("{}", res) != num_str) { return basic_high_precision_float(num_str); }
+            if (!parse_float_compat(num_str, res) || (float_keep_precision && !is_scientific && std::format("{}", res) != num_str)) {
+                auto high_precision_float = basic_high_precision_float::from_text(num_str);
+                if (!high_precision_float) { return std::nullopt; }
+                return basic_jsonc(*high_precision_float);
+            }
             return res;
         }
     }
@@ -2125,7 +2269,40 @@ inline JSONC_PARSE_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>) basic
     bool             ignore_comments,
     bool             float_keep_precision
 ) {
-    return detail::parse_basic_jsonc<JsoncIsOrdered, JsoncAllowComments>(content, allow_trailing_comma, ignore_comments, float_keep_precision);
+    return detail::parse_basic_jsonc<JsoncIsOrdered, JsoncAllowComments>(content, allow_trailing_comma, ignore_comments, float_keep_precision, 0);
+}
+
+template <bool JsoncIsOrdered, bool JsoncAllowComments>
+inline JSONC_PARSE_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::parse_full(
+    std::string_view content,
+    bool             allow_trailing_comma,
+    bool             ignore_comments,
+    bool             float_keep_precision
+) {
+    auto result =
+        detail::parse_basic_jsonc<JsoncIsOrdered, JsoncAllowComments>(content, allow_trailing_comma, ignore_comments, float_keep_precision, 0);
+#if defined(JSONC_USE_EXPECTED) || defined(JSONC_NO_EXCEPTION)
+    if (!result) { return result; }
+#endif
+    if (!content.empty()) { JSONC_DETAIL_PARSE_ERROR("unexpected trailing input"); }
+    return result;
+}
+
+template <bool JsoncIsOrdered, bool JsoncAllowComments>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::validate(
+    std::string_view content,
+    bool             allow_trailing_comma,
+    bool             ignore_comments,
+    bool             float_keep_precision
+) {
+#ifndef JSONC_NO_EXCEPTION
+    try {
+        (void)parse_full(content, allow_trailing_comma, ignore_comments, float_keep_precision);
+        return true;
+    } catch (const detail::parse_error&) { return false; }
+#else
+    return parse_full(content, allow_trailing_comma, ignore_comments, float_keep_precision).has_value();
+#endif
 }
 
 } // namespace sculk::jsonc::inline abi_v2_0_0::detail

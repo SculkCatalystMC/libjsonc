@@ -14,6 +14,12 @@
 #include <variant>
 #include <vector>
 
+#if defined(_MSC_VER)
+#define JSONC_DETAIL_NO_UNIQUE_ADDRESS [[msvc::no_unique_address]]
+#else
+#define JSONC_DETAIL_NO_UNIQUE_ADDRESS [[no_unique_address]]
+#endif
+
 namespace sculk::jsonc::inline abi_v2_0_0 {
 
 /// Discriminator for the stored JSON value, corresponding to type_variant alternatives.
@@ -49,7 +55,7 @@ concept is_object_like = is_range_loopable<T> && requires {
 };
 /// Default-emplace alternative @p idx in @p v using the supplied index sequence; return false if out of range.
 template <typename Var, std::size_t... Is>
-constexpr bool emplace_variant_impl(Var& v, std::size_t idx, std::index_sequence<Is...>) noexcept {
+constexpr bool emplace_variant_impl(Var& v, std::size_t idx, std::index_sequence<Is...>) {
     using emplace_func             = void (*)(Var&);
     constexpr emplace_func table[] = {+[](Var& var) { var.template emplace<Is>(); }...};
     if (idx >= sizeof...(Is)) { return false; }
@@ -58,61 +64,65 @@ constexpr bool emplace_variant_impl(Var& v, std::size_t idx, std::index_sequence
 }
 /// Default-emplace alternative @p idx in @p v; return false if out of range.
 template <typename Var>
-constexpr bool emplace_variant(Var& v, std::size_t idx) noexcept {
+constexpr bool emplace_variant(Var& v, std::size_t idx) {
     constexpr std::size_t N = std::variant_size_v<std::remove_reference_t<Var>>;
     return emplace_variant_impl(v, idx, std::make_index_sequence<N>{});
 }
 
-/**
- * Owned textual representation of an integer.
- * The text is copied on construction and is not validated; equality compares the representation, not numeric value.
- */
+/** Owned, validated textual representation of an integer. */
 struct basic_big_integer {
     /**
-     * Construct with an empty representation.
-     * @return A textual big-integer wrapper with no characters.
+     * Construct the numeric value zero.
+     * @return A textual big-integer wrapper representing zero.
      */
     basic_big_integer() noexcept = default;
     /**
-     * Copy a textual representation.
-     * @param val Text to copy; the constructor does not validate numeric syntax.
-     * @return A wrapper owning a copy of @p val.
+     * Parse a complete integer representation.
+     * @param val Numeric text to validate and copy.
+     * @return A wrapper when @p val is a complete JSON integer; otherwise `nullopt`.
      */
-    explicit basic_big_integer(std::string_view val) noexcept : view_(val) {}
+    static std::optional<basic_big_integer> from_text(std::string_view val);
     /**
      * Compare the stored representations.
      * @param other Wrapper to compare with.
      * @return `true` if the strings are identical; comparison is lexical, not numeric.
      */
-    bool operator==(const basic_big_integer& other) const noexcept { return view_ == other.view_; }
-    /** Owned representation; may be empty or contain text that is not a valid integer. */
-    std::string view_;
+    bool operator==(const basic_big_integer& other) const noexcept { return text() == other.text(); }
+    /** Validated numeric text; the default-constructed wrapper represents zero. */
+    [[nodiscard]] std::string_view text() const noexcept { return text_.empty() ? std::string_view{"0"} : text_; }
+
+private:
+    struct validated_text_t {};
+    explicit basic_big_integer(std::string_view val, validated_text_t) : text_(val) {}
+    std::string text_;
 };
 
-/**
- * Owned textual representation of a floating-point number.
- * The text is copied on construction and is not validated; equality compares the representation, not numeric value.
- */
+/** Owned, validated textual representation of a floating-point number. */
 struct basic_high_precision_float {
     /**
-     * Construct with an empty representation.
-     * @return A textual high-precision-float wrapper with no characters.
+     * Construct the numeric value zero.
+     * @return A textual high-precision-float wrapper representing zero.
      */
     basic_high_precision_float() noexcept = default;
     /**
-     * Copy a textual representation.
-     * @param val Text to copy; the constructor does not validate numeric syntax.
-     * @return A wrapper owning a copy of @p val.
+     * Parse a complete floating-point representation.
+     * @param val Numeric text to validate and copy.
+     * @return A wrapper when @p val is a complete non-integer JSON number; otherwise `nullopt`.
      */
-    explicit basic_high_precision_float(std::string_view val) noexcept : view_(val) {}
+    static std::optional<basic_high_precision_float> from_text(std::string_view val);
     /**
      * Compare the stored representations.
      * @param other Wrapper to compare with.
      * @return `true` if the strings are identical; comparison is lexical, not numeric.
      */
-    bool operator==(const basic_high_precision_float& other) const noexcept { return view_ == other.view_; }
-    /** Owned representation; may be empty or contain text that is not a valid float. */
-    std::string view_;
+    bool operator==(const basic_high_precision_float& other) const noexcept { return text() == other.text(); }
+    /** Validated numeric text; the default-constructed wrapper represents zero. */
+    [[nodiscard]] std::string_view text() const noexcept { return text_.empty() ? std::string_view{"0"} : text_; }
+
+private:
+    struct validated_text_t {};
+    explicit basic_high_precision_float(std::string_view val, validated_text_t) : text_(val) {}
+    std::string text_;
 };
 
 /**
@@ -126,14 +136,15 @@ struct basic_high_precision_float {
  *
  * Error handling:
  * - With exceptions enabled, documented error conditions throw the corresponding
- *   detail::type_error, detail::key_error, detail::out_of_range, or detail::parse_error.
- * - With JSONC_USE_EXPECTED, JSONC_RESULT and JSONC_PARSE_RESULT operations report
+ *   detail::type_error, detail::key_error, detail::out_of_range, detail::parse_error,
+ *   or detail::serialization_error.
+ * - With JSONC_USE_EXPECTED, JSONC_RESULT operations report
  *   errors as std::unexpected with the matching error_code (directly when
  *   JSONC_EXPECTED_NO_DETAIL_INFO is set, otherwise inside ErrorInfo).
  *   Conversion operators have no result channel and abort when conversion fails.
- * - With JSONC_NO_EXCEPTION and without JSONC_USE_EXPECTED, type/key/range error
- *   macros and failed conversion operators abort. Parse errors instead use
- *   JSONC_PARSE_RESULT's std::expected<basic_jsonc, std::string_view> error value.
+ * - With JSONC_NO_EXCEPTION and without JSONC_USE_EXPECTED, parse returns an
+ *   optional; type/key/range errors, failed conversion operators and ASCII
+ *   serialization errors abort. Use validate_ascii before ASCII dump.
  */
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
 class basic_jsonc {
@@ -225,8 +236,9 @@ public:
          * Erase a member and any comments attached to its key.
          * @param index Key to erase.
          * @return `true` if a member with that key was erased; otherwise `false`.
+         * @note If erasure throws, an ordered object is cleared.
          */
-        bool erase(std::string_view index) noexcept;
+        bool erase(std::string_view index);
 
         /**
          * Test whether the object has no members.
@@ -252,10 +264,35 @@ public:
          * @param ensure_ascii Escape non-ASCII characters.
          * @param ignore_comments Omit stored comments.
          * @param multi_line_comments_format Format multiple comments as a multiline block.
-         * @return The serialized object text.
+         * @return Serialized text, or an expected result when JSONC_USE_EXPECTED is set.
+         * @throws detail::serialization_error for invalid UTF-8 when ensure_ascii is enabled and exceptions are enabled.
+         * @note With JSONC_NO_EXCEPTION alone, invalid UTF-8 aborts; call validate_ascii first.
+         * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
          */
-        [[nodiscard]] std::string
-        dump(int indent = 4, bool ensure_ascii = false, bool ignore_comments = false, bool multi_line_comments_format = true) const;
+        [[nodiscard]] JSONC_RESULT(
+            std::string
+        ) dump(int indent = 4, bool ensure_ascii = false, bool ignore_comments = false, bool multi_line_comments_format = true) const;
+
+#if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
+        /**
+         * Serialize this object, returning an empty optional for invalid UTF-8 when ASCII escaping is enabled.
+         * @param indent Spaces per nesting level; a negative value selects compact output.
+         * @param ensure_ascii Escape non-ASCII characters.
+         * @param ignore_comments Omit stored comments.
+         * @param multi_line_comments_format Format multiple comments as a multiline block.
+         * @return Serialized text, or an empty optional for invalid UTF-8.
+         * @note Allocation failures are not guaranteed to be recoverable.
+         */
+        [[nodiscard]] std::optional<std::string>
+        try_dump(int indent = 4, bool ensure_ascii = false, bool ignore_comments = false, bool multi_line_comments_format = true) const;
+#endif
+
+        /**
+         * Check strings and keys for valid UTF-8.
+         * @return True when ASCII serialization can process the object.
+         * @note Comments are not checked or escaped. Mutation invalidates the result.
+         */
+        [[nodiscard]] bool validate_ascii() const noexcept;
 
         /**
          * Get the key at an iteration position.
@@ -567,8 +604,8 @@ public:
         using key_comments_map_type = std::conditional_t<JsoncAllowComments, string_hash_map<key_comments>, std::monostate>;
         template <bool O, bool A>
         friend class basic_jsonc;
-        map_type                                    storage_{};
-        [[no_unique_address]] key_comments_map_type key_comments_{};
+        map_type                                             storage_{};
+        JSONC_DETAIL_NO_UNIQUE_ADDRESS key_comments_map_type key_comments_{};
     };
 
     /// Array storage backed by a vector; vector invalidation rules apply.
@@ -726,10 +763,35 @@ public:
          * @param ensure_ascii Escape non-ASCII characters.
          * @param ignore_comments Omit stored comments.
          * @param multi_line_comments_format Format multiple comments as a multiline block.
-         * @return The serialized array text.
+         * @return Serialized text, or an expected result when JSONC_USE_EXPECTED is set.
+         * @throws detail::serialization_error for invalid UTF-8 when ensure_ascii is enabled and exceptions are enabled.
+         * @note With JSONC_NO_EXCEPTION alone, invalid UTF-8 aborts; call validate_ascii first.
+         * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
          */
-        [[nodiscard]] std::string
-        dump(int indent = 4, bool ensure_ascii = false, bool ignore_comments = false, bool multi_line_comments_format = true) const;
+        [[nodiscard]] JSONC_RESULT(
+            std::string
+        ) dump(int indent = 4, bool ensure_ascii = false, bool ignore_comments = false, bool multi_line_comments_format = true) const;
+
+#if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
+        /**
+         * Serialize this array, returning an empty optional for invalid UTF-8 when ASCII escaping is enabled.
+         * @param indent Spaces per nesting level; a negative value selects compact output.
+         * @param ensure_ascii Escape non-ASCII characters.
+         * @param ignore_comments Omit stored comments.
+         * @param multi_line_comments_format Format multiple comments as a multiline block.
+         * @return Serialized text, or an empty optional for invalid UTF-8.
+         * @note Allocation failures are not guaranteed to be recoverable.
+         */
+        [[nodiscard]] std::optional<std::string>
+        try_dump(int indent = 4, bool ensure_ascii = false, bool ignore_comments = false, bool multi_line_comments_format = true) const;
+#endif
+
+        /**
+         * Check nested strings and keys for valid UTF-8.
+         * @return True when ASCII serialization can process the array.
+         * @note Comments are not checked or escaped. Mutation invalidates the result.
+         */
+        [[nodiscard]] bool validate_ascii() const noexcept;
 
         /**
          * Get the mutable beginning of the element range.
@@ -1098,7 +1160,7 @@ public:
      * @param type Alternative to default-construct.
      * @return The selected default value, or null when @p type is not a valid alternative discriminator.
      */
-    [[nodiscard]] constexpr basic_jsonc(value_type type) noexcept { emplace_variant(storage_, static_cast<std::size_t>(type)); };
+    [[nodiscard]] constexpr basic_jsonc(value_type type) { emplace_variant(storage_, static_cast<std::size_t>(type)); };
 
     /**
      * Construct a null value.
@@ -1137,13 +1199,13 @@ public:
      * @param val Text to copy; it need not be null-terminated.
      * @return A JSON string containing the viewed characters.
      */
-    [[nodiscard]] constexpr basic_jsonc(std::string_view val) noexcept : storage_(std::string(val)) {};
+    [[nodiscard]] constexpr basic_jsonc(std::string_view val) : storage_(std::string(val)) {};
     /**
      * Construct a string by copying its contents into owned storage.
      * @param val String to copy.
      * @return A JSON string containing @p val.
      */
-    [[nodiscard]] constexpr basic_jsonc(const std::string& val) noexcept : storage_(val) {};
+    [[nodiscard]] constexpr basic_jsonc(const std::string& val) : storage_(val) {};
 
     /**
      * Construct a floating-point value from double without decimal rounding.
@@ -1172,39 +1234,39 @@ public:
      * @note The overload assumes the final array character is a terminator.
      */
     template <std::size_t N>
-    [[nodiscard]] constexpr basic_jsonc(char const (&val)[N]) noexcept : storage_(std::string{val, N - 1}) {}
+    [[nodiscard]] constexpr basic_jsonc(char const (&val)[N]) : storage_(std::string{val, N - 1}) {}
 
     /**
      * Construct from an object representation.
      * @param val Object to copy, including its configured member storage and comments.
      * @return A JSON object value.
      */
-    [[nodiscard]] constexpr basic_jsonc(const basic_object& val) noexcept : storage_(val) {};
+    [[nodiscard]] constexpr basic_jsonc(const basic_object& val) : storage_(val) {};
     /**
      * Construct from an array representation.
      * @param val Array to copy, including its elements and comments.
      * @return A JSON array value.
      */
-    [[nodiscard]] constexpr basic_jsonc(const basic_array& val) noexcept : storage_(val) {};
+    [[nodiscard]] constexpr basic_jsonc(const basic_array& val) : storage_(val) {};
     /**
      * Construct from a textual big-integer representation.
      * @param val Representation to copy; its syntax is not validated.
      * @return A JSON textual big-integer value.
      */
-    [[nodiscard]] constexpr basic_jsonc(const basic_big_integer& val) noexcept : storage_(val) {};
+    [[nodiscard]] constexpr basic_jsonc(const basic_big_integer& val) : storage_(val) {};
     /**
      * Construct from a textual high-precision floating-point representation.
      * @param val Representation to copy; its syntax is not validated.
      * @return A JSON textual high-precision floating-point value.
      */
-    [[nodiscard]] constexpr basic_jsonc(const basic_high_precision_float& val) noexcept : storage_(val) {};
+    [[nodiscard]] constexpr basic_jsonc(const basic_high_precision_float& val) : storage_(val) {};
 
     /**
      * Construct an object from key/value pairs.
      * @param val Pairs to copy into the object.
      * @return A JSON object containing the first occurrence of each key; later duplicates are ignored.
      */
-    [[nodiscard]] constexpr basic_jsonc(std::initializer_list<std::pair<std::string, basic_jsonc>> val) noexcept
+    [[nodiscard]] constexpr basic_jsonc(std::initializer_list<std::pair<std::string, basic_jsonc>> val)
     : storage_(std::in_place_type<basic_object>, val) {}
 
     /**
@@ -1215,7 +1277,7 @@ public:
      * @return A converted copy, preserving value data and comments supported by this configuration.
      */
     template <bool IsOrdered, bool AllowComments>
-    [[nodiscard]] constexpr basic_jsonc(const basic_jsonc<IsOrdered, AllowComments>& other) noexcept;
+    [[nodiscard]] constexpr basic_jsonc(const basic_jsonc<IsOrdered, AllowComments>& other);
 
     /**
      * Move-construct from another ordering/comment configuration.
@@ -1225,7 +1287,7 @@ public:
      * @return A value converted to this specialization's configuration.
      */
     template <bool IsOrdered, bool AllowComments>
-    [[nodiscard]] constexpr basic_jsonc(basic_jsonc<IsOrdered, AllowComments>&& other) noexcept;
+    [[nodiscard]] constexpr basic_jsonc(basic_jsonc<IsOrdered, AllowComments>&& other);
     // NOLINTEND(google-explicit-constructor)
 
     /**
@@ -1236,7 +1298,7 @@ public:
      * @return A reference to this value after assignment.
      */
     template <bool IsOrdered, bool AllowComments>
-    constexpr basic_jsonc& operator=(const basic_jsonc<IsOrdered, AllowComments>& other) noexcept;
+    constexpr basic_jsonc& operator=(const basic_jsonc<IsOrdered, AllowComments>& other);
 
     /**
      * Move-assign from another ordering/comment configuration.
@@ -1246,7 +1308,7 @@ public:
      * @return A reference to this value after assignment.
      */
     template <bool IsOrdered, bool AllowComments>
-    constexpr basic_jsonc& operator=(basic_jsonc<IsOrdered, AllowComments>&& other) noexcept;
+    constexpr basic_jsonc& operator=(basic_jsonc<IsOrdered, AllowComments>&& other);
 
     /**
      * Replace the stored value with a default-constructed alternative.
@@ -1254,7 +1316,7 @@ public:
      * @return No value.
      * @note An invalid discriminator leaves the current value unchanged.
      */
-    constexpr void emplace(value_type type) noexcept { emplace_variant(storage_, static_cast<std::size_t>(type)); }
+    constexpr void emplace(value_type type) { emplace_variant(storage_, static_cast<std::size_t>(type)); }
 
     /**
      * Get the active value discriminator.
@@ -1378,15 +1440,45 @@ public:
      * @param ignore_comments Omit stored comments.
      * @param multi_line_comments_format Format multiple comments as a multiline block.
      * @param global_comments Include this value's own before/after comments.
-     * @return Serialized text.
+     * @return Serialized text, or an expected result when JSONC_USE_EXPECTED is set.
+     * @throws detail::serialization_error for invalid UTF-8 when ensure_ascii is enabled and exceptions are enabled.
+     * @note With JSONC_NO_EXCEPTION alone, invalid UTF-8 aborts; call validate_ascii first.
+     * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
      */
-    [[nodiscard]] std::string dump(
+    [[nodiscard]] JSONC_RESULT(std::string) dump(
         int  indent                     = 4,
         bool ensure_ascii               = false,
         bool ignore_comments            = false,
         bool multi_line_comments_format = true,
         bool global_comments            = true
     ) const;
+
+#if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
+    /**
+     * Serialize this value, returning an empty optional for invalid UTF-8 when ASCII escaping is enabled.
+     * @param indent Spaces per level; negative selects compact output.
+     * @param ensure_ascii Escape non-ASCII characters.
+     * @param ignore_comments Omit stored comments.
+     * @param multi_line_comments_format Format multiple comments as a multiline block.
+     * @param global_comments Include this value's own before/after comments.
+     * @return Serialized text, or an empty optional for invalid UTF-8.
+     * @note Allocation failures are not guaranteed to be recoverable.
+     */
+    [[nodiscard]] std::optional<std::string> try_dump(
+        int  indent                     = 4,
+        bool ensure_ascii               = false,
+        bool ignore_comments            = false,
+        bool multi_line_comments_format = true,
+        bool global_comments            = true
+    ) const;
+#endif
+
+    /**
+     * Check whether all strings and object keys contain valid UTF-8.
+     * @return True when no string or object key contains invalid UTF-8.
+     * @note Comments are not checked or escaped. Mutation invalidates the result.
+     */
+    [[nodiscard]] bool validate_ascii() const noexcept;
 
     /**
      * Access the stored value as its exact internal type.
@@ -1467,36 +1559,38 @@ public:
 
     /**
      * Get the textual big-integer representation.
-     * @return A copy of the stored integer text.
+     * @return A view of the stored integer text.
      * @throws detail::type_error when exceptions are enabled unless this value stores a big integer.
+     * @note The view is invalidated when this value is modified or destroyed.
      */
-    [[nodiscard]] JSONC_RESULT(std::string) get_big_int_view() const;
+    [[nodiscard]] JSONC_RESULT(std::string_view) get_big_int_view() const;
     /**
-     * Get integer text for any integer representation.
+     * Get an owned string containing integer text for any integer representation.
      * @return The stored big-integer text or a formatted built-in integer.
      * @throws detail::type_error when exceptions are enabled if this value is not an integer.
      */
-    [[nodiscard]] JSONC_RESULT(std::string) get_any_int_view() const;
+    [[nodiscard]] JSONC_RESULT(std::string) get_any_int_string() const;
 
     /**
      * Get the textual high-precision floating-point representation.
-     * @return A copy of the stored float text.
+     * @return A view of the stored float text.
      * @throws detail::type_error when exceptions are enabled unless this value stores a high-precision float.
+     * @note The view is invalidated when this value is modified or destroyed.
      */
-    [[nodiscard]] JSONC_RESULT(std::string) get_high_precision_float_view() const;
+    [[nodiscard]] JSONC_RESULT(std::string_view) get_high_precision_float_view() const;
     /**
-     * Get text for any floating-point representation.
+     * Get an owned string containing any floating-point representation.
      * @return The stored high-precision float text or a formatted long double.
      * @throws detail::type_error when exceptions are enabled if this value is not a float.
      */
-    [[nodiscard]] JSONC_RESULT(std::string) get_any_float_view() const;
+    [[nodiscard]] JSONC_RESULT(std::string) get_any_float_string() const;
 
     /**
-     * Get text for any numeric representation.
+     * Get an owned string containing any numeric representation.
      * @return The stored textual representation or a formatted built-in number.
      * @throws detail::type_error when exceptions are enabled if this value is not numeric.
      */
-    [[nodiscard]] JSONC_RESULT(std::string) get_any_number_view() const;
+    [[nodiscard]] JSONC_RESULT(std::string) get_any_number_string() const;
 
     /**
      * Find or insert an object member.
@@ -1874,7 +1968,7 @@ public:
      * @return A value converted to the requested configuration.
      */
     template <bool IsOrdered, bool AllowComments>
-    [[nodiscard]] constexpr operator basic_jsonc<IsOrdered, AllowComments>() noexcept;
+    [[nodiscard]] constexpr operator basic_jsonc<IsOrdered, AllowComments>();
     // NOLINTEND(google-explicit-constructor)
 
     /**
@@ -2208,16 +2302,40 @@ public:
      * @param allow_trailing_comma Permit trailing commas in objects and arrays.
      * @param ignore_comments Discard comments rather than preserving them.
      * @param float_keep_precision Preserve non-scientific float text when formatting changes it.
-     * @return The parsed value, or a parse error represented according to JSONC_PARSE_RESULT configuration.
+     * @return The parsed value, an expected result, or an optional according to the error mode.
      * @throws detail::parse_error when exceptions are enabled and parsing fails.
      * @note Parses one value without requiring the entire input to be consumed.
      * @note JSONC_MAX_PARSE_DEPTH limits nested arrays and objects; the default is 128.
      * @note With JSONC_USE_EXPECTED, parse failures return unexpected with error_code::parse_error (or an ErrorInfo
-     * carrying that code). With JSONC_NO_EXCEPTION and no expected mode, failures return unexpected(string_view).
+     * carrying that code). With JSONC_NO_EXCEPTION alone, parse failures return std::nullopt.
      */
     static JSONC_PARSE_RESULT(
         basic_jsonc
     ) parse(std::string_view content, bool allow_trailing_comma = false, bool ignore_comments = false, bool float_keep_precision = true);
+
+    /**
+     * Parse a JSON value and require the complete input to be consumed.
+     * @param content Complete input text.
+     * @param allow_trailing_comma Permit trailing commas in objects and arrays.
+     * @param ignore_comments Discard comments rather than preserving them.
+     * @param float_keep_precision Preserve non-scientific float text when formatting changes it.
+     * @return The parsed value, an expected result, or an optional according to the error mode.
+     * @throws detail::parse_error when exceptions are enabled and parsing fails or input remains.
+     * @note With JSONC_USE_EXPECTED, failures return unexpected with error_code::parse_error (or an ErrorInfo
+     * carrying that code). With JSONC_NO_EXCEPTION alone, failures return std::nullopt.
+     */
+    static JSONC_PARSE_RESULT(
+        basic_jsonc
+    ) parse_full(std::string_view content, bool allow_trailing_comma = false, bool ignore_comments = false, bool float_keep_precision = true);
+
+    /**
+     * Check a complete input using the parser and the same options as parse.
+     * @return True if parsing succeeds and no input remains.
+     * @note This constructs and discards a value; it is not a strict JSON standards validator.
+     * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
+     */
+    [[nodiscard]] static bool
+    validate(std::string_view content, bool allow_trailing_comma = false, bool ignore_comments = false, bool float_keep_precision = true);
 
     /**
      * Create an empty object value.
@@ -2246,10 +2364,9 @@ public:
      * Parse integer text into a built-in or textual integer representation.
      * @param view Numeric text to parse; input must be fully consumed as an integer.
      * @return A signed/unsigned built-in integer when representable, or a textual big integer otherwise; `nullopt` for
-     * non-integers or unconsumed input.
-     * @note Empty input is accepted and represented by an empty textual big integer.
+     * empty input, non-integers, or unconsumed input.
      */
-    static std::optional<basic_jsonc> from_any_int(std::string_view view) noexcept;
+    static std::optional<basic_jsonc> from_any_int(std::string_view view);
     /**
      * Parse floating-point text into a normal or textual high-precision representation.
      * @param view Numeric text to parse; input must be fully consumed as a non-integer number.
@@ -2257,16 +2374,15 @@ public:
      * @return A long double or textual high-precision float, or `nullopt` for integer input, non-float input, or
      * unconsumed text.
      */
-    static std::optional<basic_jsonc> from_any_float(std::string_view view, bool float_keep_precision = false) noexcept;
+    static std::optional<basic_jsonc> from_any_float(std::string_view view, bool float_keep_precision = false);
     /**
      * Parse integer or floating-point text into the corresponding numeric representation.
      * @param view Numeric text to parse; the entire input must be consumed.
      * @param float_keep_precision Preserve non-scientific float text when conversion and formatting would change it.
      * @return A built-in integer/float when representable or textual high-precision representation otherwise; `nullopt`
-     * when text remains unconsumed or cannot be parsed as a number.
-     * @note Empty input is accepted and represented by an empty textual big integer.
+     * for empty input, when text remains unconsumed, or when it cannot be parsed as a number.
      */
-    static std::optional<basic_jsonc> from_any_number(std::string_view view, bool float_keep_precision = false) noexcept;
+    static std::optional<basic_jsonc> from_any_number(std::string_view view, bool float_keep_precision = false);
 
 private:
     friend class basic_object;
@@ -2287,11 +2403,13 @@ private:
         }
     }
     using comments_type = std::conditional_t<JsoncAllowComments, std::vector<std::string>, std::monostate>;
-    type_variant                        storage_{};
-    [[no_unique_address]] comments_type before_comments_{};
-    [[no_unique_address]] comments_type after_comments_{};
+    type_variant                                 storage_{};
+    JSONC_DETAIL_NO_UNIQUE_ADDRESS comments_type before_comments_{};
+    JSONC_DETAIL_NO_UNIQUE_ADDRESS comments_type after_comments_{};
 };
 
 } // namespace detail
 
 } // namespace sculk::jsonc::inline abi_v2_0_0
+
+#undef JSONC_DETAIL_NO_UNIQUE_ADDRESS

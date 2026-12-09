@@ -7,13 +7,18 @@
 
 #pragma once
 #include <cstdint>
-#include <expected>
 #include <format>
+#include <type_traits>
+
+#if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
+#include <optional>
+#endif
 
 #ifdef JSONC_USE_EXPECTED
 #ifndef JSONC_NO_EXCEPTION
 #define JSONC_NO_EXCEPTION
 #endif
+#include <expected>
 #include <functional>
 #endif
 
@@ -61,6 +66,12 @@ public:
     using std::runtime_error::runtime_error;
 };
 
+/** Exception reported when serializing invalid UTF-8 with ASCII escaping. */
+class serialization_error : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
 #define JSONC_DETAIL_THROW_EXCEPTION(TYPE, EXCEPTION) throw TYPE(EXCEPTION)
 
 #define JSONC_RESULT(...)             __VA_ARGS__
@@ -74,10 +85,11 @@ namespace sculk::jsonc::inline abi_v2_0_0::detail {
 
 /** Error categories returned by expected-mode operations. */
 enum class error_code : std::uint8_t {
-    out_of_range = 0, ///< An index is outside the valid range.
-    type_error   = 1, ///< The value has an incompatible type.
-    key_error    = 2, ///< A required key or key-comment record is absent.
-    parse_error  = 3, ///< Input could not be parsed.
+    out_of_range        = 0, ///< An index is outside the valid range.
+    type_error          = 1, ///< The value has an incompatible type.
+    key_error           = 2, ///< A required key or key-comment record is absent.
+    parse_error         = 3, ///< Input could not be parsed.
+    serialization_error = 4, ///< A string or object key is not valid UTF-8.
 };
 
 #ifndef JSONC_EXPECTED_NO_DETAIL_INFO
@@ -118,7 +130,7 @@ using Result = std::expected<std::conditional_t<std::is_reference_v<T>, std::ref
  */
 template <typename T>
     requires(!std::is_void_v<T>)
-[[nodiscard]] constexpr Result<T> make_result(T&& t) noexcept {
+[[nodiscard]] constexpr Result<T> make_result(T&& t) noexcept(std::is_reference_v<T> || std::is_nothrow_constructible_v<Result<T>, T&&>) {
     if constexpr (std::is_reference_v<T>) {
         static_assert(!std::is_rvalue_reference_v<T&&>, "make_result does not accept rvalue references");
         return Result<T>{std::ref(t)};
@@ -159,6 +171,8 @@ template <typename T = void>
 #define JSONC_DETAIL_PARSE_ERROR(ERROR) JSONC_DETAIL_THROW_EXCEPTION(parse_error, std::format("jsonc parse error: {}", ERROR))
 #define JSONC_PARSE_RESULT(...)         JSONC_RESULT(__VA_ARGS__)
 #else
-#define JSONC_DETAIL_PARSE_ERROR(ERROR) return std::unexpected("jsonc parse error: " ERROR)
-#define JSONC_PARSE_RESULT(...)         std::expected<__VA_ARGS__, std::string_view>
+#define JSONC_DETAIL_PARSE_ERROR(ERROR) return std::nullopt
+#define JSONC_PARSE_RESULT(...)         std::optional<__VA_ARGS__>
 #endif
+
+#define JSONC_DETAIL_SERIALIZATION_ERROR(ERROR) JSONC_DETAIL_THROW_EXCEPTION(serialization_error, ERROR)
