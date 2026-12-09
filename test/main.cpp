@@ -43,10 +43,14 @@ int main() {
     };
     std::map<int, int> a{};
     json["new_vec"]->get() = sculk::jsonc::jsonc::array({1, 2, 3, 4, 5, 6, 7, 8});
+    auto& new_map = json["new_map"]->get();
+    auto new_map_items = new_map.items();
+    if (!new_map_items) {
+        std::cerr << new_map_items.error().mErrorInfo << '\n';
+        return 1;
+    }
 #if defined(JSONC_USE_TSL_ORDERED_MAP)
     std::map<std::string, int> map;
-    auto&                      new_map       = json["new_map"]->get();
-    auto                       new_map_items = new_map.items();
     for (auto& [k, v] : *new_map_items) {
 #ifdef JSONC_USE_EXPECTED
         map[k] = *v.template get<int>();
@@ -63,7 +67,7 @@ int main() {
     JSONC_PRINTLN("{}", "vec");
     const auto& vec_value = json["new_vec"];
     for (int val : vec_value->get()) { JSONC_PRINTLN("{}", val); }
-    for (auto& [k, v] : *json["new_map"]->get().items()) {
+    for (auto& [k, v] : *new_map_items) {
 #if defined(JSONC_USE_TSL_ORDERED_MAP)
 #ifdef JSONC_USE_EXPECTED
         int mapped_value = *v.template get<int>();

@@ -7,6 +7,7 @@
 - Add a macOS `charconv` fallback.
 - Fix iterator and comment handling, and expand tests across both ordered-map backends.
 - Build and test Windows, Linux, and macOS on x64 and ARM64, and publish shared C API packages with SHA256 checksums.
+- Fix Windows CI configuration and eliminate build warnings from the example and third-party headers.
 
 ## [1.4.1]
 

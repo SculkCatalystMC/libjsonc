@@ -35,6 +35,9 @@ if(JSONC_USE_TSL_ORDERED_MAP)
 	)
 	FetchContent_MakeAvailable(tsl_ordered_map)
 
+	target_include_directories(ordered_map SYSTEM INTERFACE
+		"$<BUILD_INTERFACE:${tsl_ordered_map_SOURCE_DIR}/include>"
+	)
 	target_link_libraries(libjsonc INTERFACE tsl::ordered_map)
 	target_compile_definitions(libjsonc INTERFACE JSONC_USE_TSL_ORDERED_MAP)
 endif()

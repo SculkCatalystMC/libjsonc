@@ -37,10 +37,10 @@ jobs:
             arch: arm64
             runner: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Set up MSVC
         if: matrix.platform == 'windows'
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: step-security/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.arch }}
       - name: Install build dependencies
@@ -49,25 +49,25 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build g++ libc++-dev libc++abi-dev
       - name: Configure built-in backend
-        run: cmake -S . -B build-builtin -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
+        run: cmake -S . -B build-builtin -G Ninja -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
       - name: Build built-in backend
         run: cmake --build build-builtin --config Release
       - name: Test built-in backend
         run: ctest --test-dir build-builtin -C Release --output-on-failure
       - name: Configure tsl backend
-        run: cmake -S . -B build-tsl -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=ON
+        run: cmake -S . -B build-tsl -G Ninja -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=ON
       - name: Build tsl backend
         run: cmake --build build-tsl --config Release
       - name: Test tsl backend
         run: ctest --test-dir build-tsl -C Release --output-on-failure
       - name: Configure shared C API
-        run: cmake -S . -B build-shared -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
+        run: cmake -S . -B build-shared -G Ninja -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
       - name: Build shared C API tests
         run: cmake --build build-shared --config Release --target libjsonc_c_api_test libjsonc_c_api_buffer_error_test
       - name: Test shared C API
         run: ctest --test-dir build-shared -C Release --output-on-failure -R "^libjsonc_c_api"
       - name: Upload shared C API package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: libjsonc-${{ matrix.platform }}-${{ matrix.arch }}-${{ github.sha }}
           path: artifacts/libjsonc-*.zip
