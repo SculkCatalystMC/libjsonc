@@ -14,7 +14,14 @@
 #include <cstdlib>
 #endif
 
+#ifndef JSONC_MAX_PARSE_DEPTH
+#define JSONC_MAX_PARSE_DEPTH 128
+#endif
+
 namespace sculk::jsonc::inline abi_v2_0_0::detail {
+
+static_assert(JSONC_MAX_PARSE_DEPTH > 0, "JSONC_MAX_PARSE_DEPTH must be a positive integer");
+inline constexpr std::size_t max_parse_depth = JSONC_MAX_PARSE_DEPTH;
 
 /**
  * Dispatch one value from @p str after its leading comments have been extracted.
@@ -34,7 +41,8 @@ JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_basic_jsonc_impl(
     std::vector<std::string>&& comments_before,
     bool allow_trailing_comma,
     bool ignore_comments,
-    bool float_keep_precision
+    bool float_keep_precision,
+    std::size_t depth
 );
 
 /**
@@ -52,7 +60,8 @@ JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_basic_jsonc(
     std::string_view& str,
     bool allow_trailing_comma,
     bool ignore_comments,
-    bool float_keep_precision
+    bool float_keep_precision,
+    std::size_t depth = 0
 );
 
 namespace {
@@ -615,7 +624,8 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_list(
     std::vector<std::string>&& comments_before,
     bool                       allow_trailing_comma,
     bool                       ignore_comments,
-    bool                       float_keep_precision
+    bool                       float_keep_precision,
+    std::size_t                depth
 ) {
     str.remove_prefix(1);
     typename basic_jsonc<B, A>::array_type res{};
@@ -638,18 +648,17 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_list(
         }
 
         auto value =
-            parse_basic_jsonc_impl<B, A>(str, std::move(element_comment_before), allow_trailing_comma, ignore_comments, float_keep_precision);
+            parse_basic_jsonc_impl<B, A>(str, std::move(element_comment_before), allow_trailing_comma, ignore_comments, float_keep_precision, depth);
+
+#ifdef JSONC_NO_EXCEPTION
+        if (!value) { return std::unexpected(value.error()); }
+#endif
 
         if (str.empty()) { JSONC_DETAIL_PARSE_ERROR("invalid array"); }
 
         switch (str.front()) {
         case ']': {
 #ifdef JSONC_NO_EXCEPTION
-#ifdef JSONC_USE_EXPECTED
-            if (!value) { JSONC_DETAIL_PARSE_ERROR(value.error().mErrorInfo); }
-#else
-            if (!value) { JSONC_DETAIL_PARSE_ERROR("fail to parse list value"); }
-#endif
             res.push_back(std::move(*value));
 #else
             res.push_back(std::move(value));
@@ -679,11 +688,6 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_list(
             break;
         }
 #ifdef JSONC_NO_EXCEPTION
-#ifdef JSONC_USE_EXPECTED
-        if (!value) { JSONC_DETAIL_PARSE_ERROR(value.error().mErrorInfo); }
-#else
-        if (!value) { JSONC_DETAIL_PARSE_ERROR("fail to parse list value"); }
-#endif
         res.push_back(std::move(*value));
 #else
         res.push_back(std::move(value));
@@ -707,7 +711,8 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_object(
     std::vector<std::string>&& comments_before,
     bool                       allow_trailing_comma,
     bool                       ignore_comments,
-    bool                       float_keep_precision
+    bool                       float_keep_precision,
+    std::size_t                depth
 ) {
     str.remove_prefix(1);
     typename basic_jsonc<B, A>::object_type res{};
@@ -739,13 +744,15 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_object(
 #endif
 
         if (get_current_char(str) != ':') { JSONC_DETAIL_PARSE_ERROR("illegal key and value separator"); }
-        auto value = parse_basic_jsonc<B, A>(str, allow_trailing_comma, ignore_comments, float_keep_precision);
+        auto value = parse_basic_jsonc<B, A>(str, allow_trailing_comma, ignore_comments, float_keep_precision, depth);
+
+#ifdef JSONC_NO_EXCEPTION
+        if (!value) { return std::unexpected(value.error()); }
+#endif
 
         if (str.empty()) { JSONC_DETAIL_PARSE_ERROR("invalid object"); }
 
 #ifdef JSONC_NO_EXCEPTION
-        if (!value) { JSONC_DETAIL_PARSE_ERROR("invalid object value"); }
-
         auto key_str = key->template get<std::string>();
 
 #ifdef JSONC_USE_EXPECTED
@@ -817,7 +824,8 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_basic_jsonc_impl(
     std::vector<std::string>&& comments_before,
     bool                       allow_trailing_comma,
     bool                       ignore_comments,
-    bool                       float_keep_precision
+    bool                       float_keep_precision,
+    std::size_t                depth
 ) {
     if (str.empty()) { JSONC_DETAIL_PARSE_ERROR("empty string"); }
     switch (str.front()) {
@@ -827,7 +835,7 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_basic_jsonc_impl(
         return parse_boolean<false, B, A>(str, std::move(comments_before), ignore_comments, float_keep_precision);
     case 'n':
         return parse_null<B, A>(str, std::move(comments_before), ignore_comments, float_keep_precision);
-    case ']':
+    case ']': // NOLINT(bugprone-branch-clone): Error messages differ when detailed diagnostics are enabled.
     case '}':
         JSONC_DETAIL_PARSE_ERROR("unclosed bracket");
     case static_cast<char>(std::char_traits<char>::eof()):
@@ -845,9 +853,11 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_basic_jsonc_impl(
     case '9':
         return parse_number<B, A>(str, std::move(comments_before), ignore_comments, float_keep_precision);
     case '[':
-        return parse_list<B, A>(str, std::move(comments_before), allow_trailing_comma, ignore_comments, float_keep_precision);
+        if (depth >= max_parse_depth) { JSONC_DETAIL_PARSE_ERROR("maximum nesting depth exceeded"); }
+        return parse_list<B, A>(str, std::move(comments_before), allow_trailing_comma, ignore_comments, float_keep_precision, depth + 1);
     case '{':
-        return parse_object<B, A>(str, std::move(comments_before), allow_trailing_comma, ignore_comments, float_keep_precision);
+        if (depth >= max_parse_depth) { JSONC_DETAIL_PARSE_ERROR("maximum nesting depth exceeded"); }
+        return parse_object<B, A>(str, std::move(comments_before), allow_trailing_comma, ignore_comments, float_keep_precision, depth + 1);
     case '\"':
         return parse_string<B, A>(str, std::move(comments_before), ignore_comments, float_keep_precision);
     default:
@@ -859,10 +869,10 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_basic_jsonc_impl(
 template <bool B, bool A>
 inline JSONC_PARSE_RESULT(
     basic_jsonc<B, A>
-) parse_basic_jsonc(std::string_view& str, bool allow_trailing_comma, bool ignore_comments, bool float_keep_precision) {
+) parse_basic_jsonc(std::string_view& str, bool allow_trailing_comma, bool ignore_comments, bool float_keep_precision, std::size_t depth) {
     std::vector<std::string> comments_before{};
     if (!extract_comments<A>(str, comments_before, ignore_comments)) { JSONC_DETAIL_PARSE_ERROR("invalid comments"); }
-    return parse_basic_jsonc_impl<B, A>(str, std::move(comments_before), allow_trailing_comma, ignore_comments, float_keep_precision);
+    return parse_basic_jsonc_impl<B, A>(str, std::move(comments_before), allow_trailing_comma, ignore_comments, float_keep_precision, depth);
 }
 
 } // namespace sculk::jsonc::inline abi_v2_0_0::detail

@@ -7,8 +7,15 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifndef JSONC_MAX_PARSE_DEPTH
+#define JSONC_MAX_PARSE_DEPTH 128
+#endif
+
 static int check(bool condition, const char* message) {
-    if (!condition) { fprintf(stderr, "%s\n", message); }
+    if (!condition) {
+        fputs(message, stderr);
+        fputc('\n', stderr);
+    }
     return condition ? 0 : 1;
 }
 
@@ -17,6 +24,14 @@ int main(void) {
     jsonc_clear_last_error();
     failures += check(jsonc_parse_content(NULL, false) == NULL, "NULL input must fail");
     failures += check(strlen(jsonc_get_last_error()) != 0, "failure must set a diagnostic");
+
+    char deep[2 * (JSONC_MAX_PARSE_DEPTH + 1) + 2];
+    for (size_t i = 0; i < JSONC_MAX_PARSE_DEPTH + 1; ++i) { deep[i] = '['; }
+    deep[JSONC_MAX_PARSE_DEPTH + 1] = '0';
+    for (size_t i = JSONC_MAX_PARSE_DEPTH + 2; i < sizeof(deep) - 1; ++i) { deep[i] = ']'; }
+    deep[sizeof(deep) - 1]  = '\0';
+    failures               += check(jsonc_parse_content(deep, false) == NULL, "excessive nesting must fail");
+    failures               += check(strstr(jsonc_get_last_error(), "maximum nesting depth") != NULL, "excessive nesting must report its cause");
 
     jsonc_variant_t value  = jsonc_parse_content("{\"a\":1,\"b\":2}", false);
     failures              += check(value != NULL, "valid input must parse");

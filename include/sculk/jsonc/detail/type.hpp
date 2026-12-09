@@ -14,8 +14,7 @@
 #include <variant>
 #include <vector>
 
-namespace sculk::jsonc {
-inline namespace abi_v2_0_0 {
+namespace sculk::jsonc::inline abi_v2_0_0 {
 
 /// Discriminator for the stored JSON value, corresponding to type_variant alternatives.
 enum class value_type : std::uint8_t {
@@ -79,7 +78,7 @@ struct basic_big_integer {
      * @param val Text to copy; the constructor does not validate numeric syntax.
      * @return A wrapper owning a copy of @p val.
      */
-    basic_big_integer(std::string_view val) noexcept : view_(val) {}
+    explicit basic_big_integer(std::string_view val) noexcept : view_(val) {}
     /**
      * Compare the stored representations.
      * @param other Wrapper to compare with.
@@ -105,7 +104,7 @@ struct basic_high_precision_float {
      * @param val Text to copy; the constructor does not validate numeric syntax.
      * @return A wrapper owning a copy of @p val.
      */
-    basic_high_precision_float(std::string_view val) noexcept : view_(val) {}
+    explicit basic_high_precision_float(std::string_view val) noexcept : view_(val) {}
     /**
      * Compare the stored representations.
      * @param other Wrapper to compare with.
@@ -141,31 +140,22 @@ class basic_jsonc {
 public:
     /**
      * Object storage with the configured key-ordering policy.
-     * Its iterator aliases are the concrete underlying map iterator types, not
-     * value iterators. With JSONC_USE_TSL_ORDERED_MAP and ordered storage, the
-     * map stores `basic_jsonc*`; TSL iterators expose keys through `key()` and
-     * the mapped pointer through `value()`. Other backends expose their native
-     * map/list entry representation. Use basic_jsonc::items() when iterating
-     * object entries through a JSON value.
+     * Entry iterators expose a const key and a JSON value reference for both
+     * backends. Use basic_jsonc::items() for entries through a JSON value.
+     * Ordered entries are reference proxies: copying one retains references to
+     * the object. Insertion, erasure, assignment and clearing may invalidate
+     * ordered-object iterators and entry references.
      */
     class basic_object {
     public:
-        using map_type   = std::conditional_t<JsoncIsOrdered, ordered_string_map<basic_jsonc>, string_map<basic_jsonc>>; ///< Underlying map.
-        using jsonc_type = basic_jsonc;                                                                                  ///< Member value type.
-#if defined(JSONC_USE_TSL_ORDERED_MAP)
-        using iterator = std::conditional_t<JsoncIsOrdered, typename ordered_string_map<basic_jsonc>::entry_iterator, typename map_type::iterator>;
-        using const_iterator =
-            std::conditional_t<JsoncIsOrdered, typename ordered_string_map<basic_jsonc>::const_entry_iterator, typename map_type::const_iterator>;
-        using entry_iterator       = iterator;
-        using const_entry_iterator = const_iterator;
-#else
-        using iterator             = typename map_type::iterator;
-        using const_iterator       = typename map_type::const_iterator;
-        using const_entry_iterator = typename map_type::const_iterator;
-        using entry_iterator       = iterator;
-#endif
-        using reverse_iterator       = map_type::reverse_iterator;       ///< Mutable reverse member iterator.
-        using const_reverse_iterator = map_type::const_reverse_iterator; ///< Const reverse member iterator.
+        using map_type       = std::conditional_t<JsoncIsOrdered, ordered_string_map<basic_jsonc>, string_map<basic_jsonc>>; ///< Underlying map.
+        using jsonc_type     = basic_jsonc;                                                                                  ///< Member value type.
+        using iterator       = typename map_type::iterator;
+        using const_iterator = typename map_type::const_iterator;
+        using const_entry_iterator   = typename map_type::const_iterator;
+        using entry_iterator         = iterator;
+        using reverse_iterator       = typename map_type::reverse_iterator;
+        using const_reverse_iterator = typename map_type::const_reverse_iterator;
 
     public:
         /**
@@ -879,8 +869,7 @@ public:
      * Object and array values are traversed in their configured order; a
      * non-null scalar is a one-element range and null is an empty range.
      * Dereferencing this iterator yields a reference to the current JSON value.
-     * This is distinct from basic_object's underlying map iterators, whose
-     * entry representation depends on the selected map backend.
+     * This is distinct from basic_object's key/value entry iterators.
      */
     template <bool IteratorIsConst, bool IteratorReverse>
     class basic_iterator {
@@ -977,24 +966,7 @@ public:
                         std::conditional_t<IteratorReverse, typename basic_object::const_reverse_iterator, typename basic_object::const_iterator>,
                         std::conditional_t<IteratorReverse, typename basic_object::reverse_iterator, typename basic_object::iterator>>;
                     if constexpr (std::is_same_v<T, ObjectType>) {
-#if defined(JSONC_USE_TSL_ORDERED_MAP)
-                        if constexpr (JsoncIsOrdered) {
-                            if constexpr (IteratorReverse) {
-                                if constexpr (IteratorIsConst) {
-                                    return *(*val).value();
-                                } else {
-                                    auto& mutable_iterator = const_cast<std::remove_cvref_t<decltype(*val)>&>(*val);
-                                    return *mutable_iterator.value();
-                                }
-                            } else {
-                                return (*val).second;
-                            }
-                        } else {
-                            return val->second;
-                        }
-#else
                         return val->second;
-#endif
                     } else {
                         return *val;
                     }
@@ -1062,42 +1034,14 @@ public:
 
     /**
      * Borrowed mutable range of object entries returned by items().
-     * The range forwards the underlying basic_object iterators; it does not
-     * normalize each iterator's entry type. In particular, a TSL ordered-map
-     * iterator accesses its key with key() and its mapped basic_jsonc pointer
-     * with value(), while other map backends provide their own native entry
-     * representation. The referenced object must outlive this proxy.
+     * The range exposes const keys and mutable JSON values regardless of backend.
+     * The referenced object must outlive this proxy.
      */
     class iterator_proxy {
     public:
-        using iterator =
-#if defined(JSONC_USE_TSL_ORDERED_MAP)
-            typename basic_object::entry_iterator;
-#else
-            typename basic_object::iterator;
-#endif
-        iterator begin() noexcept {
-#if defined(JSONC_USE_TSL_ORDERED_MAP)
-            if constexpr (JsoncIsOrdered) {
-                return self_.entry_begin();
-            } else {
-                return self_.begin();
-            }
-#else
-            return self_.begin();
-#endif
-        }
-        iterator end() noexcept {
-#if defined(JSONC_USE_TSL_ORDERED_MAP)
-            if constexpr (JsoncIsOrdered) {
-                return self_.entry_end();
-            } else {
-                return self_.end();
-            }
-#else
-            return self_.end();
-#endif
-        }
+        using iterator = typename basic_object::iterator;
+        [[nodiscard]] iterator begin() noexcept { return self_.begin(); }
+        [[nodiscard]] iterator end() noexcept { return self_.end(); }
 
     private:
         friend class basic_jsonc;
@@ -1108,42 +1052,19 @@ public:
          * @return A proxy referring to @p self.
          * @note The object must outlive the proxy and its iterators.
          */
-        iterator_proxy(basic_object& self) : self_(self) {}
+        explicit iterator_proxy(basic_object& self) : self_(self) {}
     };
 
     /**
      * Borrowed const range of object entries returned by items().
-     * The range forwards the underlying basic_object const iterators without
-     * normalizing their entry type. TSL ordered-map iterators expose the key
-     * through key() and the stored basic_jsonc pointer through value(); other
-     * backends retain their native entry representation. The object must
-     * outlive this proxy.
+     * The range exposes const keys and const JSON values regardless of backend.
+     * The object must outlive this proxy.
      */
     class const_iterator_proxy {
     public:
-        using iterator = typename basic_object::const_entry_iterator;
-        iterator begin() const noexcept {
-#if defined(JSONC_USE_TSL_ORDERED_MAP)
-            if constexpr (JsoncIsOrdered) {
-                return self_.entry_begin();
-            } else {
-                return self_.begin();
-            }
-#else
-            return self_.begin();
-#endif
-        }
-        iterator end() const noexcept {
-#if defined(JSONC_USE_TSL_ORDERED_MAP)
-            if constexpr (JsoncIsOrdered) {
-                return self_.entry_end();
-            } else {
-                return self_.end();
-            }
-#else
-            return self_.end();
-#endif
-        }
+        using iterator = typename basic_object::const_iterator;
+        [[nodiscard]] iterator begin() const noexcept { return self_.begin(); }
+        [[nodiscard]] iterator end() const noexcept { return self_.end(); }
 
     private:
         friend class basic_jsonc;
@@ -1154,7 +1075,7 @@ public:
          * @return A proxy referring to @p self.
          * @note The object must outlive the proxy and its iterators.
          */
-        const_iterator_proxy(const basic_object& self) : self_(self) {}
+        explicit const_iterator_proxy(const basic_object& self) : self_(self) {}
     };
 
 public:
@@ -1164,6 +1085,8 @@ public:
     using const_reverse_iterator = basic_iterator<true, true>;   ///< Const reverse value iterator.
 
 public:
+    // Implicit conversions are part of the JSON value API.
+    // NOLINTBEGIN(google-explicit-constructor)
     /**
      * Construct a null value from a null pointer literal.
      * @return A value whose discriminator is value_type::null.
@@ -1303,6 +1226,7 @@ public:
      */
     template <bool IsOrdered, bool AllowComments>
     [[nodiscard]] constexpr basic_jsonc(basic_jsonc<IsOrdered, AllowComments>&& other) noexcept;
+    // NOLINTEND(google-explicit-constructor)
 
     /**
      * Copy-assign from another ordering/comment configuration.
@@ -1486,6 +1410,8 @@ public:
     template <typename T>
     [[nodiscard]] JSONC_RESULT(const T&) as() const;
 
+    // Implicit conversions are part of the JSON value API.
+    // NOLINTBEGIN(google-explicit-constructor)
     /**
      * Convert a compatible stored value to an arithmetic type.
      * @tparam T Arithmetic result type.
@@ -1777,11 +1703,10 @@ public:
      * Get a borrowed range exposing this object's underlying map iterators.
      * @return A proxy whose begin()/end() are basic_object::iterator values.
      * @throws detail::type_error when exceptions are enabled if this value is not an object.
-     * @note The proxy and its iterators borrow this value and are invalidated with the object or by backend-specific
-     * mutation rules. Entry access is backend-specific: with TSL ordered storage, use iterator key() and value(),
-     * where value() exposes the stored basic_jsonc pointer; other backends expose their native entries.
+     * @note The proxy and its iterators borrow this value. Mutations may invalidate iterators.
+     * Entry keys are const; entry values are mutable references in either backend.
      */
-    JSONC_RESULT(iterator_proxy) items() {
+    [[nodiscard]] JSONC_RESULT(iterator_proxy) items() {
         if (auto* storage = std::get_if<basic_object>(&storage_)) { return iterator_proxy(*storage); }
         JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
     }
@@ -1790,11 +1715,9 @@ public:
      * Get a borrowed const range exposing this object's underlying map iterators.
      * @return A proxy whose begin()/end() are basic_object::const_iterator values.
      * @throws detail::type_error when exceptions are enabled if this value is not an object.
-     * @note The proxy and its iterators borrow this value. Entry access is backend-specific: with TSL ordered
-     * storage, use iterator key() and value(), where value() exposes the stored basic_jsonc pointer; other backends
-     * expose their native entries.
+     * @note The proxy and its iterators borrow this value; entry keys and values are const in either backend.
      */
-    JSONC_RESULT(const_iterator_proxy) items() const {
+    [[nodiscard]] JSONC_RESULT(const_iterator_proxy) items() const {
         if (auto* storage = std::get_if<basic_object>(&storage_)) { return const_iterator_proxy(*storage); }
         JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
     }
@@ -1952,6 +1875,7 @@ public:
      */
     template <bool IsOrdered, bool AllowComments>
     [[nodiscard]] constexpr operator basic_jsonc<IsOrdered, AllowComments>() noexcept;
+    // NOLINTEND(google-explicit-constructor)
 
     /**
      * @name Value comments
@@ -2287,6 +2211,7 @@ public:
      * @return The parsed value, or a parse error represented according to JSONC_PARSE_RESULT configuration.
      * @throws detail::parse_error when exceptions are enabled and parsing fails.
      * @note Parses one value without requiring the entire input to be consumed.
+     * @note JSONC_MAX_PARSE_DEPTH limits nested arrays and objects; the default is 128.
      * @note With JSONC_USE_EXPECTED, parse failures return unexpected with error_code::parse_error (or an ErrorInfo
      * carrying that code). With JSONC_NO_EXCEPTION and no expected mode, failures return unexpected(string_view).
      */
@@ -2348,6 +2273,19 @@ private:
     friend class basic_array;
     template <bool O, bool A>
     friend class basic_jsonc;
+    template <typename SourceObject>
+    static void transfer_key_comments(basic_object& destination, SourceObject&& source) {
+        for (auto& [key, comments] : source.key_comments_) {
+            auto& target = destination.key_comments_[key];
+            if constexpr (std::is_lvalue_reference_v<SourceObject>) {
+                target.before_comments_ = comments.before_comments_;
+                target.after_comments_  = comments.after_comments_;
+            } else {
+                target.before_comments_ = std::move(comments.before_comments_);
+                target.after_comments_  = std::move(comments.after_comments_);
+            }
+        }
+    }
     using comments_type = std::conditional_t<JsoncAllowComments, std::vector<std::string>, std::monostate>;
     type_variant                        storage_{};
     [[no_unique_address]] comments_type before_comments_{};
@@ -2356,6 +2294,4 @@ private:
 
 } // namespace detail
 
-} // namespace abi_v2_0_0
-
-} // namespace sculk::jsonc
+} // namespace sculk::jsonc::inline abi_v2_0_0

@@ -12,8 +12,14 @@ option(JSONC_ENABLE_TEST "Build the test executable" OFF)
 option(JSONC_NO_EXCEPTION "Enable JSONC_NO_EXCEPTION macro" OFF)
 option(JSONC_USE_EXPECTED "Enable JSONC_USE_EXPECTED macro" OFF)
 option(JSONC_USE_TSL_ORDERED_MAP "Use tsl::ordered_map for ordered JSON objects" OFF)
+option(JSONC_BUILD_JSON_COMPARISON_BENCHMARK "Build optional nlohmann/json comparison benchmarks" OFF)
+set(JSONC_MAX_PARSE_DEPTH "" CACHE STRING "Maximum parsed container nesting depth (default 128)")
 
-if(MSVC AND (JSONC_BUILD_C_API OR JSONC_ENABLE_TEST))
+if(NOT JSONC_MAX_PARSE_DEPTH STREQUAL "" AND NOT JSONC_MAX_PARSE_DEPTH MATCHES "^[1-9][0-9]*$")
+	message(FATAL_ERROR "JSONC_MAX_PARSE_DEPTH must be a positive integer")
+endif()
+
+if(MSVC AND(JSONC_BUILD_C_API OR JSONC_ENABLE_TEST OR JSONC_BUILD_JSON_COMPARISON_BENCHMARK))
 	# Individual targets select their exception handling mode below.
 	string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS_INIT "${CMAKE_CXX_FLAGS_INIT}")
 	string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
@@ -75,6 +81,10 @@ target_compile_definitions(
 )
 
 target_compile_features(libjsonc INTERFACE cxx_std_23)
+
+if(NOT JSONC_MAX_PARSE_DEPTH STREQUAL "")
+	target_compile_definitions(libjsonc INTERFACE JSONC_MAX_PARSE_DEPTH=${JSONC_MAX_PARSE_DEPTH})
+endif()
 
 file(GLOB_RECURSE JSONC_SOURCES CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
@@ -182,7 +192,24 @@ if(JSONC_BUILD_C_API)
 				-Wl,--no-undefined
 				-Wl,--exclude-libs,ALL
 			)
-			target_link_libraries(libjsonc_capi PRIVATE pthread c++)
+			target_link_libraries(libjsonc_capi PRIVATE pthread)
+		endif()
+
+		if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+			set(jsonc_package_command
+				${CMAKE_COMMAND}
+				"-DJSONC_LIBRARY=$<TARGET_FILE:libjsonc_capi>"
+				"-DJSONC_READELF=${CMAKE_READELF}"
+				"-DJSONC_PACKAGE_DIR=${JSONC_SHARED_OUTPUT_DIR}"
+				"-DJSONC_ARTIFACTS_DIR=${JSONC_ARTIFACTS_DIR}"
+				"-DJSONC_ARCH=${JSONC_ARCH}"
+				-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/package-linux.cmake"
+			)
+		else()
+			set(jsonc_package_command
+				${CMAKE_COMMAND} -E chdir "${JSONC_SHARED_OUTPUT_DIR}"
+				${CMAKE_COMMAND} -E tar cfv "${JSONC_ARTIFACTS_DIR}/libjsonc-${JSONC_PLATFORM}-${JSONC_ARCH}.zip" --format=zip include lib bin
+			)
 		endif()
 
 		add_custom_command(TARGET libjsonc_capi POST_BUILD
@@ -191,7 +218,7 @@ if(JSONC_BUILD_C_API)
 			COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/include/sculk/cjsonc" "${JSONC_SHARED_OUTPUT_DIR}/include/sculk/cjsonc"
 			COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_LINKER_FILE:libjsonc_capi>" "${JSONC_SHARED_OUTPUT_DIR}/lib/"
 			COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:libjsonc_capi>" "${JSONC_SHARED_OUTPUT_DIR}/bin/"
-			COMMAND ${CMAKE_COMMAND} -E chdir "${JSONC_SHARED_OUTPUT_DIR}" ${CMAKE_COMMAND} -E tar cfv "${JSONC_ARTIFACTS_DIR}/libjsonc-${JSONC_PLATFORM}-${JSONC_ARCH}.zip" --format=zip include lib bin
+			COMMAND ${jsonc_package_command}
 			VERBATIM
 			COMMENT "Copying and packaging shared library artifacts"
 		)
@@ -201,12 +228,12 @@ endif()
 if(JSONC_ENABLE_TEST)
 	enable_testing()
 	file(GLOB_RECURSE JSONC_TEST_SOURCES CONFIGURE_DEPENDS
-		"${CMAKE_CURRENT_SOURCE_DIR}/test/*.cpp"
+		"${CMAKE_CURRENT_SOURCE_DIR}/tests/example/*.cpp"
 	)
 
 	add_executable(libjsonc_example ${JSONC_TEST_SOURCES})
 	target_include_directories(libjsonc_example PRIVATE
-		"${CMAKE_CURRENT_SOURCE_DIR}/test"
+		"${CMAKE_CURRENT_SOURCE_DIR}/tests/example"
 	)
 	target_link_libraries(libjsonc_example PRIVATE libjsonc::libjsonc)
 	target_compile_definitions(libjsonc_example PRIVATE JSONC_USE_EXPECTED)
@@ -215,6 +242,10 @@ if(JSONC_ENABLE_TEST)
 		add_executable(libjsonc_error_modes_${jsonc_mode} tests/error_modes.cpp)
 		target_include_directories(libjsonc_error_modes_${jsonc_mode} PRIVATE "${JSONC_PUBLIC_INCLUDE_DIR}")
 		target_compile_features(libjsonc_error_modes_${jsonc_mode} PRIVATE cxx_std_23)
+
+		if(NOT JSONC_MAX_PARSE_DEPTH STREQUAL "")
+			target_compile_definitions(libjsonc_error_modes_${jsonc_mode} PRIVATE JSONC_MAX_PARSE_DEPTH=${JSONC_MAX_PARSE_DEPTH})
+		endif()
 
 		if(JSONC_USE_TSL_ORDERED_MAP)
 			target_link_libraries(libjsonc_error_modes_${jsonc_mode} PRIVATE tsl::ordered_map)
@@ -240,6 +271,10 @@ if(JSONC_ENABLE_TEST)
 			endif()
 		elseif(MSVC)
 			target_compile_options(libjsonc_error_modes_${jsonc_mode} PRIVATE /EHsc)
+
+			if(CMAKE_CXX_CLANG_TIDY)
+				set_property(TARGET libjsonc_error_modes_${jsonc_mode} APPEND PROPERTY CXX_CLANG_TIDY "--extra-arg=/EHsc")
+			endif()
 		endif()
 
 		add_test(NAME libjsonc_error_modes_${jsonc_mode} COMMAND libjsonc_error_modes_${jsonc_mode})
@@ -255,6 +290,27 @@ if(JSONC_ENABLE_TEST)
 	endif()
 
 	add_test(NAME libjsonc_ordered_map_lifetime COMMAND libjsonc_ordered_map_lifetime)
+
+	foreach(jsonc_tool IN ITEMS backend_equivalence backend_benchmark backend_memory_benchmark)
+		if(jsonc_tool STREQUAL "backend_equivalence")
+			set(jsonc_tool_directory tests)
+		else()
+			set(jsonc_tool_directory benchmarks)
+		endif()
+		add_executable(libjsonc_${jsonc_tool} ${jsonc_tool_directory}/${jsonc_tool}.cpp)
+		target_link_libraries(libjsonc_${jsonc_tool} PRIVATE libjsonc::libjsonc)
+
+		if(MSVC)
+			target_compile_options(libjsonc_${jsonc_tool} PRIVATE /utf-8 /W4 /EHsc)
+
+			if(CMAKE_CXX_CLANG_TIDY)
+				set_property(TARGET libjsonc_${jsonc_tool} APPEND PROPERTY CXX_CLANG_TIDY "--extra-arg=/EHsc")
+			endif()
+
+		else()
+			target_compile_options(libjsonc_${jsonc_tool} PRIVATE -Wall -Wextra -Wconversion -pedantic)
+		endif()
+	endforeach()
 
 	foreach(jsonc_value_type IN ITEMS ordered_json json ordered_jsonc jsonc)
 		foreach(jsonc_abort_case IN ITEMS key type range)
@@ -273,7 +329,7 @@ if(JSONC_ENABLE_TEST)
 			if(jsonc_c_test STREQUAL "c_api")
 				set(jsonc_c_test_source tests/c_api.c)
 			else()
-				set(jsonc_c_test_source test/c_api_buffer_error_test.c)
+				set(jsonc_c_test_source tests/c_api_buffer_error_test.c)
 			endif()
 
 			add_executable(libjsonc_${jsonc_c_test}_test ${jsonc_c_test_source})
@@ -281,6 +337,14 @@ if(JSONC_ENABLE_TEST)
 			set_target_properties(libjsonc_${jsonc_c_test}_test PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 			add_test(NAME libjsonc_${jsonc_c_test}_test COMMAND libjsonc_${jsonc_c_test}_test)
 		endforeach()
+
+		if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND JSONC_BUILD_SHARED_LIBRARY)
+			add_test(NAME libjsonc_c_api_linux_package
+				COMMAND ${CMAKE_COMMAND}
+				"-DJSONC_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+				"-DJSONC_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/linux-package-test"
+				-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/linux_package.cmake")
+		endif()
 	endif()
 
 	if(MSVC)
@@ -297,4 +361,45 @@ if(JSONC_ENABLE_TEST)
 		VERBATIM
 		COMMENT "Copying test executable to bin"
 	)
+endif()
+
+if(JSONC_BUILD_JSON_COMPARISON_BENCHMARK)
+	include(FetchContent)
+
+	if(POLICY CMP0135)
+		cmake_policy(SET CMP0135 NEW)
+	endif()
+
+	FetchContent_Declare(nlohmann_json
+		URL https://codeload.github.com/nlohmann/json/tar.gz/refs/tags/v3.11.3
+		URL_HASH SHA256=0d8ef5af7f9794e3263480193c491549b2ba6cc74bb018906202ada498a79406
+	)
+	set(JSON_BuildTests OFF CACHE INTERNAL "")
+	FetchContent_MakeAvailable(nlohmann_json)
+
+	foreach(jsonc_kind IN ITEMS timing memory)
+		add_executable(libjsonc_json_comparison_${jsonc_kind} benchmarks/json_comparison_benchmark.cpp)
+		target_link_libraries(libjsonc_json_comparison_${jsonc_kind} PRIVATE libjsonc::libjsonc nlohmann_json::nlohmann_json)
+
+		if(jsonc_kind STREQUAL "memory")
+			target_compile_definitions(libjsonc_json_comparison_${jsonc_kind} PRIVATE JSONC_COMPARISON_MEMORY)
+		endif()
+
+		if(MSVC)
+			target_compile_options(libjsonc_json_comparison_${jsonc_kind} PRIVATE /utf-8 /W4 /EHsc)
+
+			if(CMAKE_CXX_CLANG_TIDY)
+				set_property(TARGET libjsonc_json_comparison_${jsonc_kind} APPEND PROPERTY CXX_CLANG_TIDY "--extra-arg=/EHsc")
+			endif()
+		else()
+			target_compile_options(libjsonc_json_comparison_${jsonc_kind} PRIVATE -Wall -Wextra -Wconversion -pedantic)
+		endif()
+	endforeach()
+
+	enable_testing()
+	add_test(NAME libjsonc_json_comparison
+		COMMAND ${CMAKE_COMMAND}
+		"-DTIMING_EXECUTABLE=$<TARGET_FILE:libjsonc_json_comparison_timing>"
+		"-DMEMORY_EXECUTABLE=$<TARGET_FILE:libjsonc_json_comparison_memory>"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/compare_json_benchmarks.cmake")
 endif()

@@ -122,6 +122,7 @@ JSONC_API void jsonc_clear_last_error(void);
  * @return Owned variant handle on success, or NULL on invalid input, parse failure, or allocation failure.
  * @note A NULL content pointer returns NULL and sets the thread-local diagnostic.
  * @note The parser reads one value and does not require the entire input to be consumed.
+ * @note The compiled library's JSONC_MAX_PARSE_DEPTH limits nested arrays and objects (default 128).
  */
 JSONC_API jsonc_variant_t jsonc_parse_content(const char* content, bool allow_trailing_comma);
 

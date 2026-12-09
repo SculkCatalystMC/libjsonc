@@ -6,8 +6,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #pragma once
+#include <algorithm>
 #include <cstdlib>
-#include <list>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -15,6 +16,7 @@
 #include <tuple>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #if defined(JSONC_USE_TSL_ORDERED_MAP)
 #include <tsl/ordered_map.h>
@@ -40,296 +42,258 @@ using string_hash_map = std::unordered_map<std::string, T, string_hash, string_e
 template <typename T>
 using string_map = std::map<std::string, T, std::less<>>;
 
-#if defined(JSONC_USE_TSL_ORDERED_MAP)
-template <typename T, bool Const>
-class ordered_map_entry_iterator {
-private:
-    using base_iterator = std::conditional_t<
-        Const,
-        typename tsl::ordered_map<std::string, std::unique_ptr<T>, string_hash, string_equal>::const_iterator,
-        typename tsl::ordered_map<std::string, std::unique_ptr<T>, string_hash, string_equal>::iterator>;
-    using mapped_type = std::conditional_t<Const, const T, T>;
-    using entry_type  = std::pair<const std::string&, mapped_type&>;
-
-public:
-    using iterator_category = std::forward_iterator_tag;
-    using difference_type   = std::ptrdiff_t;
-    using value_type        = entry_type;
-    using reference         = entry_type&;
-    using pointer           = entry_type*;
-
-    ordered_map_entry_iterator() = default;
-    explicit ordered_map_entry_iterator(base_iterator it, base_iterator end) : it_(it), end_(end) { refresh(); }
-
-    ordered_map_entry_iterator(const ordered_map_entry_iterator& other) : it_(other.it_), end_(other.end_) { refresh(); }
-    ordered_map_entry_iterator& operator=(const ordered_map_entry_iterator& other) {
-        if (this != &other) {
-            destroy_entry();
-            it_  = other.it_;
-            end_ = other.end_;
-            refresh();
-        }
-        return *this;
-    }
-    ~ordered_map_entry_iterator() { destroy_entry(); }
-
-    reference operator*() const noexcept { return *std::launder(reinterpret_cast<entry_type*>(entry_storage_)); }
-    pointer   operator->() const noexcept { return std::launder(reinterpret_cast<entry_type*>(entry_storage_)); }
-
-    ordered_map_entry_iterator& operator++() noexcept {
-        destroy_entry();
-        ++it_;
-        refresh();
-        return *this;
-    }
-
-    ordered_map_entry_iterator operator++(int) noexcept {
-        auto result = *this;
-        ++*this;
-        return result;
-    }
-
-    [[nodiscard]] bool operator==(const ordered_map_entry_iterator& other) const noexcept { return it_ == other.it_; }
-
-private:
-    void refresh() noexcept {
-        if (it_ == end_) { return; }
-        ::new (entry_storage_) entry_type(const_cast<std::string&>(it_.key()), *it_.value());
-        entry_active_ = true;
-    }
-
-    void destroy_entry() noexcept {
-        if (entry_active_) {
-            std::destroy_at(std::launder(reinterpret_cast<entry_type*>(entry_storage_)));
-            entry_active_ = false;
-        }
-    }
-
-    base_iterator it_{};
-    base_iterator end_{};
-    alignas(entry_type) mutable unsigned char entry_storage_[sizeof(entry_type)]{};
-    bool entry_active_{false};
-};
-
 template <typename T>
 class ordered_string_map {
 private:
-    using base_type = tsl::ordered_map<std::string, std::unique_ptr<T>, string_hash, string_equal>;
+    using stored_entry      = std::pair<std::string, T>;
+    using entry_proxy       = std::pair<const std::string&, T&>;
+    using const_entry_proxy = std::pair<const std::string&, const T&>;
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+    using storage_type = tsl::ordered_map<std::string, T, string_hash, string_equal, std::allocator<stored_entry>, std::vector<stored_entry>>;
+#else
+    using storage_type = std::vector<stored_entry>;
+    using index_type   = std::unordered_map<std::string, std::size_t, string_hash, string_equal>;
+#endif
 
 public:
-    using iterator               = base_type::iterator;
-    using const_iterator         = base_type::const_iterator;
-    using reverse_iterator       = base_type::reverse_iterator;
-    using const_reverse_iterator = base_type::const_reverse_iterator;
-    using entry_iterator         = ordered_map_entry_iterator<T, false>;
-    using const_entry_iterator   = ordered_map_entry_iterator<T, true>;
+    template <bool Const>
+    class entry_iterator {
+        friend class ordered_string_map;
+        template <bool>
+        friend class entry_iterator;
+        using owner_type   = std::conditional_t<Const, const ordered_string_map, ordered_string_map>;
+        owner_type* owner_ = nullptr;
+        std::size_t index_ = 0;
+
+    public:
+        using iterator_category = std::bidirectional_iterator_tag;
+        using difference_type   = std::ptrdiff_t;
+        using value_type        = std::conditional_t<Const, const_entry_proxy, entry_proxy>;
+        using reference         = std::conditional_t<Const, const value_type&, value_type&>;
+        using pointer           = std::add_pointer_t<std::remove_reference_t<reference>>;
+
+        entry_iterator() = default;
+        entry_iterator(owner_type* owner, std::size_t index) noexcept : owner_(owner), index_(index) {}
+        template <bool OtherConst>
+            requires(Const && !OtherConst)
+        // NOLINTNEXTLINE(google-explicit-constructor)
+        entry_iterator(const entry_iterator<OtherConst>& other) noexcept : owner_(other.owner_),
+                                                                           index_(other.index_) {}
+        [[nodiscard]] reference operator*() const noexcept {
+            if constexpr (Const) {
+                return owner_->const_entries_[index_];
+            } else {
+                return owner_->entries_[index_];
+            }
+        }
+        [[nodiscard]] pointer operator->() const noexcept { return std::addressof(**this); }
+        entry_iterator&       operator++() noexcept {
+            ++index_;
+            return *this;
+        }
+        entry_iterator operator++(int) noexcept {
+            auto copy = *this;
+            ++*this;
+            return copy;
+        }
+        entry_iterator& operator--() noexcept {
+            --index_;
+            return *this;
+        }
+        entry_iterator operator--(int) noexcept {
+            auto copy = *this;
+            --*this;
+            return copy;
+        }
+        [[nodiscard]] bool operator==(const entry_iterator& other) const noexcept { return owner_ == other.owner_ && index_ == other.index_; }
+    };
+
+    using iterator               = entry_iterator<false>;
+    using const_iterator         = entry_iterator<true>;
+    using reverse_iterator       = std::reverse_iterator<iterator>;
+    using const_reverse_iterator = std::reverse_iterator<const_iterator>;
 
     ordered_string_map() = default;
-    ordered_string_map(std::initializer_list<std::pair<std::string, T>> values) {
-        for (const auto& [key, value] : values) { try_emplace(key, value); }
-    }
-    ordered_string_map(const ordered_string_map& other) {
-        for (auto it = other.base_.begin(); it != other.base_.end(); ++it) { try_emplace(it.key(), *it.value()); }
+    ordered_string_map(const ordered_string_map& other)
+    : storage_(other.storage_)
+#if !defined(JSONC_USE_TSL_ORDERED_MAP)
+      ,
+      index_(other.index_)
+#endif
+    {
+        reserve_proxies(other.size());
+        rebuild_proxies();
     }
     ordered_string_map(ordered_string_map&&) noexcept = default;
     ordered_string_map& operator=(const ordered_string_map& other) {
         if (this != &other) {
-            clear();
-            for (auto it = other.base_.begin(); it != other.base_.end(); ++it) { try_emplace(it.key(), *it.value()); }
+            ordered_string_map copy(other);
+            swap(copy);
         }
         return *this;
     }
     ordered_string_map& operator=(ordered_string_map&& other) noexcept {
         if (this != &other) {
-            clear();
-            base_ = std::move(other.base_);
-        }
-        return *this;
-    }
-
-    ~ordered_string_map() { clear(); }
-
-    [[nodiscard]] std::size_t size() const noexcept { return base_.size(); }
-    [[nodiscard]] bool        empty() const noexcept { return base_.empty(); }
-
-    [[nodiscard]] bool contains(std::string_view key) const { return base_.find(key) != base_.end(); }
-
-    [[nodiscard]] bool erase(std::string_view key) {
-        auto it = base_.find(key);
-        if (it == base_.end()) { return false; }
-        return base_.erase(key) != 0;
-    }
-
-    [[nodiscard]] iterator find(std::string_view key) { return base_.find(key); }
-
-    [[nodiscard]] const_iterator find(std::string_view key) const { return base_.find(key); }
-
-    template <typename... MappedArgs>
-    std::pair<iterator, bool> try_emplace(std::string_view key, MappedArgs&&... mapped_args) {
-        auto existing = base_.find(key);
-        if (existing != base_.end()) { return {existing, false}; }
-        std::unique_ptr<T> value{};
-#ifdef JSONC_NO_EXCEPTION
-        T* raw;
-        if constexpr (sizeof...(MappedArgs) == 0) {
-            raw = new (std::nothrow) T();
-        } else {
-            raw = new (std::nothrow) T(std::forward<MappedArgs>(mapped_args)...);
-        }
-        if (raw == nullptr) { std::abort(); }
-        value.reset(raw);
-#else
-        if constexpr (sizeof...(MappedArgs) == 0) {
-            value = std::make_unique<T>();
-        } else {
-            value = std::make_unique<T>(std::forward<MappedArgs>(mapped_args)...);
-        }
+            storage_ = std::move(other.storage_);
+#if !defined(JSONC_USE_TSL_ORDERED_MAP)
+            index_ = std::move(other.index_);
 #endif
-        auto inserted = base_.try_emplace(std::string(key), std::move(value));
-        return inserted;
-    }
-
-    [[nodiscard]] iterator       begin() noexcept { return base_.begin(); }
-    [[nodiscard]] iterator       end() noexcept { return base_.end(); }
-    [[nodiscard]] const_iterator begin() const noexcept { return base_.begin(); }
-    [[nodiscard]] const_iterator end() const noexcept { return base_.end(); }
-    [[nodiscard]] const_iterator cbegin() const noexcept { return base_.cbegin(); }
-    [[nodiscard]] const_iterator cend() const noexcept { return base_.cend(); }
-
-    [[nodiscard]] reverse_iterator       rbegin() noexcept { return base_.rbegin(); }
-    [[nodiscard]] reverse_iterator       rend() noexcept { return base_.rend(); }
-    [[nodiscard]] const_reverse_iterator rbegin() const noexcept { return base_.rbegin(); }
-    [[nodiscard]] const_reverse_iterator rend() const noexcept { return base_.rend(); }
-    [[nodiscard]] const_reverse_iterator crbegin() const noexcept { return base_.crbegin(); }
-    [[nodiscard]] const_reverse_iterator crend() const noexcept { return base_.crend(); }
-
-    [[nodiscard]] entry_iterator       entry_begin() noexcept { return entry_iterator(base_.begin(), base_.end()); }
-    [[nodiscard]] entry_iterator       entry_end() noexcept { return entry_iterator(base_.end(), base_.end()); }
-    [[nodiscard]] const_entry_iterator entry_begin() const noexcept { return const_entry_iterator(base_.cbegin(), base_.cend()); }
-    [[nodiscard]] const_entry_iterator entry_end() const noexcept { return const_entry_iterator(base_.cend(), base_.cend()); }
-
-    void clear() noexcept { base_.clear(); }
-
-    [[nodiscard]] const std::string& key_index(std::size_t index) const noexcept {
-        if (index >= base_.size()) { std::abort(); }
-        return base_.nth(index)->first;
-    }
-
-    [[nodiscard]] bool operator==(const ordered_string_map& other) const {
-        if (base_.size() != other.base_.size()) { return false; }
-        for (auto it = base_.begin(); it != base_.end(); ++it) {
-            auto other_it = other.base_.find(it.key());
-            if (other_it == other.base_.end() || !(*it.value() == *other_it.value())) { return false; }
+            entries_       = std::move(other.entries_);
+            const_entries_ = std::move(other.const_entries_);
         }
-        return true;
-    }
-
-private:
-    base_type base_{};
-};
-#else
-template <typename T>
-class ordered_string_map {
-private:
-    using storage_type  = std::list<std::pair<std::string, T>>;
-    using iterator_type = storage_type::iterator;
-    using entry_type    = std::unordered_map<std::string_view, iterator_type>;
-
-public:
-    using iterator               = storage_type::iterator;
-    using const_iterator         = storage_type::const_iterator;
-    using reverse_iterator       = storage_type::reverse_iterator;
-    using const_reverse_iterator = storage_type::const_reverse_iterator;
-
-public:
-    [[nodiscard]] ordered_string_map() = default;
-    [[nodiscard]] ordered_string_map(const ordered_string_map& other) : storage_(other.storage_) {
-        for (auto it = storage_.begin(); it != storage_.end(); ++it) { entry_.emplace(it->first, it); }
-    }
-    ordered_string_map& operator=(const ordered_string_map& other) {
-        storage_ = other.storage_;
-        entry_.clear();
-        for (auto it = storage_.begin(); it != storage_.end(); ++it) { entry_.emplace(it->first, it); }
         return *this;
     }
 
     [[nodiscard]] std::size_t size() const noexcept { return storage_.size(); }
     [[nodiscard]] bool        empty() const noexcept { return storage_.empty(); }
 
-    [[nodiscard]] bool contains(std::string_view key) const noexcept { return entry_.contains(key); }
+    [[nodiscard]] bool contains(std::string_view key) const noexcept { return find(key) != end(); }
 
     [[nodiscard]] bool erase(std::string_view key) noexcept {
-        auto it = entry_.find(key);
-        if (it != entry_.end()) {
-            auto storage_it = it->second;
-            entry_.erase(it);
-            storage_.erase(storage_it);
-            return true;
-        }
-        return false;
+        auto it = find(key);
+        if (it == end()) { return false; }
+        const auto position = it.index_;
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+        storage_.erase(storage_.nth(position));
+#else
+        index_.erase(index_.find(key));
+        storage_.erase(storage_.begin() + static_cast<typename storage_type::difference_type>(position));
+        for (auto i = position; i < storage_.size(); ++i) { index_.find(storage_[i].first)->second = i; }
+#endif
+        rebuild_proxies();
+        return true;
     }
 
-    [[nodiscard]] iterator begin() noexcept { return storage_.begin(); }
-    [[nodiscard]] iterator end() noexcept { return storage_.end(); }
+    [[nodiscard]] iterator               begin() noexcept { return iterator(this, 0); }
+    [[nodiscard]] iterator               end() noexcept { return iterator(this, size()); }
+    [[nodiscard]] const_iterator         begin() const noexcept { return const_iterator(this, 0); }
+    [[nodiscard]] const_iterator         end() const noexcept { return const_iterator(this, size()); }
+    [[nodiscard]] const_iterator         cbegin() const noexcept { return begin(); }
+    [[nodiscard]] const_iterator         cend() const noexcept { return end(); }
+    [[nodiscard]] reverse_iterator       rbegin() noexcept { return reverse_iterator(end()); }
+    [[nodiscard]] reverse_iterator       rend() noexcept { return reverse_iterator(begin()); }
+    [[nodiscard]] const_reverse_iterator rbegin() const noexcept { return const_reverse_iterator(end()); }
+    [[nodiscard]] const_reverse_iterator rend() const noexcept { return const_reverse_iterator(begin()); }
+    [[nodiscard]] const_reverse_iterator crbegin() const noexcept { return rbegin(); }
+    [[nodiscard]] const_reverse_iterator crend() const noexcept { return rend(); }
 
-    [[nodiscard]] const_iterator begin() const noexcept { return storage_.begin(); }
-    [[nodiscard]] const_iterator end() const noexcept { return storage_.end(); }
-
-    [[nodiscard]] const_iterator cbegin() const noexcept { return storage_.cbegin(); }
-    [[nodiscard]] const_iterator cend() const noexcept { return storage_.cend(); }
-
-    [[nodiscard]] reverse_iterator rbegin() noexcept { return storage_.rbegin(); }
-    [[nodiscard]] reverse_iterator rend() noexcept { return storage_.rend(); }
-
-    [[nodiscard]] const_reverse_iterator rbegin() const noexcept { return storage_.rbegin(); }
-    [[nodiscard]] const_reverse_iterator rend() const noexcept { return storage_.rend(); }
-
-    [[nodiscard]] const_reverse_iterator crbegin() const noexcept { return storage_.crbegin(); }
-    [[nodiscard]] const_reverse_iterator crend() const noexcept { return storage_.crend(); }
-
-    [[nodiscard]] const_iterator find(std::string_view key) const {
-        auto it = entry_.find(key);
-        if (it != entry_.end()) { return it->second; }
-        return storage_.end();
-    }
-    [[nodiscard]] iterator find(std::string_view key) {
-        auto it = entry_.find(key);
-        if (it != entry_.end()) { return it->second; }
-        return storage_.end();
-    }
+    [[nodiscard]] const_iterator find(std::string_view key) const { return const_iterator(this, find_index(key)); }
+    [[nodiscard]] iterator       find(std::string_view key) { return iterator(this, find_index(key)); }
 
     template <typename... MappedArgs>
     std::pair<iterator, bool> try_emplace(std::string_view key, MappedArgs&&... mapped_args) {
-        auto it = entry_.find(key);
-        if (it != entry_.end()) { return {it->second, false}; }
-        if constexpr (sizeof...(MappedArgs) > 0) {
-            auto res           = storage_.emplace(storage_.end(), key, std::forward<MappedArgs>(mapped_args)...);
-            entry_[res->first] = res;
-            return {res, true};
+        const auto position = find_index(key);
+        if (position != size()) { return {iterator(this, position), false}; }
+        std::string owned_key(key);
+        reserve_proxies(size() + 1);
+        struct rebind_guard {
+            ordered_string_map& self;
+            bool                active = true;
+            ~rebind_guard() {
+                if (active) { self.rebuild_proxies(); }
+            }
+        } guard{*this};
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+        const auto* old_data = storage_.values_container().data();
+        storage_.try_emplace(std::move(owned_key), std::forward<MappedArgs>(mapped_args)...);
+        if (old_data != storage_.values_container().data()) {
+            rebuild_proxies();
         } else {
-            auto res           = storage_.emplace(storage_.end(), key, T{});
-            entry_[res->first] = res;
-            return {res, true};
+            append_proxy(position);
         }
+#else
+        auto index_entry = index_.emplace(owned_key, position);
+        struct rollback_index {
+            index_type&                   index;
+            typename index_type::iterator entry;
+            bool                          active = true;
+            ~rollback_index() {
+                if (active) { index.erase(entry); }
+            }
+        } rollback{index_, index_entry.first};
+        const auto* old_data = storage_.data();
+        storage_.emplace_back(
+            std::piecewise_construct,
+            std::forward_as_tuple(std::move(owned_key)),
+            std::forward_as_tuple(std::forward<MappedArgs>(mapped_args)...)
+        );
+        rollback.active = false;
+        if (old_data != storage_.data()) {
+            rebuild_proxies();
+        } else {
+            append_proxy(position);
+        }
+#endif
+        guard.active = false;
+        return {iterator(this, position), true};
     }
 
     void clear() noexcept {
+        entries_.clear();
+        const_entries_.clear();
+#if !defined(JSONC_USE_TSL_ORDERED_MAP)
+        index_.clear();
+#endif
         storage_.clear();
-        entry_.clear();
     }
 
     [[nodiscard]] const std::string& key_index(std::size_t index) const noexcept {
         if (index >= storage_.size()) { std::abort(); }
-        auto it = std::next(storage_.begin(), static_cast<storage_type::difference_type>(index));
-        return it->first;
+        return const_entries_[index].first;
     }
 
-    [[nodiscard]] bool operator==(const ordered_string_map& other) const { return storage_ == other.storage_; }
+    [[nodiscard]] bool operator==(const ordered_string_map& other) const { return std::equal(cbegin(), cend(), other.cbegin(), other.cend()); }
 
 private:
-    storage_type storage_;
-    entry_type   entry_;
-};
+    [[nodiscard]] std::size_t find_index(std::string_view key) const {
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+        auto it = storage_.find(key);
+        return it == storage_.end() ? size() : static_cast<std::size_t>(it - storage_.begin());
+#else
+        auto it = index_.find(key);
+        return it == index_.end() ? size() : it->second;
 #endif
+    }
+    void reserve_proxies(std::size_t needed) {
+        if (entries_.capacity() < needed) {
+            const auto capacity = entries_.capacity();
+            entries_.reserve(capacity > entries_.max_size() / 2 ? needed : std::max(needed, capacity * 2));
+        }
+        if (const_entries_.capacity() < needed) {
+            const auto capacity = const_entries_.capacity();
+            const_entries_.reserve(capacity > const_entries_.max_size() / 2 ? needed : std::max(needed, capacity * 2));
+        }
+    }
+    void append_proxy(std::size_t position) noexcept {
+#if defined(JSONC_USE_TSL_ORDERED_MAP)
+        auto it = storage_.nth(position);
+        entries_.emplace_back(it.key(), it.value());
+        const_entries_.emplace_back(it.key(), it.value());
+#else
+        auto& entry = storage_[position];
+        entries_.emplace_back(entry.first, entry.second);
+        const_entries_.emplace_back(entry.first, entry.second);
+#endif
+    }
+    void rebuild_proxies() noexcept {
+        entries_.clear();
+        const_entries_.clear();
+        for (std::size_t i = 0; i < size(); ++i) { append_proxy(i); }
+    }
+    void swap(ordered_string_map& other) noexcept {
+        storage_.swap(other.storage_);
+#if !defined(JSONC_USE_TSL_ORDERED_MAP)
+        index_.swap(other.index_);
+#endif
+        entries_.swap(other.entries_);
+        const_entries_.swap(other.const_entries_);
+    }
+    storage_type storage_;
+#if !defined(JSONC_USE_TSL_ORDERED_MAP)
+    index_type index_;
+#endif
+    std::vector<entry_proxy>       entries_;
+    std::vector<const_entry_proxy> const_entries_;
+};
 
 } // namespace sculk::jsonc::inline abi_v2_0_0::detail

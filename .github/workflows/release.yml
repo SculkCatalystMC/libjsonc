@@ -36,11 +36,19 @@ jobs:
 
           expected = {
               f"libjsonc-{platform}-{arch}.zip"
-              for platform in ("windows", "linux", "darwin")
+              for platform in ("windows", "darwin")
               for arch in ("x86_64", "arm64")
           }
           packages = Path("packages")
           actual = {p.name for p in packages.iterdir() if p.is_file()}
+          for arch in ("x86_64", "arm64"):
+              matches = {
+                  name for name in actual
+                  if re.fullmatch(rf"libjsonc-linux-{arch}-glibc-\d+(?:\.\d+)+\.zip", name)
+              }
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected exactly one Linux {arch} package, found: {sorted(matches)}")
+              expected.update(matches)
           if actual != expected:
               raise SystemExit(f"Unexpected packages: missing={sorted(expected - actual)}, extra={sorted(actual - expected)}")
 

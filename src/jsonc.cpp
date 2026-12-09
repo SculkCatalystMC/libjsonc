@@ -34,21 +34,16 @@ inline size_t copy_string(char* data, size_t length, const std::string& str) {
 struct ErrorManager {
     static thread_local std::string mLastError;
 
-    const char* getLastError() const { return mLastError.c_str(); }
+    [[nodiscard]] static const char* getLastError() { return mLastError.c_str(); }
 
-    void setLastError(std::string_view error) { mLastError = error; }
-
-    static ErrorManager& getInstance() {
-        static ErrorManager instance{};
-        return instance;
-    }
+    static void setLastError(std::string_view error) { mLastError = error; }
 };
 
 thread_local std::string ErrorManager::mLastError{};
 
 inline bool reject_null_text(const char* text, const char* error) {
     if (text != nullptr) { return false; }
-    ErrorManager::getInstance().setLastError(error);
+    ErrorManager::setLastError(error);
     return true;
 }
 
@@ -72,21 +67,21 @@ uint8_t jsonc_get_library_version_major(void) { return JSONC_VERSION_MAJOR; }
 uint8_t jsonc_get_library_version_minor(void) { return JSONC_VERSION_MINOR; }
 uint8_t jsonc_get_library_version_patch(void) { return JSONC_VERSION_PATCH; }
 
-const char* jsonc_get_last_error(void) { return ErrorManager::getInstance().getLastError(); }
-void        jsonc_clear_last_error(void) { ErrorManager::getInstance().setLastError(""); }
+const char* jsonc_get_last_error(void) { return ErrorManager::getLastError(); }
+void        jsonc_clear_last_error(void) { ErrorManager::setLastError(""); }
 
 jsonc_variant_t jsonc_parse_content(const char* content, bool allow_trailing_comma) {
     if (content == nullptr) {
-        ErrorManager::getInstance().setLastError("content must not be NULL");
+        ErrorManager::setLastError("content must not be NULL");
         return nullptr;
     }
     auto result = sculk::jsonc::ordered_jsonc::parse(content, allow_trailing_comma);
     if (result) {
         auto* parsed = new (std::nothrow) sculk::jsonc::ordered_jsonc(std::move(*result));
-        if (parsed == nullptr) { ErrorManager::getInstance().setLastError("out of memory"); }
+        if (parsed == nullptr) { ErrorManager::setLastError("out of memory"); }
         return parsed;
     }
-    ErrorManager::getInstance().setLastError(result.error());
+    ErrorManager::setLastError(result.error());
     return nullptr;
 }
 
@@ -220,14 +215,14 @@ size_t jsonc_object_get_any_int(jsonc_object_t handle, char* data, size_t length
 }
 bool jsonc_object_set_any_int(jsonc_object_t handle, const char* key, const char* value) {
     if (value == nullptr) {
-        ErrorManager::getInstance().setLastError("value must not be NULL");
+        ErrorManager::setLastError("value must not be NULL");
         return false;
     }
     auto val = sculk::jsonc::ordered_jsonc::from_any_int(value);
     if (val) {
         static_cast<sculk::jsonc::ordered_jsonc::object_type*>(handle)->operator[](key) = *val;
     } else {
-        ErrorManager::getInstance().setLastError("value is not a valid integer");
+        ErrorManager::setLastError("value is not a valid integer");
     }
     return val.has_value();
 }
@@ -245,14 +240,14 @@ size_t jsonc_object_get_any_float(jsonc_object_t handle, char* data, size_t leng
 }
 bool jsonc_object_set_any_float(jsonc_object_t handle, const char* key, const char* value) {
     if (value == nullptr) {
-        ErrorManager::getInstance().setLastError("value must not be NULL");
+        ErrorManager::setLastError("value must not be NULL");
         return false;
     }
     auto val = sculk::jsonc::ordered_jsonc::from_any_float(value);
     if (val) {
         static_cast<sculk::jsonc::ordered_jsonc::object_type*>(handle)->operator[](key) = *val;
     } else {
-        ErrorManager::getInstance().setLastError("value is not a valid floating-point number");
+        ErrorManager::setLastError("value is not a valid floating-point number");
     }
     return val.has_value();
 }
@@ -263,14 +258,14 @@ size_t jsonc_object_get_any_number(jsonc_object_t handle, char* data, size_t len
 }
 bool jsonc_object_set_any_number(jsonc_object_t handle, const char* key, const char* value) {
     if (value == nullptr) {
-        ErrorManager::getInstance().setLastError("value must not be NULL");
+        ErrorManager::setLastError("value must not be NULL");
         return false;
     }
     auto val = sculk::jsonc::ordered_jsonc::from_any_number(value);
     if (val) {
         static_cast<sculk::jsonc::ordered_jsonc::object_type*>(handle)->operator[](key) = *val;
     } else {
-        ErrorManager::getInstance().setLastError("value is not a valid number");
+        ErrorManager::setLastError("value is not a valid number");
     }
     return val.has_value();
 }
@@ -313,22 +308,22 @@ const char* jsonc_object_get_key_at_index(jsonc_object_t handle, size_t index) {
 
 jsonc_object_iterator_t jsonc_object_iterator_begin(jsonc_object_t handle) {
     if (handle == nullptr) {
-        ErrorManager::getInstance().setLastError("object handle must not be NULL");
+        ErrorManager::setLastError("object handle must not be NULL");
         return nullptr;
     }
     auto* iterator = new (std::nothrow) jsonc_object_iterator_state{static_cast<sculk::jsonc::ordered_jsonc::object_type*>(handle), 0};
-    if (iterator == nullptr) { ErrorManager::getInstance().setLastError("out of memory"); }
+    if (iterator == nullptr) { ErrorManager::setLastError("out of memory"); }
     return iterator;
 }
 
 jsonc_object_iterator_t jsonc_object_iterator_end(jsonc_object_t handle) {
     if (handle == nullptr) {
-        ErrorManager::getInstance().setLastError("object handle must not be NULL");
+        ErrorManager::setLastError("object handle must not be NULL");
         return nullptr;
     }
     auto* object   = static_cast<sculk::jsonc::ordered_jsonc::object_type*>(handle);
     auto* iterator = new (std::nothrow) jsonc_object_iterator_state{object, object->size()};
-    if (iterator == nullptr) { ErrorManager::getInstance().setLastError("out of memory"); }
+    if (iterator == nullptr) { ErrorManager::setLastError("out of memory"); }
     return iterator;
 }
 
@@ -512,27 +507,27 @@ size_t jsonc_array_get_any_int(jsonc_array_t handle, char* data, size_t length, 
 }
 bool jsonc_array_set_any_int(jsonc_array_t handle, size_t index, const char* value) {
     if (value == nullptr) {
-        ErrorManager::getInstance().setLastError("value must not be NULL");
+        ErrorManager::setLastError("value must not be NULL");
         return false;
     }
     auto val = sculk::jsonc::ordered_jsonc::from_any_int(value);
     if (val) {
         static_cast<sculk::jsonc::ordered_jsonc::array_type*>(handle)->operator[](index) = *val;
     } else {
-        ErrorManager::getInstance().setLastError("value is not a valid integer");
+        ErrorManager::setLastError("value is not a valid integer");
     }
     return val.has_value();
 }
 bool jsonc_array_add_any_int(jsonc_array_t handle, const char* value) {
     if (value == nullptr) {
-        ErrorManager::getInstance().setLastError("value must not be NULL");
+        ErrorManager::setLastError("value must not be NULL");
         return false;
     }
     auto val = sculk::jsonc::ordered_jsonc::from_any_int(value);
     if (val) {
         static_cast<sculk::jsonc::ordered_jsonc::array_type*>(handle)->push_back(*val);
     } else {
-        ErrorManager::getInstance().setLastError("value is not a valid integer");
+        ErrorManager::setLastError("value is not a valid integer");
     }
     return val.has_value();
 }
@@ -553,27 +548,27 @@ size_t jsonc_array_get_any_float(jsonc_array_t handle, char* data, size_t length
 }
 bool jsonc_array_set_any_float(jsonc_array_t handle, size_t index, const char* value) {
     if (value == nullptr) {
-        ErrorManager::getInstance().setLastError("value must not be NULL");
+        ErrorManager::setLastError("value must not be NULL");
         return false;
     }
     auto val = sculk::jsonc::ordered_jsonc::from_any_float(value);
     if (val) {
         static_cast<sculk::jsonc::ordered_jsonc::array_type*>(handle)->operator[](index) = *val;
     } else {
-        ErrorManager::getInstance().setLastError("value is not a valid floating-point number");
+        ErrorManager::setLastError("value is not a valid floating-point number");
     }
     return val.has_value();
 }
 bool jsonc_array_add_any_float(jsonc_array_t handle, const char* value) {
     if (value == nullptr) {
-        ErrorManager::getInstance().setLastError("value must not be NULL");
+        ErrorManager::setLastError("value must not be NULL");
         return false;
     }
     auto val = sculk::jsonc::ordered_jsonc::from_any_float(value);
     if (val) {
         static_cast<sculk::jsonc::ordered_jsonc::array_type*>(handle)->push_back(*val);
     } else {
-        ErrorManager::getInstance().setLastError("value is not a valid floating-point number");
+        ErrorManager::setLastError("value is not a valid floating-point number");
     }
     return val.has_value();
 }
@@ -584,27 +579,27 @@ size_t jsonc_array_get_any_number(jsonc_array_t handle, char* data, size_t lengt
 }
 bool jsonc_array_set_any_number(jsonc_array_t handle, size_t index, const char* value) {
     if (value == nullptr) {
-        ErrorManager::getInstance().setLastError("value must not be NULL");
+        ErrorManager::setLastError("value must not be NULL");
         return false;
     }
     auto val = sculk::jsonc::ordered_jsonc::from_any_number(value);
     if (val) {
         static_cast<sculk::jsonc::ordered_jsonc::array_type*>(handle)->operator[](index) = *val;
     } else {
-        ErrorManager::getInstance().setLastError("value is not a valid number");
+        ErrorManager::setLastError("value is not a valid number");
     }
     return val.has_value();
 }
 bool jsonc_array_add_any_number(jsonc_array_t handle, const char* value) {
     if (value == nullptr) {
-        ErrorManager::getInstance().setLastError("value must not be NULL");
+        ErrorManager::setLastError("value must not be NULL");
         return false;
     }
     auto val = sculk::jsonc::ordered_jsonc::from_any_number(value);
     if (val) {
         static_cast<sculk::jsonc::ordered_jsonc::array_type*>(handle)->push_back(*val);
     } else {
-        ErrorManager::getInstance().setLastError("value is not a valid number");
+        ErrorManager::setLastError("value is not a valid number");
     }
     return val.has_value();
 }
@@ -649,22 +644,22 @@ size_t jsonc_array_get_size(jsonc_array_t handle) { return static_cast<sculk::js
 
 jsonc_array_iterator_t jsonc_array_iterator_begin(jsonc_array_t handle) {
     if (handle == nullptr) {
-        ErrorManager::getInstance().setLastError("array handle must not be NULL");
+        ErrorManager::setLastError("array handle must not be NULL");
         return nullptr;
     }
     auto* iterator = new (std::nothrow) jsonc_array_iterator_state{static_cast<sculk::jsonc::ordered_jsonc::array_type*>(handle), 0};
-    if (iterator == nullptr) { ErrorManager::getInstance().setLastError("out of memory"); }
+    if (iterator == nullptr) { ErrorManager::setLastError("out of memory"); }
     return iterator;
 }
 
 jsonc_array_iterator_t jsonc_array_iterator_end(jsonc_array_t handle) {
     if (handle == nullptr) {
-        ErrorManager::getInstance().setLastError("array handle must not be NULL");
+        ErrorManager::setLastError("array handle must not be NULL");
         return nullptr;
     }
     auto* array    = static_cast<sculk::jsonc::ordered_jsonc::array_type*>(handle);
     auto* iterator = new (std::nothrow) jsonc_array_iterator_state{array, array->size()};
-    if (iterator == nullptr) { ErrorManager::getInstance().setLastError("out of memory"); }
+    if (iterator == nullptr) { ErrorManager::setLastError("out of memory"); }
     return iterator;
 }
 
@@ -754,12 +749,12 @@ bool jsonc_array_equals(jsonc_array_t lhs, jsonc_array_t rhs) {
 
 jsonc_object_t jsonc_create_object(void) {
     auto* object = new (std::nothrow) sculk::jsonc::ordered_jsonc::object_type();
-    if (object == nullptr) { ErrorManager::getInstance().setLastError("out of memory"); }
+    if (object == nullptr) { ErrorManager::setLastError("out of memory"); }
     return object;
 }
 jsonc_array_t jsonc_create_array(void) {
     auto* array = new (std::nothrow) sculk::jsonc::ordered_jsonc::array_type();
-    if (array == nullptr) { ErrorManager::getInstance().setLastError("out of memory"); }
+    if (array == nullptr) { ErrorManager::setLastError("out of memory"); }
     return array;
 }
 

@@ -9,6 +9,11 @@
 - Build and test Windows, Linux, and macOS on x64 and ARM64, and publish shared C API packages with SHA256 checksums.
 - Fix Windows CI configuration and eliminate build warnings from the example and third-party headers.
 - Restore exception unwinding in MSVC tests and configure no-exception tests consistently with the MSVC standard library.
+- Remove Linux shared-library dependencies on libc++ and libc++abi, validate dynamic dependencies, and include the required glibc symbol version in package names.
+- Limit parser nesting to 128 containers by default, configurable with `JSONC_MAX_PARSE_DEPTH`.
+- Align ordered-object entry traversal and map conversion across backends, consolidate tests, and run clang-tidy in CI.
+- Store ordered entries contiguously in both backends, using `tsl::ordered_map` directly when enabled. Ordered entry proxies borrow their keys and values; object mutations may invalidate iterators and references. Retain key comments when converting between ordering policies.
+- Compare backend behavior with a deterministic operation trace and benchmark multiple object sizes, key lengths and allocation footprints. Add an optional pure-JSON comparison with nlohmann/json.
 
 ## [1.4.1]
 

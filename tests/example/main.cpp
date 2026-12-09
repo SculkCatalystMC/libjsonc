@@ -43,41 +43,22 @@ int main() {
     };
     std::map<int, int> a{};
     json["new_vec"]->get() = sculk::jsonc::jsonc::array({1, 2, 3, 4, 5, 6, 7, 8});
-    auto& new_map = json["new_map"]->get();
-    auto new_map_items = new_map.items();
+    auto& new_map          = json["new_map"]->get();
+    auto  new_map_items    = new_map.items();
     if (!new_map_items) {
         std::cerr << new_map_items.error().mErrorInfo << '\n';
         return 1;
     }
-#if defined(JSONC_USE_TSL_ORDERED_MAP)
-    std::map<std::string, int> map;
-    for (auto& [k, v] : *new_map_items) {
-#ifdef JSONC_USE_EXPECTED
-        map[k] = *v.template get<int>();
-#else
-        map[k] = v.template get<int>();
-#endif
-    }
-#else
     std::map<std::string, int> map = json["new_map"]->get();
-#endif
-    auto vec = *json["new_vec"]->get().get<std::vector<int>>();
+    auto                       vec = *json["new_vec"]->get().get<std::vector<int>>();
     JSONC_PRINTLN("{}", json.dump());
     JSONC_PRINTLN("{}", "map");
     JSONC_PRINTLN("{}", "vec");
     const auto& vec_value = json["new_vec"];
     for (int val : vec_value->get()) { JSONC_PRINTLN("{}", val); }
     for (auto& [k, v] : *new_map_items) {
-#if defined(JSONC_USE_TSL_ORDERED_MAP)
-#ifdef JSONC_USE_EXPECTED
         int mapped_value = *v.template get<int>();
-#else
-        int mapped_value = v.template get<int>();
-#endif
         JSONC_PRINTLN("{}: {}", k, mapped_value);
-#else
-        JSONC_PRINTLN("{}: {}", k, (int)v);
-#endif
     }
     return 0;
 #else
@@ -98,26 +79,15 @@ int main() {
             {"1", 2},
             {"3", 4},
         };
-        json["new_vec"] = sculk::jsonc::ordered_json::array({1, 2, 3, 4, 5, 6, 7, 8});
-        std::map<std::string, int> map;
-#if defined(JSONC_USE_TSL_ORDERED_MAP)
-        for (auto& [k, v] : json["new_map"].items()) { map[k] = v.template get<int>(); }
-#else
-        map = json["new_map"];
-#endif
-        auto vec = json["new_vec"].get<std::vector<int>>();
+        json["new_vec"]                = sculk::jsonc::ordered_json::array({1, 2, 3, 4, 5, 6, 7, 8});
+        std::map<std::string, int> map = json["new_map"];
+        auto                       vec = json["new_vec"].get<std::vector<int>>();
         JSONC_PRINTLN("{}", json.dump());
         JSONC_PRINTLN("{}", "map");
         JSONC_PRINTLN("{}", "vec");
         const auto& vec_value = json["new_vec"];
         for (int val : vec_value) { JSONC_PRINTLN("{}", val); }
-        for (auto& [k, v] : json["new_map"].items()) {
-#if defined(JSONC_USE_TSL_ORDERED_MAP)
-            JSONC_PRINTLN("{}: {}", k, v->template get<int>());
-#else
-            JSONC_PRINTLN("{}: {}", k, (int)v);
-#endif
-        }
+        for (auto& [k, v] : json["new_map"].items()) { JSONC_PRINTLN("{}: {}", k, v.template get<int>()); }
         return 0;
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; }
 #endif

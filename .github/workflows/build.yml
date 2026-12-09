@@ -26,7 +26,7 @@ jobs:
             runner: windows-11-arm
           - platform: linux
             arch: x64
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
           - platform: linux
             arch: arm64
             runner: ubuntu-24.04-arm
@@ -47,19 +47,50 @@ jobs:
         if: matrix.platform == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ libc++-dev libc++abi-dev
+          sudo apt-get install -y cmake ninja-build g++ binutils
       - name: Configure built-in backend
-        run: cmake -S . -B build-builtin -G Ninja -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
+        run: cmake -S . -B build-builtin -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
       - name: Build built-in backend
         run: cmake --build build-builtin --config Release
       - name: Test built-in backend
         run: ctest --test-dir build-builtin -C Release --output-on-failure
       - name: Configure tsl backend
-        run: cmake -S . -B build-tsl -G Ninja -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=ON
+        run: cmake -S . -B build-tsl -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=ON
       - name: Build tsl backend
         run: cmake --build build-tsl --config Release
       - name: Test tsl backend
         run: ctest --test-dir build-tsl -C Release --output-on-failure
+      - name: Compare backend behavior
+        run: cmake -DBUILTIN_DIR=build-builtin -DTSL_DIR=build-tsl -P tests/compare_backends.cmake
+      - name: Install clang-tidy 21
+        if: matrix.platform == 'linux' && matrix.arch == 'x64'
+        run: |
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --batch --yes --dearmor -o /usr/share/keyrings/llvm-archive-keyring.gpg
+          echo "deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main" | sudo tee /etc/apt/sources.list.d/llvm-21.list
+          sudo apt-get update
+          sudo apt-get install -y clang-tidy-21
+      - name: Build with clang-tidy
+        if: matrix.platform == 'linux' && matrix.arch == 'x64'
+        run: |
+          cmake -S . -B build-tidy -G Ninja -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON \
+            '-DCMAKE_CXX_CLANG_TIDY=clang-tidy-21;--header-filter=.*include/sculk/.*;--warnings-as-errors=*' \
+            '-DCMAKE_C_CLANG_TIDY=clang-tidy-21;--header-filter=.*include/sculk/.*;--warnings-as-errors=*'
+          cmake --build build-tidy
+          cmake -S . -B build-tidy-tsl -G Ninja -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=ON \
+            '-DCMAKE_CXX_CLANG_TIDY=clang-tidy-21;--header-filter=.*include/sculk/.*;--warnings-as-errors=*' \
+            '-DCMAKE_C_CLANG_TIDY=clang-tidy-21;--header-filter=.*include/sculk/.*;--warnings-as-errors=*'
+          cmake --build build-tidy-tsl
+      - name: Benchmark backends
+        if: matrix.platform == 'linux' && matrix.arch == 'x64'
+        run: cmake -DBUILTIN_DIR=build-builtin -DTSL_DIR=build-tsl -P benchmarks/compare_benchmarks.cmake
+      - name: Test nlohmann JSON comparison
+        if: matrix.platform == 'linux' && matrix.arch == 'x64'
+        run: |
+          for backend in builtin tsl; do
+            cmake -S . -B "build-${backend}" -DJSONC_BUILD_JSON_COMPARISON_BENCHMARK=ON
+            cmake --build "build-${backend}" --target libjsonc_json_comparison_timing libjsonc_json_comparison_memory
+            ctest --test-dir "build-${backend}" --output-on-failure -R "^libjsonc_json_comparison$"
+          done
       - name: Configure shared C API
         run: cmake -S . -B build-shared -G Ninja -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
       - name: Build shared C API tests

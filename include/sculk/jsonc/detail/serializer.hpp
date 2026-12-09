@@ -21,7 +21,7 @@ namespace sculk::jsonc::inline abi_v2_0_0::detail {
 inline std::string
 format_comments(const std::vector<std::string>& comments, std::string_view indent_space, bool nolinefeed, bool multi_line_comments_format) {
     std::string result{};
-    if (comments.size() > 0) {
+    if (!comments.empty()) {
         if (comments.size() == 1) {
             if (nolinefeed) {
                 result.append("/* ");
@@ -265,11 +265,7 @@ dump_typed(const typename basic_jsonc<B, A>::object_type& val, bool ensure_ascii
     if (line_feed && val.size() > 0) { result += '\n'; }
 
     for (auto& [k, v] : val) {
-#if defined(JSONC_USE_TSL_ORDERED_MAP)
         auto& value_json = v;
-#else
-        auto& value_json = v;
-#endif
         i--;
         if (line_feed) { result += indent_space; }
 
@@ -289,9 +285,9 @@ dump_typed(const typename basic_jsonc<B, A>::object_type& val, bool ensure_ascii
         if constexpr (A) {
             if (!ignore_comments && val.has_key_after_comments(k)) {
 #ifdef JSONC_USE_EXPECTED
-                auto after_comments = val.key_after_comments(k)->get();
+                const auto& after_comments = val.key_after_comments(k)->get();
 #else
-                auto after_comments = val.key_after_comments(k);
+                const auto& after_comments = val.key_after_comments(k);
 #endif
                 if (line_feed) { result.push_back(' '); }
                 result += format_comments(after_comments, indent_space, true, multi_line_comments_format);
@@ -339,13 +335,13 @@ inline std::string dump_typed(T val, bool, int, bool, bool) {
 
 /// Return the stored text of big integer @p val unchanged; other formatting arguments are unused.
 template <bool B, bool A>
-inline std::string dump_typed(basic_big_integer val, bool, int, bool, bool) {
+inline std::string dump_typed(const basic_big_integer& val, bool, int, bool, bool) {
     return val.view_;
 }
 
 /// Return the stored text of high-precision float @p val unchanged; other formatting arguments are unused.
 template <bool B, bool A>
-inline std::string dump_typed(basic_high_precision_float val, bool, int, bool, bool) {
+inline std::string dump_typed(const basic_high_precision_float& val, bool, int, bool, bool) {
     return val.view_;
 }
 

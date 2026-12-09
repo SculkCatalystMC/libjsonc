@@ -6,6 +6,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <string_view>
 
 namespace {
@@ -25,6 +26,61 @@ int check_jsonc(const sculk::jsonc::ordered_jsonc& value) {
     return failures;
 }
 
+int check_order_conversion() {
+    using sculk::jsonc::jsonc;
+    using sculk::jsonc::ordered_jsonc;
+    ordered_jsonc::object_type object;
+    object["key"] = ordered_jsonc::array({1, 2});
+    object.add_key_before_comment("key", "before key");
+    object.add_key_after_comment("key", "after key");
+    const ordered_jsonc source = object;
+    jsonc               copied(source);
+    jsonc               assigned;
+    assigned                  = source;
+    ordered_jsonc move_source = source;
+    jsonc         moved(std::move(move_source));
+    move_source = source;
+    jsonc move_assigned;
+    move_assigned = std::move(move_source);
+    int failures  = 0;
+    for (const auto* value : {&copied, &assigned, &moved, &move_assigned}) {
+        const auto text  = value->dump(-1, false, false);
+        failures        += check(
+            text.find("before key") != std::string::npos && text.find("after key") != std::string::npos && text.find("[1,2]") != std::string::npos,
+            "ordering conversion must preserve values and key comments"
+        );
+    }
+    return failures;
+}
+
+template <typename Json>
+int check_parse_depth() {
+    int failures = 0;
+    for (int kind : {0, 1, 2}) {
+        std::string input;
+        for (std::size_t i = 0; i < JSONC_MAX_PARSE_DEPTH; ++i) { input += (kind == 1 || (kind == 2 && i % 2 == 0)) ? "{\"a\":" : "["; }
+        input += "0";
+        for (std::size_t i = JSONC_MAX_PARSE_DEPTH; i > 0; --i) { input += (kind == 1 || (kind == 2 && (i - 1) % 2 == 0)) ? "}" : "]"; }
+#ifdef JSONC_NO_EXCEPTION
+        failures += check(Json::parse(input).has_value(), "maximum nesting depth must parse");
+#else
+        (void)Json::parse(input);
+#endif
+        input.insert(0, kind == 1 ? "{\"a\":" : "[");
+        input += kind == 1 ? "}" : "]";
+#ifdef JSONC_NO_EXCEPTION
+        failures += check(!Json::parse(input), "excessive nesting must fail");
+#else
+        bool rejected = false;
+        try {
+            (void)Json::parse(input);
+        } catch (const sculk::jsonc::detail::parse_error&) { rejected = true; }
+        failures += check(rejected, "excessive nesting must throw parse_error");
+#endif
+    }
+    return failures;
+}
+
 template <typename Json>
 int check_objects(bool ordered) {
     using sculk::jsonc::value_type;
@@ -34,17 +90,95 @@ int check_objects(bool ordered) {
     object["a"]  = true;
     object["m"]  = "value";
     failures    += check(object.size() == 3, "insert must add all keys");
-#if defined(JSONC_USE_TSL_ORDERED_MAP)
+    static_assert(std::is_same_v<decltype((object.begin()->first)), const std::string&>);
+    static_assert(std::is_same_v<decltype((object.begin()->second)), Json&>);
+    auto& stable_entry    = *object.begin();
+    auto* stable_address  = &stable_entry;
+    auto  stable_iterator = object.begin();
+    ++stable_iterator;
+    failures +=
+        check(&*object.begin() == stable_address && stable_entry.first == object.key_index(0), "entry references must outlive temporary iterators");
+    for (int i = 0; i < 128; ++i) { object["temporary_" + std::to_string(i)] = i; }
+    for (int i = 0; i < 128; ++i) { failures += check(object.erase("temporary_" + std::to_string(i)), "temporary entry must be erased"); }
     for (auto& [key, value] : object) {
+        static_assert(std::is_const_v<std::remove_reference_t<decltype(key)>>);
         static_assert(!std::is_pointer_v<std::remove_reference_t<decltype(value)>>);
         failures += check(!key.empty() && value.type() != sculk::jsonc::value_type::null, "range iteration must expose values rather than pointers");
+    }
+    const auto& const_object = object;
+    for (const auto& [key, value] : const_object) {
+        static_assert(std::is_const_v<std::remove_reference_t<decltype(key)>>);
+        static_assert(std::is_const_v<std::remove_reference_t<decltype(value)>>);
+        failures += check(!key.empty() && value.type() != sculk::jsonc::value_type::null, "const iteration must expose const values");
+    }
+    auto last = object.end();
+    --last;
+    static_assert(std::is_convertible_v<typename Json::object_type::iterator, typename Json::object_type::const_iterator>);
+    auto const_last  = typename Json::object_type::const_iterator{last};
+    failures        += check(const_last == last && const_last->first == last->first, "mutable iterators must convert to const iterators");
+    auto last_copy   = last;
+    --last_copy;
+    failures += check(last->first == object.key_index(2) && last_copy->first == object.key_index(1), "copied iterators must advance independently");
+    auto reverse_last = object.rend();
+    --reverse_last;
+    static_assert(std::is_convertible_v<typename Json::object_type::reverse_iterator, typename Json::object_type::const_reverse_iterator>);
+    auto const_reverse_last  = typename Json::object_type::const_reverse_iterator{reverse_last};
+    failures                += check(
+        const_reverse_last == reverse_last && const_reverse_last->first == reverse_last->first,
+        "mutable reverse iterators must convert to const iterators"
+    );
+    failures              += check(reverse_last->first == object.key_index(0), "decrementing reverse end must reach the first entry");
+    failures              += check(last->first == object.key_index(2), "decrementing end must reach the last entry");
+    failures              += check(object.rbegin()->first == object.key_index(2), "reverse iteration must reach the last entry");
+    failures              += check(const_object.crbegin()->first == object.key_index(2), "const reverse iteration must reach the last entry");
+    Json converted_source  = {
+        {"first",  1},
+        {"second", 2}
+    };
+    std::map<std::string, int> converted  = converted_source;
+    failures                             += check(
+        converted.size() == 2 && converted.at("first") == 1 && converted.at("second") == 2,
+        "conversion to std::map must be backend-independent"
+    );
+    auto verify_items = [&](auto& entries) {
+        std::size_t count = 0;
+        for (auto& [key, value] : entries) {
+            static_assert(std::is_const_v<std::remove_reference_t<decltype(key)>>);
+            static_assert(!std::is_pointer_v<std::remove_reference_t<decltype(value)>>);
+            if (key == "first") { value = 7; }
+            ++count;
+        }
+        failures += check(count == 2, "items must expose both entries");
+    };
+#ifdef JSONC_USE_EXPECTED
+    auto entries  = converted_source.items();
+    failures     += check(entries.has_value(), "object items must succeed");
+    if (entries) { verify_items(*entries); }
+#else
+    auto entries = converted_source.items();
+    verify_items(entries);
+#endif
+    const std::map<std::string, int> updated  = converted_source;
+    failures                                 += check(updated.at("first") == 7, "items must expose mutable values");
+    const Json& const_source                  = converted_source;
+#ifdef JSONC_USE_EXPECTED
+    auto const_entries  = const_source.items();
+    failures           += check(const_entries.has_value(), "const object items must succeed");
+    if (const_entries) {
+        for (const auto& [key, value] : *const_entries) {
+            static_assert(std::is_const_v<std::remove_reference_t<decltype(value)>>);
+            failures += check(!key.empty(), "const items must expose entries");
+        }
     }
 #else
-    for (auto& [key, value] : object) {
-        static_assert(!std::is_pointer_v<std::remove_reference_t<decltype(value)>>);
-        failures += check(!key.empty() && value.type() != sculk::jsonc::value_type::null, "range iteration must expose values rather than pointers");
+    for (const auto& [key, value] : const_source.items()) {
+        static_assert(std::is_const_v<std::remove_reference_t<decltype(value)>>);
+        failures += check(!key.empty(), "const items must expose entries");
     }
 #endif
+    auto value_last = converted_source.end();
+    --value_last;
+    failures    += check(value_last->type() == value_type::number_integer_signed, "value iterator must support decrement");
     failures    += check(object.key_index(0) == (ordered ? "z" : "a"), "first key must follow the configured order");
     failures    += check(object.key_index(1) == (ordered ? "a" : "m"), "second key must follow the configured order");
     failures    += check(object.contains("a", value_type::boolean), "typed lookup must match an existing value");
@@ -61,10 +195,34 @@ int check_objects(bool ordered) {
     same["z"]  = 8;
     failures  += check(!(object == same), "objects with different values must not compare equal");
     if constexpr (requires(typename Json::object_type& obj) { obj.add_key_before_comment("a", "note"); }) {
-        failures += check(object.add_key_before_comment("a", "note"), "existing keys must accept comments");
-        failures += check(!object.add_key_before_comment("missing", "note"), "missing keys must reject comments");
-        failures += check(object.has_key_before_comments("a"), "added key comment must be available");
-        failures += check(object.dump(-1, false, false).find("note") != std::string::npos, "serialization must retain key comments");
+        failures            += check(object.add_key_before_comment("a", "note"), "existing keys must accept comments");
+        failures            += check(!object.add_key_before_comment("missing", "note"), "missing keys must reject comments");
+        failures            += check(object.has_key_before_comments("a"), "added key comment must be available");
+        failures            += check(object.dump(-1, false, false).find("note") != std::string::npos, "serialization must retain key comments");
+        failures            += check(object.add_key_after_comment("a", "after first"), "existing keys must accept after comments");
+        failures            += check(object.add_key_after_comment("a", "after second"), "existing keys must accept multiple after comments");
+        const auto rendered  = object.dump(2, false, false);
+        failures            += check(
+            rendered.find("after first") != std::string::npos && rendered.find("after second") != std::string::npos,
+            "serialization must retain multiple key after comments"
+        );
+        typename Json::object_type comment_source;
+        comment_source["a"]       = false;
+        comment_source["missing"] = 0;
+        comment_source["a"].before_comments().push_back("value note");
+        failures += check(comment_source.add_key_after_comment("a", "key note"), "source key comment must be added");
+        failures += check(comment_source.add_key_before_comment("missing", "missing note"), "missing key comment must be added to source");
+        object.merge_comments(comment_source);
+        object.move_comments_to_before();
+        const auto merged_comments  = object.dump(-1, false, false);
+        failures                   += check(
+            merged_comments.find("key note") != std::string::npos && merged_comments.find("value note") != std::string::npos,
+            "merging and moving comments must preserve comments on existing keys"
+        );
+        failures += check(
+            !object.contains("missing") && merged_comments.find("missing note") == std::string::npos,
+            "merging comments must not add missing keys"
+        );
     }
     auto copy   = object;
     failures   += check(copy.erase("a") && !copy.contains("a") && object.contains("a"), "copy and erase must be independent");
@@ -87,26 +245,24 @@ int check_objects(bool ordered) {
     }
 
 #ifdef JSONC_NO_EXCEPTION
-    auto parsed  = Json::parse("{\"z\":1,\"a\":[true,null],\"m\":{\"x\":\"v\"}}");
+    auto parsed  = Json::parse(R"({"z":1,"a":[true,null],"m":{"x":"v"}})");
     failures    += check(!Json::parse("{"), "invalid input must fail for each value type");
     failures    += check(parsed.has_value(), "valid nested object must parse");
     if (parsed) {
         failures += check(
-            parsed->dump(-1, false, true)
-                == (ordered ? "{\"z\":1,\"a\":[true,null],\"m\":{\"x\":\"v\"}}" : "{\"a\":[true,null],\"m\":{\"x\":\"v\"},\"z\":1}"),
+            parsed->dump(-1, false, true) == (ordered ? R"({"z":1,"a":[true,null],"m":{"x":"v"}})" : R"({"a":[true,null],"m":{"x":"v"},"z":1})"),
             "nested serialization must follow the configured order"
         );
     }
 #else
-    auto parsed  = Json::parse("{\"z\":1,\"a\":[true,null],\"m\":{\"x\":\"v\"}}");
+    auto parsed  = Json::parse(R"({"z":1,"a":[true,null],"m":{"x":"v"}})");
     bool invalid = false;
     try {
         (void)Json::parse("{");
     } catch (const sculk::jsonc::detail::parse_error&) { invalid = true; }
     failures += check(invalid, "invalid input must throw for each value type");
     failures += check(
-        parsed.dump(-1, false, true)
-            == (ordered ? "{\"z\":1,\"a\":[true,null],\"m\":{\"x\":\"v\"}}" : "{\"a\":[true,null],\"m\":{\"x\":\"v\"},\"z\":1}"),
+        parsed.dump(-1, false, true) == (ordered ? R"({"z":1,"a":[true,null],"m":{"x":"v"}})" : R"({"a":[true,null],"m":{"x":"v"},"z":1})"),
         "nested serialization must follow the configured order"
     );
 #endif
@@ -209,6 +365,9 @@ int main(int argc, char** argv) {
     failures += check_objects<sculk::jsonc::json>(false);
     failures += check_objects<sculk::jsonc::ordered_jsonc>(true);
     failures += check_objects<sculk::jsonc::jsonc>(false);
+    failures += check_order_conversion();
+    failures += check_parse_depth<sculk::jsonc::ordered_json>();
+    failures += check_parse_depth<sculk::jsonc::ordered_jsonc>();
     failures += check_error_paths<sculk::jsonc::ordered_json>();
     failures += check_error_paths<sculk::jsonc::json>();
     failures += check_error_paths<sculk::jsonc::ordered_jsonc>();
@@ -234,15 +393,15 @@ int main(int argc, char** argv) {
         check(unicode.dump(0, true, true).find("\\u00e9") != std::string::npos, "non-ASCII object keys must be escaped when ensure_ascii is true");
 
 #ifdef JSONC_NO_EXCEPTION
-    auto valid  = json::parse("{\"first\":1,\"second\":2}");
+    auto valid  = json::parse(R"({"first":1,"second":2})");
     failures   += check(valid.has_value(), "valid input must parse");
-    if (valid) { failures += check(valid->dump(-1) == "{\"first\":1,\"second\":2}", "serialization must preserve object order"); }
+    if (valid) { failures += check(valid->dump(-1) == R"({"first":1,"second":2})", "serialization must preserve object order"); }
     auto commented  = sculk::jsonc::ordered_jsonc::parse("{\n// key comment\n\"first\":1,\"second\":[true,null]}");
     failures       += check(commented.has_value(), "valid JSONC input must parse");
     if (commented) { failures += check_jsonc(*commented); }
 #else
-    auto valid  = json::parse("{\"first\":1,\"second\":2}");
-    failures   += check(valid.dump(-1) == "{\"first\":1,\"second\":2}", "serialization must preserve object order");
+    auto valid  = json::parse(R"({"first":1,"second":2})");
+    failures   += check(valid.dump(-1) == R"({"first":1,"second":2})", "serialization must preserve object order");
     failures   += check_jsonc(sculk::jsonc::ordered_jsonc::parse("{\n// key comment\n\"first\":1,\"second\":[true,null]}"));
 #endif
 
