@@ -97,9 +97,29 @@ jobs:
         run: cmake --build build-shared --config Release --target libjsonc_c_api_test libjsonc_c_api_buffer_error_test
       - name: Test shared C API
         run: ctest --test-dir build-shared -C Release --output-on-failure -R "^libjsonc_c_api"
+      - name: Identify Linux package version
+        if: matrix.platform == 'linux'
+        id: linux_package
+        shell: python
+        env:
+          JSONC_ARCH: ${{ matrix.arch }}
+        run: |
+          import os
+          from pathlib import Path
+          import re
+
+          arch = {"x64": "x86_64", "arm64": "arm64"}[os.environ["JSONC_ARCH"]]
+          packages = list(Path("artifacts").glob("libjsonc-*.zip"))
+          if len(packages) != 1:
+              raise SystemExit(f"Expected exactly one package, found: {packages}")
+          match = re.fullmatch(rf"libjsonc-linux-{arch}-(glibc-\d+(?:\.\d+)+)\.zip", packages[0].name)
+          if not match:
+              raise SystemExit(f"Unexpected Linux package name: {packages[0].name}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"suffix=-{match.group(1)}\n")
       - name: Upload shared C API package
         uses: actions/upload-artifact@v7
         with:
-          name: libjsonc-${{ matrix.platform }}-${{ matrix.arch }}-${{ github.sha }}
+          name: libjsonc-${{ matrix.platform }}-${{ matrix.arch }}${{ steps.linux_package.outputs.suffix }}-${{ github.sha }}
           path: artifacts/libjsonc-*.zip
           if-no-files-found: error

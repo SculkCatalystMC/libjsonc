@@ -1088,10 +1088,10 @@ public:
     // Implicit conversions are part of the JSON value API.
     // NOLINTBEGIN(google-explicit-constructor)
     /**
-     * Construct a null value from a null pointer literal.
+     * Construct a null value.
      * @return A value whose discriminator is value_type::null.
      */
-    [[nodiscard]] basic_jsonc() = default;
+    [[nodiscard]] basic_jsonc() noexcept = default;
 
     /**
      * Construct the default value for a discriminator.

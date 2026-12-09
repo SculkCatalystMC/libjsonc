@@ -5,7 +5,7 @@
     <a href="./README.zh.md"><img alt="简体中文" src="https://img.shields.io/badge/Language-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-0f766e"></a>
 </p>
 
-JSONC 是一个面向 C++23 的 JSON with Comments 库。
+libjsonc 是一个面向 C++23 的 JSON with Comments 库。
 它的 C++ API 是纯头文件实现，同时仓库也提供了可选的 C API 静态库和动态库构建方案。
 仓库使用 CMake 构建系统。
 
@@ -494,6 +494,8 @@ CMake 中可用的目标为：
 C API 库名为 `libjsonc`（例如 `libjsonc.so`、`libjsonc.dylib` 或 `libjsonc.dll`）。构建动态库时，构建脚本会在 `artifacts` 中生成 zip 包，其中 `include/sculk/cjsonc` 包含 C 头文件，`lib` 包含链接库，`bin` 包含动态库。Windows 下编译使用动态库的程序时需定义 `JSONC_DLL`，并确保运行时能找到 DLL；其他平台的动态库同时位于 `lib` 和 `bin`。
 
 Linux 动态库打包需要与目标架构兼容的 `readelf`（binutils）。压缩包名为 `libjsonc-linux-<架构>-glibc-<版本>.zip`，版本号是库实际导入的最高 glibc 符号版本，而非构建系统的 glibc 版本。构建会拒绝 glibc 动态库及其加载器以外的动态依赖；libstdc++ 和 libgcc 静态链接。符号版本并不保证兼容所有发行版或架构。CI 目前使用 Ubuntu 24.04；在受支持的较旧 glibc 环境中使用支持 C++23 的 GCC 构建可以提高兼容性。
+
+GitHub Actions 的 Linux 下载 artifact 名称也包含相同的 glibc 版本和提交 SHA；下载的外层归档内包含上述发布压缩包。
 
 推送 `v*` 标签时，CI 会为 Windows、Linux 和 macOS 的 x64、ARM64 构建并发布这些压缩包。Release 说明包含 SHA256 校验值及 [CHANGELOG.md](CHANGELOG.md) 中对应版本的变更；若没有对应版本，则使用 `Unreleased` 条目。请在打标签前更新变更记录。
 

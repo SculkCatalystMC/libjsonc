@@ -8,8 +8,15 @@
 #include <cstdlib>
 #include <map>
 #include <string_view>
+#include <type_traits>
 
 namespace {
+
+static_assert(std::is_nothrow_default_constructible_v<sculk::jsonc::json>);
+static_assert(std::is_nothrow_default_constructible_v<sculk::jsonc::jsonc>);
+static_assert(std::is_nothrow_default_constructible_v<sculk::jsonc::ordered_json>);
+static_assert(std::is_nothrow_default_constructible_v<sculk::jsonc::ordered_jsonc>);
+
 int check(bool condition, const char* message) {
     if (!condition) { std::fprintf(stderr, "%s\n", message); }
     return condition ? 0 : 1;
