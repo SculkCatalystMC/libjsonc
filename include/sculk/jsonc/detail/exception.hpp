@@ -34,7 +34,8 @@ namespace sculk::jsonc::inline abi_v2_0_0::detail {
 inline std::string diagnostic_quote(std::string_view text) {
     std::string           result{"\""};
     constexpr std::size_t limit = 64;
-    for (const unsigned char c : text.substr(0, limit)) {
+    for (const char byte : text.substr(0, limit)) {
+        const auto c = static_cast<unsigned char>(byte);
         switch (c) {
         case '"':
             result += "\\\"";

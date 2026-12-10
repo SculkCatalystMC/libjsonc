@@ -180,6 +180,7 @@ int check_value_diagnostics() {
     const Json                 scalar  = "text";
     const Json                 empty   = Json::array({});
     failures                          += check_diagnostic([&] { return object.at("a\n\"b"); }, {R"(object key "a\n\"b" was not found)"});
+    failures                          += check_diagnostic([&] { return object.at("\x80\xff"); }, {R"(object key "\x80\xFF" was not found)"});
     failures                          += check_diagnostic([&] { return empty.at(std::size_t{3}); }, {"array index 3", "size: 0"});
     failures += check_diagnostic([&] { return scalar.template get<int>(); }, {"get<T>() conversion", "signed", "actual type is string"});
     failures += check_diagnostic([&] { return scalar.template as<bool>(); }, {"as<T>() exact access", "expected boolean", "actual type is string"});
@@ -765,11 +766,73 @@ int check_nested_comment_serialization() {
 #ifdef JSONC_NO_EXCEPTION
     failures += check(parsed.has_value(), "duplicate keys with comments must parse");
     if (parsed) {
-        failures += check(dump_text(*parsed, -1) == "{\"k\":/* new  */[1,2]/* done  */}", "last duplicate value and comments must be retained");
+        failures += check(dump_text(*parsed, -1) == "{\"k\":/* new */[1,2]/* done */}", "last duplicate value and comments must be retained");
     }
 #else
-    failures += check(dump_text(parsed, -1) == "{\"k\":/* new  */[1,2]/* done  */}", "last duplicate value and comments must be retained");
+    failures += check(dump_text(parsed, -1) == "{\"k\":/* new */[1,2]/* done */}", "last duplicate value and comments must be retained");
 #endif
+    return failures;
+}
+
+template <typename Json>
+int check_block_comment_roundtrip() {
+    struct comment_case {
+        std::string_view input;
+        std::string_view expected;
+    };
+    constexpr comment_case cases[] = {
+        {"/* note */1",        "note"  },
+        {"/*note*/1",          "note"  },
+        {"/* note  */1",       "note " },
+        {"/* note\t*/1",       "note\t"},
+        {"/*\n * note \n */1", "note " },
+        {"// note \n1",        "note " },
+    };
+    int failures = 0;
+    for (const auto& test : cases) {
+        auto parsed = Json::parse_full(test.input);
+#ifdef JSONC_NO_EXCEPTION
+        failures += check(parsed.has_value(), "comment input must parse");
+        if (!parsed) { continue; }
+        const auto& value = *parsed;
+#else
+        const auto& value = parsed;
+#endif
+        const auto& comments  = value.before_comments();
+        failures             += check(comments.size() == 1 && comments.front() == test.expected, "comment whitespace must be parsed correctly");
+    }
+
+    typename Json::object_type object;
+    object["k"] = 1;
+    object.add_key_before_comment("k", "key");
+    object.add_key_after_comment("k", "key after ");
+    object["k"].before_comments() = {"note"};
+    object["k"].after_comments()  = {"after "};
+    std::string text              = dump_text(Json(object), -1);
+    for (int i = 0; i < 3; ++i) {
+        auto parsed = Json::parse_full(text);
+#ifdef JSONC_NO_EXCEPTION
+        failures += check(parsed.has_value(), "serialized comments must parse");
+        if (!parsed) { break; }
+        const auto& value = *parsed;
+#else
+        const auto& value = parsed;
+#endif
+        const auto next  = dump_text(value, -1);
+        failures        += check(next == text, "block comments must remain stable across serialization round trips");
+        text             = next;
+    }
+    auto comma_parsed = Json::parse_full("[1,/* comma */2]");
+#ifdef JSONC_NO_EXCEPTION
+    failures += check(comma_parsed.has_value(), "comment after a comma must parse");
+    if (comma_parsed) {
+        const auto comma_text = dump_text(*comma_parsed, -1);
+#else
+    {
+        const auto comma_text = dump_text(comma_parsed, -1);
+#endif
+        failures += check(comma_text.find("comma  */") == std::string::npos, "comment after a comma must not gain a space");
+    }
     return failures;
 }
 
@@ -930,6 +993,8 @@ int main(int argc, char** argv) {
     failures += check_serialization_errors<sculk::jsonc::jsonc>();
     failures += check_nested_comment_serialization<sculk::jsonc::ordered_jsonc>();
     failures += check_nested_comment_serialization<sculk::jsonc::jsonc>();
+    failures += check_block_comment_roundtrip<sculk::jsonc::ordered_jsonc>();
+    failures += check_block_comment_roundtrip<sculk::jsonc::jsonc>();
     failures += check_string_escaping<sculk::jsonc::ordered_json>();
     failures += check_string_escaping<sculk::jsonc::json>();
     failures += check_string_escaping<sculk::jsonc::ordered_jsonc>();

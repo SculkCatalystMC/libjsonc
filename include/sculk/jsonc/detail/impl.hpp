@@ -2204,7 +2204,7 @@ inline std::optional<basic_high_precision_float> basic_high_precision_float::fro
 
 inline bool is_int(std::string_view view) {
     if (view.starts_with('-') || view.starts_with('+')) { view.remove_prefix(1); }
-    return std::ranges::all_of(view, [](unsigned char c) { return std::isdigit(c); });
+    return std::ranges::all_of(view, [](char c) { return std::isdigit(static_cast<unsigned char>(c)); });
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>

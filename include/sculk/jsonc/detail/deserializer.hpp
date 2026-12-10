@@ -131,7 +131,7 @@ namespace {
 /**
  * Extract a comment after its initial slash has already been consumed.
  * @param s Input cursor starting with '*' or '/', advanced past the comment.
- * @return A view of the comment body borrowing the original input.
+ * @return A view of the comment body borrowing the original input; one space before a block terminator is treated as formatting.
  * @note Unterminated block comments and invalid input report a parse error.
  */
 inline JSONC_PARSE_RESULT(std::string_view) extract_comment(std::string_view& s, const parse_context& context) {
@@ -150,6 +150,7 @@ inline JSONC_PARSE_RESULT(std::string_view) extract_comment(std::string_view& s,
                 switch (s[i]) {
                 case '/':
                     result = s.substr(1, i - 2);
+                    if (result.ends_with(' ')) { result.remove_suffix(1); }
                     s.remove_prefix(std::min(i + 1, s.size()));
                     return result;
                 default:

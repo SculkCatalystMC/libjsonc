@@ -165,7 +165,7 @@ size_t copy_integer(char* data, size_t length, Integer value) {
 
 size_t copy_formatted_float(char* data, size_t length, long double value) {
     std::array<char, 128> scratch{};
-    const auto            result   = std::format_to_n(scratch.data(), scratch.size(), "{}", value);
+    const auto            result   = std::format_to_n(scratch.data(), static_cast<std::ptrdiff_t>(scratch.size()), "{}", value);
     const auto            required = static_cast<size_t>(result.size);
     if (required <= scratch.size()) { return copy_string(data, length, std::string_view(scratch.data(), required)); }
     return copy_string(data, length, std::format("{}", value));

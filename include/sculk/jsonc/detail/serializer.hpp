@@ -180,7 +180,7 @@ class serialization_writer {
                 if (c < 0x20) {
                     append_hex(c);
                 } else {
-                    const std::size_t length    = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2;
+                    const std::size_t length    = c >= 0xF0 ? 4u : c >= 0xE0 ? 3u : 2u;
                     std::uint32_t     codepoint = c & (0xFFu >> (length + 1));
                     for (std::size_t i = 1; i < length; ++i) { codepoint = (codepoint << 6u) | (static_cast<std::uint8_t>(text[pos++]) & 0x3Fu); }
                     if (codepoint <= 0xFFFF) {

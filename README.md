@@ -48,6 +48,9 @@ The main C++ entry points are defined in `include/jsonc/jsonc.hpp`:
 - `sculk::jsonc::ordered_jsonc`: ordered JSONC with comment support.
 
 Use the JSONC variants when you need to preserve or edit comments.
+When parsing a block comment, one ASCII space immediately before `*/` is
+treated as a formatting separator; additional trailing spaces are retained.
+Line-comment trailing whitespace is unaffected.
 
 ## 🛡️ Error Handling
 
@@ -596,6 +599,10 @@ The nested workload contains an array of 32 records, including nested objects, a
 ## ⚙️ CMake Configuration and Packaging
 
 ### 🔧 Important CMake Options
+
+Project builds enable signedness-conversion warnings by default (`-Wsign-conversion`
+with GCC/Clang, or C4365 with MSVC). These options are not propagated to consumers
+of `libjsonc::libjsonc`.
 
 - `JSONC_BUILD_C_API=ON|OFF`: builds or skips the compiled C API library.
 - `JSONC_BUILD_SHARED_LIBRARY=ON|OFF`: builds the C API as a shared library when enabled; otherwise it is static.

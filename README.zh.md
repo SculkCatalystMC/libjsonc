@@ -48,6 +48,8 @@ libjsonc 是一个面向 C++23 的 JSON with Comments 库。
 - `sculk::jsonc::ordered_jsonc`：有序 JSONC，支持注释。
 
 如果你需要保留或编辑注释，应使用 JSONC 变体。
+解析块注释时，紧邻 `*/` 前的一个 ASCII 空格视为格式分隔符，其余尾随空格会保留。
+行注释的尾随空白不受影响。
 
 ## 🛡️ 错误处理
 
@@ -574,6 +576,9 @@ nlohmann/json 版本为 v3.11.3。每组均以该次运行的 nlohmann 测量值
 ## ⚙️ CMake 配置与打包
 
 ### 🔧 重要的 CMake 选项
+
+项目构建默认启用有符号与无符号转换警告（GCC/Clang 使用 `-Wsign-conversion`，
+MSVC 使用 C4365）。该选项不会传递给 `libjsonc::libjsonc` 的使用方。
 
 - `JSONC_BUILD_C_API=ON|OFF`：是否构建编译型 C API 库。
 - `JSONC_BUILD_SHARED_LIBRARY=ON|OFF`：启用时将 C API 构建为动态库，否则构建为静态库。

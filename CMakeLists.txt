@@ -6,6 +6,17 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+add_compile_options(
+	$<$<COMPILE_LANG_AND_ID:C,MSVC>:/w14365>
+	$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/w14365>
+	$<$<AND:$<COMPILE_LANG_AND_ID:C,Clang>,$<BOOL:${MSVC}>>:/clang:-Wsign-conversion>
+	$<$<AND:$<COMPILE_LANG_AND_ID:CXX,Clang>,$<BOOL:${MSVC}>>:/clang:-Wsign-conversion>
+	$<$<AND:$<COMPILE_LANG_AND_ID:C,Clang>,$<NOT:$<BOOL:${MSVC}>>>:-Wsign-conversion>
+	$<$<AND:$<COMPILE_LANG_AND_ID:CXX,Clang>,$<NOT:$<BOOL:${MSVC}>>>:-Wsign-conversion>
+	$<$<COMPILE_LANG_AND_ID:C,AppleClang,GNU>:-Wsign-conversion>
+	$<$<COMPILE_LANG_AND_ID:CXX,AppleClang,GNU>:-Wsign-conversion>
+)
+
 option(JSONC_BUILD_C_API "Build the compiled C API library" ON)
 option(JSONC_BUILD_SHARED_LIBRARY "Build the C API as a shared library" OFF)
 option(JSONC_ENABLE_TEST "Build the test executable" OFF)
@@ -426,6 +437,9 @@ if(JSONC_BUILD_JSON_COMPARISON_BENCHMARK)
 	)
 	set(JSON_BuildTests OFF CACHE INTERNAL "")
 	FetchContent_MakeAvailable(nlohmann_json)
+	target_include_directories(nlohmann_json SYSTEM INTERFACE
+		"$<BUILD_INTERFACE:${nlohmann_json_SOURCE_DIR}/include>"
+	)
 
 	foreach(jsonc_kind IN ITEMS timing memory)
 		add_executable(libjsonc_json_comparison_${jsonc_kind} benchmarks/json_comparison_benchmark.cpp)
