@@ -62,6 +62,26 @@ adjusted decimal exponent cannot be represented in 64 bits. `parse` and
 `from_any_number` default to false. C API parsing also enables it. This preserves decimal round-trip values,
 not exact binary floating-point representation or arbitrary-precision arithmetic.
 
+## Merging values
+
+`value.merge_patch(patch)` applies [RFC 7396](https://www.rfc-editor.org/rfc/rfc7396):
+an object patch recursively updates members, removes members whose patch value is
+`null`, and treats a non-object target as an empty object. Any non-object patch,
+including an array or `null`, replaces the target.
+
+`value.deep_merge(other, merge_list)` instead recursively overlays objects and
+keeps `null` as a value. Arrays are replaced by default; with `merge_list=true`,
+new elements are appended only if not already present (using JSON value equality).
+Both methods mutate the destination and copy the source first, so overlapping
+source and destination are supported. Allocation failure can leave a partially
+merged destination.
+
+For JSONC, recursively merged objects retain destination value and key comments;
+source object/key comments are not merged. Deleted keys lose their comments, and
+replaced values receive source value comments. Use `merge_comments` separately
+when comment transfer is desired. C callers use `jsonc_variant_merge_patch` and
+`jsonc_variant_deep_merge`, which return `false` and set the last error on failure.
+
 ## 🛡️ Error Handling
 
 The library supports three error-handling styles:
@@ -150,11 +170,16 @@ cmake -S . -B build-shared -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=O
 cmake --build build-shared --config Release
 ```
 
-### 🧱 Header-Only Target Only
+### 🧱 Default Header-Only Configuration
 
 ```bash
-cmake -S . -B build-header -DJSONC_BUILD_C_API=OFF -DJSONC_ENABLE_TEST=OFF
+cmake -S . -B build-header
 ```
+
+By default, CMake provides only the header-only C++ target, using exception
+handling. The C API, tests, and benchmarks are disabled. Existing build
+directories retain their cached option values; use a fresh build directory or
+set the options explicitly to change them.
 
 ### 🧪 Build the Test Executable
 
@@ -614,9 +639,9 @@ Project builds enable signedness-conversion warnings by default (`-Wsign-convers
 with GCC/Clang, or C4365 with MSVC). These options are not propagated to consumers
 of `libjsonc::libjsonc`.
 
-- `JSONC_BUILD_C_API=ON|OFF`: builds or skips the compiled C API library.
+- `JSONC_BUILD_C_API=ON|OFF`: builds or skips the compiled C API library; defaults to `OFF`.
 - `JSONC_BUILD_SHARED_LIBRARY=ON|OFF`: builds the C API as a shared library when enabled; otherwise it is static.
-- `JSONC_ENABLE_TEST=ON|OFF`: enables the `libjsonc_example` target and error-handling tests.
+- `JSONC_ENABLE_TEST=ON|OFF`: enables the `libjsonc_example` target and error-handling tests; defaults to `OFF`.
 - `JSONC_BUILD_JSON_COMPARISON_BENCHMARK=ON|OFF`: builds the optional nlohmann/json comparison benchmarks; defaults to `OFF`.
 - `JSONC_USE_TSL_ORDERED_MAP=ON|OFF`: enables the `tsl::ordered_map` dependency fetched by CMake; defaults to `OFF` and uses the built-in ordered map.
 - `JSONC_MAX_PARSE_DEPTH`: initial positive maximum nesting depth for parsed arrays and objects, defaulting to 128. For header-only usage without CMake, define the macro consistently in every translation unit before including the headers. The initial setting for the prebuilt C API is determined when the library is built.

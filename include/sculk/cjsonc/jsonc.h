@@ -324,6 +324,26 @@ JSONC_API void jsonc_variant_set_comments_before(jsonc_variant_t handle, const c
  */
 JSONC_API void jsonc_variant_set_comments_after(jsonc_variant_t handle, const char* comments);
 /**
+ * @brief Apply an RFC 7396 JSON Merge Patch to lhs.
+ * @param lhs Valid destination variant; it may overlap rhs.
+ * @param rhs Valid patch variant, copied before lhs is modified.
+ * @return True on success; false on exception, with details in the last error.
+ * @note Object-patch null members delete keys; arrays and non-object patches replace values.
+ * Existing object and key comments are retained except on deletion; patch object/key
+ * comments are not merged. Replaced values carry patch comments.
+ */
+JSONC_API bool jsonc_variant_merge_patch(jsonc_variant_t lhs, jsonc_variant_t rhs);
+/**
+ * @brief Recursively overlay rhs onto lhs, preserving null as a value.
+ * @param lhs Valid destination variant; it may overlap rhs.
+ * @param rhs Valid source variant, copied before lhs is modified.
+ * @param merge_list Append distinct array elements instead of replacing arrays.
+ * @return True on success; false on exception, with details in the last error.
+ * @note Merged object/key comments remain from lhs; replaced values carry rhs comments.
+ * Source object/key comments are not merged into existing objects.
+ */
+JSONC_API bool jsonc_variant_deep_merge(jsonc_variant_t lhs, jsonc_variant_t rhs, bool merge_list);
+/**
  * @brief Merge the comments of rhs into lhs without transferring ownership.
  * @param lhs Valid variant operand handle; it must remain alive during the call.
  * @param rhs Valid variant operand handle; it must remain alive during the call.

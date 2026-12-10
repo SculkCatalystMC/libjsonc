@@ -120,6 +120,16 @@ int main() {
         "unexpected exceptions must be reported without crossing the C boundary",
         allocation_failure::unexpected
     );
+    failures += check_failure(
+        [&] { return !jsonc_variant_merge_patch(value, value); },
+        "out of memory",
+        "merge patch snapshot allocation failure must be reported"
+    );
+    failures += check_failure(
+        [&] { return !jsonc_variant_deep_merge(value, value, false); },
+        "out of memory",
+        "deep merge snapshot allocation failure must be reported"
+    );
 
     failures += check_failure(
         [&] {

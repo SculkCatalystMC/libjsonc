@@ -391,15 +391,25 @@ public:
          * @param other Object whose members are applied to this object.
          * @param merge_list When true, arrays encountered during recursive merge are unioned; otherwise replaced.
          * @return No value.
+         * @note Null is an ordinary value. The source is copied before mutation.
          */
-        void merge_patch(const basic_object& other, bool merge_list = false);
+        void deep_merge(const basic_object& other, bool merge_list = false);
         /**
          * Merge members from a JSON value.
          * @param other Value that must contain an object.
          * @param merge_list When true, arrays encountered during recursive merge are unioned; otherwise replaced.
          * @return Success, or a configured error if @p other is not an object.
          */
-        JSONC_RESULT(void) merge_patch(const basic_jsonc& other, bool merge_list = false);
+        JSONC_RESULT(void) deep_merge(const basic_jsonc& other, bool merge_list = false);
+
+        /**
+         * Apply an RFC 7396 object patch; null members remove keys.
+         * @note Existing key comments are retained unless the key is deleted; patch key comments are not merged.
+         * The patch is copied before mutation.
+         */
+        void merge_patch(const basic_object& patch);
+        /** Apply an object patch, reporting a type error if patch is not an object. */
+        JSONC_RESULT(void) merge_patch(const basic_jsonc& patch);
 
         /**
          * Copy key comments for matching members from another object.
@@ -878,13 +888,13 @@ public:
          * @return No value.
          * @note Equality uses basic_jsonc value equality; comments are not considered.
          */
-        void merge_patch(const basic_array& other);
+        void deep_merge(const basic_array& other);
         /**
          * Merge values from a JSON value.
          * @param other Value that must contain an array.
          * @return Success, or a configured error if @p other is not an array.
          */
-        JSONC_RESULT(void) merge_patch(const basic_jsonc& other);
+        JSONC_RESULT(void) deep_merge(const basic_jsonc& other);
 
         /**
          * Copy comments for equal elements from another array.
@@ -1898,12 +1908,23 @@ public:
     [[nodiscard]] const_reverse_iterator crend() const noexcept;
 
     /**
-     * Apply a merge patch from another value.
+     * Recursively merge values, retaining null members as values.
      * @param other Value to merge.
      * @param merge_list If true and both values are arrays, append unique elements; otherwise arrays are replaced.
      * @return No value; if object/array merge conditions do not apply, this value is replaced by @p other.
+     * @note Object and key comments on recursively merged targets are retained; replacement copies source comments.
+     * Source object/key comments are not merged into existing objects. Source is copied before mutation.
      */
-    void merge_patch(const basic_jsonc& other, bool merge_list = false);
+    void deep_merge(const basic_jsonc& other, bool merge_list = false);
+    /**
+     * Apply an RFC 7396 JSON Merge Patch.
+     * @param patch Object members are applied recursively; null members delete keys.
+     * Non-object patches replace the entire value, including arrays and null.
+     * @note Object patches preserve existing object and key comments; patch key and
+     * object comments are not merged. Replaced values carry the patch's comments.
+     * The patch is copied before mutation, including when it aliases this value.
+     */
+    void merge_patch(const basic_jsonc& patch);
     /**
      * Copy comments from another value and merge nested comments.
      * @param other Source value. Matching object/array contents have their comments merged recursively.
@@ -2402,6 +2423,8 @@ public:
     static std::optional<basic_jsonc> from_any_number(std::string_view view, bool float_keep_precision = false);
 
 private:
+    void deep_merge_impl(const basic_jsonc& other, bool merge_list);
+    void merge_patch_impl(const basic_jsonc& patch);
     friend class basic_object;
     friend class basic_array;
     friend class serialization_writer;

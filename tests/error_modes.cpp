@@ -212,6 +212,136 @@ std::string dump_text(const T& value, Args... args) {
 #endif
 }
 
+template <typename Json>
+std::optional<Json> parse_test_value(std::string_view text) {
+#ifdef JSONC_NO_EXCEPTION
+    auto result = Json::parse_full(text);
+    if (!result) { return std::nullopt; }
+    return std::move(*result);
+#else
+    return Json::parse_full(text);
+#endif
+}
+
+template <typename Json>
+int check_merge_operations() {
+    struct patch_case {
+        std::string_view target;
+        std::string_view patch;
+        std::string_view expected;
+    };
+    constexpr patch_case cases[] = {
+        {R"({"a":"b"})",       R"({"a":"c"})",                 R"({"a":"c"})"    },
+        {R"({"a":"b"})",       R"({"a":null})",                R"({})"           },
+        {R"({"a":"b"})",       R"({"b":null})",                R"({"a":"b"})"    },
+        {R"({"a":{"b":"c"}})", R"({"a":{"b":null,"c":1}})",    R"({"a":{"c":1}})"},
+        {R"({"a":[1,2]})",     R"({"a":[2,3]})",               R"({"a":[2,3]})"  },
+        {R"({"a":1})",         R"([1,2])",                     R"([1,2])"        },
+        {R"({"a":1})",         "null",                         "null"            },
+        {"1",                  R"({"a":null,"b":{"c":null}})", R"({"b":{}})"     },
+        {R"({"a":[1,2]})",     R"({"a":{}})",                  R"({"a":{}})"     },
+    };
+    int failures = 0;
+    for (const auto& test : cases) {
+        auto value     = parse_test_value<Json>(test.target);
+        auto patch     = parse_test_value<Json>(test.patch);
+        auto expected  = parse_test_value<Json>(test.expected);
+        failures      += check(value && patch && expected, "merge patch test values must parse");
+        if (!value || !patch || !expected) { continue; }
+        value->merge_patch(*patch);
+        failures += check(*value == *expected, "RFC 7396 merge patch result must match");
+    }
+
+    auto value     = parse_test_value<Json>(R"({"a":[1,2],"b":1})");
+    auto patch     = parse_test_value<Json>(R"({"a":[2,3],"b":null})");
+    auto expected  = parse_test_value<Json>(R"({"a":[1,2,3],"b":null})");
+    failures      += check(value && patch && expected, "deep merge test values must parse");
+    if (value && patch && expected) {
+        value->deep_merge(*patch, true);
+        failures += check(*value == *expected, "deep merge must retain null and union arrays when requested");
+    }
+    value    = parse_test_value<Json>(R"({"a":[1,2]})");
+    patch    = parse_test_value<Json>(R"({"a":[2,3]})");
+    expected = parse_test_value<Json>(R"({"a":[2,3]})");
+    if (value && patch && expected) {
+        value->deep_merge(*patch);
+        failures += check(*value == *expected, "deep merge must replace arrays by default");
+    } else {
+        failures += check(false, "deep merge test values must parse");
+    }
+    value    = parse_test_value<Json>(R"({"a":null,"b":{"c":null,"d":1}})");
+    expected = parse_test_value<Json>(R"({"b":{"d":1}})");
+    if (value && expected) {
+        value->merge_patch(*value);
+        failures += check(*value == *expected, "self merge patch must use an unchanged source snapshot");
+        value->deep_merge(*value, true);
+        failures += check(*value == *expected, "self deep merge must preserve the value");
+    } else {
+        failures += check(false, "self merge test values must parse");
+    }
+
+    typename Json::object_type object;
+    object["nested"] = Json::object({
+        {"nested", nullptr},
+        {"added",  3      }
+    });
+#ifdef JSONC_USE_EXPECTED
+    failures += check(object.merge_patch(object["nested"]).has_value(), "aliased object patch must succeed");
+#else
+    object.merge_patch(object["nested"]);
+#endif
+    failures         += check(!object.contains("nested") && object.contains("added"), "object patch may be stored inside its destination");
+    object["nested"]  = Json::object({
+        {"added", 4},
+        {"new",   5}
+    });
+#ifdef JSONC_USE_EXPECTED
+    failures += check(object.deep_merge(object["nested"]).has_value(), "aliased object deep merge must succeed");
+#else
+    object.deep_merge(object["nested"]);
+#endif
+    failures += check(object.contains("nested") && object.contains("new"), "deep merge source may be stored inside its destination");
+#if !defined(JSONC_NO_EXCEPTION) || defined(JSONC_USE_EXPECTED)
+    failures += check_diagnostic([&] { return object.merge_patch(Json(1)); }, {"Type must be an object"});
+    failures += check_diagnostic([&] { return object.deep_merge(Json(1)); }, {"Type must be an object"});
+#endif
+    typename Json::array_type array = {1, 2};
+    typename Json::array_type extra = {2, 3};
+    array.deep_merge(extra);
+    failures += check(array.size() == 3, "array deep merge must append unique elements");
+
+    if constexpr (requires(typename Json::object_type& obj) { obj.add_key_before_comment("a", "note"); }) {
+        typename Json::object_type comments;
+        comments["keep"]   = 1;
+        comments["remove"] = 2;
+        comments.add_key_before_comment("keep", "keep key");
+        comments.add_key_before_comment("remove", "remove key");
+        comments["keep"].before_comments() = {"old value"};
+        Json commented                     = comments;
+        commented.before_comments()        = {"root"};
+        typename Json::object_type patch_comments;
+        patch_comments["keep"]                   = 3;
+        patch_comments["keep"].before_comments() = {"new value"};
+        patch_comments["remove"]                 = nullptr;
+        patch_comments.add_key_before_comment("keep", "patch key");
+        Json comment_patch              = patch_comments;
+        comment_patch.before_comments() = {"patch root"};
+        commented.merge_patch(comment_patch);
+        const auto rendered  = dump_text(commented, -1, false, false);
+        failures            += check(
+            rendered.find("root") != std::string::npos && rendered.find("keep key") != std::string::npos
+                && rendered.find("new value") != std::string::npos,
+            "object patch must preserve target comments and copy replacement value comments"
+        );
+        failures += check(
+            rendered.find("patch root") == std::string::npos && rendered.find("patch key") == std::string::npos
+                && rendered.find("remove key") == std::string::npos && rendered.find("old value") == std::string::npos,
+            "object patch must remove deleted and replaced comments without merging patch object comments"
+        );
+    }
+    return failures;
+}
+
 #ifndef JSONC_NO_EXCEPTION
 template <typename F>
 int check_allocation_failure(F&& operation, const char* message) {
@@ -1083,6 +1213,10 @@ int main(int argc, char** argv) {
     failures += check_objects<sculk::jsonc::ordered_jsonc>(true);
     failures += check_objects<sculk::jsonc::jsonc>(false);
     failures += check_order_conversion();
+    failures += check_merge_operations<sculk::jsonc::ordered_json>();
+    failures += check_merge_operations<sculk::jsonc::json>();
+    failures += check_merge_operations<sculk::jsonc::ordered_jsonc>();
+    failures += check_merge_operations<sculk::jsonc::jsonc>();
 #ifndef JSONC_NO_EXCEPTION
     failures += check_allocation_exceptions();
 #endif

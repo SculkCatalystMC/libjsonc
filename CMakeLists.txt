@@ -17,7 +17,7 @@ add_compile_options(
 	$<$<COMPILE_LANG_AND_ID:CXX,AppleClang,GNU>:-Wsign-conversion>
 )
 
-option(JSONC_BUILD_C_API "Build the compiled C API library" ON)
+option(JSONC_BUILD_C_API "Build the compiled C API library" OFF)
 option(JSONC_BUILD_SHARED_LIBRARY "Build the C API as a shared library" OFF)
 option(JSONC_ENABLE_TEST "Build the test executable" OFF)
 option(JSONC_NO_EXCEPTION "Enable JSONC_NO_EXCEPTION macro" OFF)

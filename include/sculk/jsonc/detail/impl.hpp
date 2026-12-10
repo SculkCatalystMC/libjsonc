@@ -569,20 +569,46 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::crend() const noe
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::merge_patch(const basic_object& other, bool merge_list) {
-    for (const auto& [key, val] : other) { operator[](key).merge_patch(val, merge_list); }
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::deep_merge(const basic_object& other, bool merge_list) {
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): the source may alias the destination.
+    const basic_object source(other);
+    for (const auto& [key, val] : source) { operator[](key).deep_merge_impl(val, merge_list); }
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::merge_patch(
+inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::deep_merge(
     const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& other,
     bool                                                   merge_list
 ) {
     if (auto* rhs = std::get_if<basic_object>(&other.storage_)) {
-        merge_patch(*rhs, merge_list);
+        deep_merge(*rhs, merge_list);
         return JSONC_DETAIL_MAKE_VOID_RESULT();
     }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", other.type_name()));
+}
+
+template <bool JsoncIsOrdered, bool JsoncAllowComments>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::merge_patch(const basic_object& patch) {
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): the patch may alias the destination.
+    const basic_object source(patch);
+    for (const auto& [key, value] : source) {
+        if (value.is_null()) {
+            erase(key);
+        } else {
+            operator[](key).merge_patch_impl(value);
+        }
+    }
+}
+
+template <bool JsoncIsOrdered, bool JsoncAllowComments>
+inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::merge_patch(
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& patch
+) {
+    if (auto* rhs = std::get_if<basic_object>(&patch.storage_)) {
+        merge_patch(*rhs);
+        return JSONC_DETAIL_MAKE_VOID_RESULT();
+    }
+    JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", patch.type_name()));
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
@@ -633,8 +659,9 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::opera
             const auto it = other.storage_.find(entry.first);
             return it != other.storage_.end() && entry.second == it->second;
         });
+    } else {
+        return storage_ == other.storage_;
     }
-    return storage_ == other.storage_;
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
@@ -858,9 +885,11 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::crend() const noex
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::merge_patch(const basic_array& other) {
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::deep_merge(const basic_array& other) {
     if (other.empty()) { return; }
-    for (const auto& val : other.storage_) {
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): appending can invalidate an aliased source.
+    const basic_array source(other);
+    for (const auto& val : source.storage_) {
         bool exist = false;
         for (const auto& tag : storage_) {
             if (tag == val) {
@@ -873,11 +902,11 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::merge_
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::merge_patch(
+inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::deep_merge(
     const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& other
 ) {
     if (auto* rhs = std::get_if<basic_array>(&other.storage_)) {
-        merge_patch(*rhs);
+        deep_merge(*rhs);
         return JSONC_DETAIL_MAKE_VOID_RESULT();
     }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an array, but is {}", other.type_name()));
@@ -1801,22 +1830,46 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::crend() const noexcept {
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::merge_patch(const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& other, bool merge_list) {
-    if (is_object() && other.is_object()) {
-#ifdef JSONC_USE_EXPECTED
-        as<basic_object>()->get().merge_patch(other.as<basic_object>()->get(), merge_list);
-#else
-        as<basic_object>().merge_patch(other.as<basic_object>(), merge_list);
-#endif
-    } else if (is_array() && other.is_array() && merge_list) {
-#ifdef JSONC_USE_EXPECTED
-        as<basic_array>()->get().merge_patch(other.as<basic_array>()->get());
-#else
-        as<basic_array>().merge_patch(other.as<basic_array>());
-#endif
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::deep_merge(const basic_jsonc& other, bool merge_list) {
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): the source may alias the destination.
+    const basic_jsonc source(other);
+    deep_merge_impl(source, merge_list);
+}
+
+template <bool JsoncIsOrdered, bool JsoncAllowComments>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::deep_merge_impl(const basic_jsonc& other, bool merge_list) {
+    if (auto* target = std::get_if<basic_object>(&storage_); target && other.is_object()) {
+        const auto& source = std::get<basic_object>(other.storage_);
+        for (const auto& [key, value] : source) { (*target)[key].deep_merge_impl(value, merge_list); }
+    } else if (auto* array = std::get_if<basic_array>(&storage_); array && other.is_array() && merge_list) {
+        array->deep_merge(std::get<basic_array>(other.storage_));
     } else {
         operator=(other);
+    }
+}
+
+template <bool JsoncIsOrdered, bool JsoncAllowComments>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::merge_patch(const basic_jsonc& patch) {
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): the patch may alias the destination.
+    const basic_jsonc source(patch);
+    merge_patch_impl(source);
+}
+
+template <bool JsoncIsOrdered, bool JsoncAllowComments>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::merge_patch_impl(const basic_jsonc& patch) {
+    const auto* source = std::get_if<basic_object>(&patch.storage_);
+    if (!source) {
+        operator=(patch);
+        return;
+    }
+    if (!is_object()) { storage_ = basic_object{}; }
+    auto& target = std::get<basic_object>(storage_);
+    for (const auto& [key, value] : *source) {
+        if (value.is_null()) {
+            target.erase(key);
+        } else {
+            target[key].merge_patch_impl(value);
+        }
     }
 }
 

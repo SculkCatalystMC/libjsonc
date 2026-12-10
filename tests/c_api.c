@@ -109,6 +109,36 @@ int main(void) {
     );
     failures += check(strcmp(jsonc_get_last_error(), "trailing input after JSONC value") == 0, "strict parse must report unconsumed input");
 
+    jsonc_variant_t merge_target  = jsonc_parse_content_strict("{\"a\":1,\"b\":[1,2]}", false);
+    jsonc_variant_t merge_source  = jsonc_parse_content_strict("{\"a\":null,\"b\":[2,3]}", false);
+    failures                     += check(merge_target != NULL && merge_source != NULL, "merge operands must parse");
+    if (merge_target != NULL && merge_source != NULL) {
+        char merge_output[128] = {0};
+        jsonc_variant_dump(merge_target, NULL, 0, -1, false, true, true);
+        failures += check(jsonc_variant_deep_merge(merge_target, merge_source, true), "C deep merge must succeed");
+        jsonc_variant_dump(merge_target, merge_output, sizeof(merge_output), -1, false, true, true);
+        failures += check(strcmp(merge_output, "{\"a\":null,\"b\":[1,2,3]}") == 0, "C deep merge must preserve null and union arrays");
+        failures += check(jsonc_variant_merge_patch(merge_target, merge_source), "C merge patch must succeed");
+        jsonc_variant_dump(merge_target, merge_output, sizeof(merge_output), -1, false, true, true);
+        failures += check(strcmp(merge_output, "{\"b\":[2,3]}") == 0, "C merge patch must remove null keys and replace arrays");
+    }
+    if (merge_target != NULL) { jsonc_free_type_variant(merge_target); }
+    if (merge_source != NULL) { jsonc_free_type_variant(merge_source); }
+
+    merge_target  = jsonc_parse_content_strict("{\"nested\":{\"nested\":null,\"value\":1}}", false);
+    failures     += check(merge_target != NULL, "aliased merge source must parse");
+    if (merge_target != NULL) {
+        jsonc_variant_t nested  = jsonc_object_get_variant_n(jsonc_variant_as_object(merge_target), "nested", 6);
+        failures               += check(nested != NULL, "aliased merge source must be accessible");
+        if (nested != NULL) {
+            char merge_output[128]  = {0};
+            failures               += check(jsonc_variant_merge_patch(merge_target, nested), "aliased C merge patch must succeed");
+            jsonc_variant_dump(merge_target, merge_output, sizeof(merge_output), -1, false, true, true);
+            failures += check(strcmp(merge_output, "{\"value\":1}") == 0, "aliased C patch must use a source snapshot");
+        }
+        jsonc_free_type_variant(merge_target);
+    }
+
     const char*     precise_scientific  = "1.2345678901234567890123456789012345678901234567890123456789e2";
     jsonc_variant_t precise_value       = jsonc_parse_content_strict(precise_scientific, false);
     failures                           += check(precise_value != NULL, "high-precision scientific number must parse through C API");

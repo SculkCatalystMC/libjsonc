@@ -472,6 +472,20 @@ size_t jsonc_variant_get_comments_after(jsonc_variant_t handle, char* data, size
 }
 JSONC_CATCH(SIZE_MAX)
 
+bool jsonc_variant_merge_patch(jsonc_variant_t lhs, jsonc_variant_t rhs) JSONC_TRY {
+    invalidate_dump_cache();
+    as_variant(lhs)->merge_patch(*as_variant(rhs));
+    return true;
+}
+JSONC_CATCH(false)
+
+bool jsonc_variant_deep_merge(jsonc_variant_t lhs, jsonc_variant_t rhs, bool merge_list) JSONC_TRY {
+    invalidate_dump_cache();
+    as_variant(lhs)->deep_merge(*as_variant(rhs), merge_list);
+    return true;
+}
+JSONC_CATCH(false)
+
 void jsonc_variant_merge_comments(jsonc_variant_t lhs, jsonc_variant_t rhs) JSONC_TRY {
     invalidate_dump_cache();
     as_variant(lhs)->merge_comments(*as_variant(rhs));

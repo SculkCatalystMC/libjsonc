@@ -59,6 +59,22 @@ libjsonc 是一个面向 C++23 的 JSON with Comments 库。
 往返数值一致；C API 解析也启用该策略。这不意味着二进制浮点精确表示原数，
 也不提供任意精度算术。
 
+## 合并值
+
+`value.merge_patch(patch)` 遵循 [RFC 7396](https://www.rfc-editor.org/rfc/rfc7396)：
+对象补丁递归更新成员，补丁中的 `null` 成员会删除对应键；目标不是对象时先将其视为
+空对象。非对象补丁（包括数组和 `null`）会整体替换目标。
+
+`value.deep_merge(other, merge_list)` 则递归覆盖对象，将 `null` 当作普通值。数组默认
+整体替换；`merge_list=true` 时只追加尚不存在的元素（按 JSON 值相等性判断）。
+两个方法都会修改目标，并在修改前复制来源，因此支持来源与目标重叠。分配失败时目标
+可能已经部分合并。
+
+对于 JSONC，递归合并的对象保留目标的值注释和键注释，不合并来源的对象及键注释；
+删除键时其注释一并删除，被替换的值使用来源的值注释。需要转移注释时可另用
+`merge_comments`。C API 提供 `jsonc_variant_merge_patch` 和
+`jsonc_variant_deep_merge`，失败时返回 `false` 并设置最后错误。
+
 ## 🛡️ 错误处理
 
 库支持三种错误处理方式：
@@ -138,11 +154,14 @@ cmake -S . -B build-shared -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=O
 cmake --build build-shared --config Release
 ```
 
-### 🧱 仅生成头文件目标
+### 🧱 默认纯头文件配置
 
 ```bash
-cmake -S . -B build-header -DJSONC_BUILD_C_API=OFF -DJSONC_ENABLE_TEST=OFF
+cmake -S . -B build-header
 ```
+
+默认情况下，CMake 仅提供使用异常处理的纯头文件 C++ 目标，不构建 C API、测试或基准。
+已有构建目录会保留缓存中的选项；如需改变，请使用新的构建目录或显式设置选项。
 
 ### 🧪 构建测试可执行文件
 
@@ -588,9 +607,9 @@ nlohmann/json 版本为 v3.11.3。每组均以该次运行的 nlohmann 测量值
 项目构建默认启用有符号与无符号转换警告（GCC/Clang 使用 `-Wsign-conversion`，
 MSVC 使用 C4365）。该选项不会传递给 `libjsonc::libjsonc` 的使用方。
 
-- `JSONC_BUILD_C_API=ON|OFF`：是否构建编译型 C API 库。
+- `JSONC_BUILD_C_API=ON|OFF`：是否构建编译型 C API 库，默认关闭。
 - `JSONC_BUILD_SHARED_LIBRARY=ON|OFF`：启用时将 C API 构建为动态库，否则构建为静态库。
-- `JSONC_ENABLE_TEST=ON|OFF`：启用示例目标 `libjsonc_example` 和错误处理测试。
+- `JSONC_ENABLE_TEST=ON|OFF`：启用示例目标 `libjsonc_example` 和错误处理测试，默认关闭。
 - `JSONC_BUILD_JSON_COMPARISON_BENCHMARK=ON|OFF`：构建可选的 nlohmann/json 对照基准，默认关闭。
 - `JSONC_USE_TSL_ORDERED_MAP=ON|OFF`：启用通过 CMake FetchContent 引入的 `tsl::ordered_map`；默认为 `OFF`，使用内置有序映射。
 - `JSONC_MAX_PARSE_DEPTH`：解析数组和对象的初始最大嵌套深度，必须为正整数，默认为 128。不使用 CMake 的纯头文件项目应在包含头文件前定义宏，并在所有翻译单元中保持一致；预编译 C API 的初始值由库的构建配置决定。
