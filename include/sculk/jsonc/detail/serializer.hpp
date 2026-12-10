@@ -16,9 +16,10 @@ namespace sculk::jsonc::inline abi_v2_0_0::detail {
 template <bool TryDump>
 using dump_result_t = std::conditional_t<TryDump, std::optional<std::string>, JSONC_RESULT(std::string)>;
 
-[[nodiscard]] inline bool valid_utf8(std::string_view text) noexcept {
+[[nodiscard]] inline std::size_t invalid_utf8_offset(std::string_view text) noexcept {
     std::size_t pos = 0;
     while (pos < text.size()) {
+        const auto start = pos;
         const auto first = static_cast<std::uint8_t>(text[pos++]);
         if (first < 0x80) { continue; }
 
@@ -38,18 +39,20 @@ using dump_result_t = std::conditional_t<TryDump, std::optional<std::string>, JS
             codepoint = first & 0x07u;
             minimum   = 0x10000;
         } else {
-            return false;
+            return start;
         }
-        if (count > text.size() - pos) { return false; }
+        if (count > text.size() - pos) { return start; }
         for (std::size_t i = 0; i < count; ++i) {
             const auto next = static_cast<std::uint8_t>(text[pos++]);
-            if ((next & 0xC0u) != 0x80u) { return false; }
+            if ((next & 0xC0u) != 0x80u) { return pos - 1; }
             codepoint = (codepoint << 6u) | (next & 0x3Fu);
         }
-        if (codepoint < minimum || codepoint > 0x10FFFF || (codepoint >= 0xD800 && codepoint <= 0xDFFF)) { return false; }
+        if (codepoint < minimum || codepoint > 0x10FFFF || (codepoint >= 0xD800 && codepoint <= 0xDFFF)) { return start; }
     }
-    return true;
+    return text.size();
 }
+
+[[nodiscard]] inline bool valid_utf8(std::string_view text) noexcept { return invalid_utf8_offset(text) == text.size(); }
 
 class serialization_writer {
     std::string& output_;
@@ -59,6 +62,8 @@ class serialization_writer {
     bool         ensure_ascii_;
     bool         ignore_comments_;
     bool         multi_line_comments_format_;
+    std::size_t  invalid_byte_ = 0;
+    bool         invalid_key_  = false;
 
     // Prefix represents indentation previously inserted after each newline by ancestor containers.
     void append(std::string_view text, std::size_t prefix) {
@@ -127,8 +132,15 @@ class serialization_writer {
         }
     }
 
-    bool write_string(const std::string& text) {
-        if (ensure_ascii_ && !valid_utf8(text)) { return false; }
+    bool write_string(const std::string& text, bool is_key = false) {
+        if (ensure_ascii_) {
+            const auto offset = invalid_utf8_offset(text);
+            if (offset != text.size()) {
+                invalid_byte_ = offset;
+                invalid_key_  = is_key;
+                return false;
+            }
+        }
         output_.push_back('"');
         std::size_t pos = 0;
         while (pos < text.size()) {
@@ -239,7 +251,7 @@ class serialization_writer {
                     if (line_feed_) { append(indent_space_, prefix); }
                 }
             }
-            if (!write_string(key)) { return false; }
+            if (!write_string(key, true)) { return false; }
             if constexpr (A) {
                 if (comments && !comments->after_comments_.empty()) {
                     if (line_feed_) { append_char(' ', prefix); }
@@ -271,6 +283,14 @@ class serialization_writer {
     }
 
 public:
+    [[nodiscard]] std::string error_message() const {
+        return std::format(
+            "invalid UTF-8 in {} at byte offset {} (ensure_ascii is enabled)",
+            invalid_key_ ? "object key" : "string value",
+            invalid_byte_
+        );
+    }
+
     serialization_writer(std::string& output, bool ensure_ascii, int indent, bool ignore_comments, bool multi_line_comments_format)
     : output_(output),
       indent_(indent),
@@ -325,7 +345,7 @@ inline dump_result_t<TryDump> dump_typed(const T& value, bool ensure_ascii, int 
         if constexpr (TryDump) {
             return std::nullopt;
         } else {
-            JSONC_DETAIL_SERIALIZATION_ERROR("invalid UTF-8 during serialization");
+            JSONC_DETAIL_SERIALIZATION_ERROR(writer.error_message());
         }
     }
     return result;

@@ -30,7 +30,7 @@ int main() {
 #ifdef JSONC_USE_EXPECTED
     auto res = sculk::jsonc::ordered_json::parse(content, false, true);
     if (!res) {
-        std::cerr << res.error().mErrorInfo << '\n';
+        std::cerr << res.error().message() << '\n';
         return 1;
     }
     auto json              = *res;
@@ -46,14 +46,14 @@ int main() {
     auto& new_map          = json["new_map"]->get();
     auto  new_map_items    = new_map.items();
     if (!new_map_items) {
-        std::cerr << new_map_items.error().mErrorInfo << '\n';
+        std::cerr << new_map_items.error().message() << '\n';
         return 1;
     }
     std::map<std::string, int> map      = json["new_map"]->get();
     auto                       vec      = *json["new_vec"]->get().get<std::vector<int>>();
     auto                       rendered = json.dump();
     if (!rendered) {
-        std::cerr << rendered.error().mErrorInfo << '\n';
+        std::cerr << rendered.error().message() << '\n';
         return 1;
     }
     JSONC_PRINTLN("{}", *rendered);

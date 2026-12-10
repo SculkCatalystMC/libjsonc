@@ -121,7 +121,7 @@ size_t copy_comments(char* data, size_t length, const std::vector<std::string>& 
 template <typename T>
 T result_or(std::expected<T, sculk::jsonc::detail::ErrorInfo> result, T fallback) {
     if (!result) {
-        ErrorManager::instance().setLastError(result.error().mErrorInfo);
+        ErrorManager::instance().setLastError(result.error().message());
         return fallback;
     }
     return std::move(*result);
@@ -130,7 +130,7 @@ T result_or(std::expected<T, sculk::jsonc::detail::ErrorInfo> result, T fallback
 template <typename T>
 T* result_pointer(std::expected<std::reference_wrapper<T>, sculk::jsonc::detail::ErrorInfo> result) {
     if (!result) {
-        ErrorManager::instance().setLastError(result.error().mErrorInfo);
+        ErrorManager::instance().setLastError(result.error().message());
         return nullptr;
     }
     return &result->get();
@@ -138,7 +138,7 @@ T* result_pointer(std::expected<std::reference_wrapper<T>, sculk::jsonc::detail:
 
 size_t copy_result(char* data, size_t length, sculk::jsonc::detail::Result<std::string> result) {
     if (!result) {
-        ErrorManager::instance().setLastError(result.error().mErrorInfo);
+        ErrorManager::instance().setLastError(result.error().message());
         return SIZE_MAX;
     }
     return copy_string(data, length, *result);
@@ -146,7 +146,7 @@ size_t copy_result(char* data, size_t length, sculk::jsonc::detail::Result<std::
 
 size_t copy_result(char* data, size_t length, sculk::jsonc::detail::Result<std::string_view> result) {
     if (!result) {
-        ErrorManager::instance().setLastError(result.error().mErrorInfo);
+        ErrorManager::instance().setLastError(result.error().message());
         return SIZE_MAX;
     }
     return copy_string(data, length, *result);
@@ -271,7 +271,7 @@ size_t dump_to_buffer(
     dump_cache.reset();
     auto text = value->dump(indent, ensure_ascii, ignore_comments, multi_line_comments_format);
     if (!text) {
-        ErrorManager::instance().setLastError(text.error().mErrorInfo);
+        ErrorManager::instance().setLastError(text.error().message());
         return SIZE_MAX;
     }
     if (key.generation != UINT64_MAX && (data == nullptr || length <= text->size())) {
@@ -317,17 +317,23 @@ jsonc_variant_t parse_content_impl(std::string_view content, bool allow_trailing
         if (parsed == nullptr) { ErrorManager::instance().setLastError("out of memory"); }
         return as_handle(parsed);
     }
-    ErrorManager::instance().setLastError(result.error().mErrorInfo);
+    ErrorManager::instance().setLastError(result.error().message());
     return nullptr;
 }
 JSONC_CATCH(nullptr)
 
 jsonc_variant_t parse_content_strict_impl(std::string_view content, bool allow_trailing_comma) JSONC_TRY {
     auto remaining = content;
-    auto result =
-        sculk::jsonc::detail::parse_basic_jsonc<true, true>(remaining, allow_trailing_comma, false, true, 0, sculk::jsonc::get_max_parse_depth());
+    auto result    = sculk::jsonc::detail::parse_basic_jsonc<true, true>(
+        remaining,
+        allow_trailing_comma,
+        false,
+        true,
+        0,
+        {remaining, sculk::jsonc::get_max_parse_depth()}
+    );
     if (!result) {
-        ErrorManager::instance().setLastError(result.error().mErrorInfo);
+        ErrorManager::instance().setLastError(result.error().message());
         return nullptr;
     }
     if (!remaining.empty()) {

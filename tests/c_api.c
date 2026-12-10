@@ -110,8 +110,10 @@ int main(void) {
     failures += check(strcmp(jsonc_get_last_error(), "trailing input after JSONC value") == 0, "strict parse must report unconsumed input");
 
     failures += check(jsonc_parse_content("{\"a\":[0,{\"b\":\"\\uZZZZ\"}]}", false) == NULL, "invalid nested Unicode must fail");
-    failures +=
-        check(strcmp(jsonc_get_last_error(), "jsonc parse error: invalid code point") == 0, "nested parse failure must preserve its diagnostic");
+    failures += check(
+        strstr(jsonc_get_last_error(), "byte offset 16") != NULL && strstr(jsonc_get_last_error(), "expected four hexadecimal digits") != NULL,
+        "nested parse failure must preserve its location and diagnostic"
+    );
 
     jsonc_variant_t value  = jsonc_parse_content("{\"a\":1,\"b\":2}", false);
     failures              += check(value != NULL, "valid input must parse");

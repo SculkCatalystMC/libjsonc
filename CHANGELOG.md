@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Add precise byte/line/column parse diagnostics, preserve nested comment and Unicode errors, and report types, keys, bounds, and invalid UTF-8 locations in C++ errors.
+- Make detailed expected error fields private; use `code()` and `message()` to access them.
 - Rewrite the C API and add access to parsing errors.
 - Add exception-control options and use `long double` for floating-point values.
 - Add a macOS `charconv` fallback.

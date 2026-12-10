@@ -11,10 +11,39 @@
 #include "serializer.hpp"
 #include "type.hpp"
 #include <algorithm>
+#include <climits>
 #include <limits>
 #include <ranges>
 
 namespace sculk::jsonc::inline abi_v2_0_0::detail {
+
+template <typename T, typename Json>
+std::string diagnostic_type_name() {
+    if constexpr (std::same_as<T, std::monostate>) {
+        return "null";
+    } else if constexpr (std::same_as<T, bool>) {
+        return "boolean";
+    } else if constexpr (std::is_integral_v<T>) {
+        return std::format("{} {}-bit integer", std::is_signed_v<T> ? "signed" : "unsigned", sizeof(T) * CHAR_BIT);
+    } else if constexpr (std::is_floating_point_v<T>) {
+        return std::format("{}-bit floating point", sizeof(T) * CHAR_BIT);
+    } else if constexpr (std::same_as<T, basic_big_integer>) {
+        return "big integer";
+    } else if constexpr (std::same_as<T, basic_high_precision_float>) {
+        return "high-precision float";
+    } else if constexpr (std::is_convertible_v<T, std::string>) {
+        return "string";
+    } else if constexpr (std::same_as<T, typename Json::object_type> || is_object_like<T>) {
+        return "object";
+    } else {
+        return "array";
+    }
+}
+
+template <typename T, typename Json>
+std::string diagnostic_conversion_error(std::string_view operation, std::string_view actual) {
+    return std::format("{}: expected {}; actual type is {}", operation, diagnostic_type_name<T, Json>(), actual);
+}
 
 inline std::vector<std::string> split_comments(std::string_view comment) {
     std::vector<std::string> result{};
@@ -51,7 +80,7 @@ inline JSONC_RESULT(const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basi
 ) const {
     auto res = storage_.find(index);
     if (res != storage_.end()) { return JSONC_DETAIL_MAKE_RESULT(res->second); }
-    JSONC_DETAIL_KEY_ERROR(std::format("Invalid key: {}", index));
+    JSONC_DETAIL_KEY_ERROR(std::format("object key {} was not found", diagnostic_quote(index)));
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
@@ -60,7 +89,7 @@ inline JSONC_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basic_json
 ) {
     auto res = storage_.find(index);
     if (res != storage_.end()) { return JSONC_DETAIL_MAKE_RESULT(res->second); }
-    JSONC_DETAIL_KEY_ERROR(std::format("Invalid key: {}", index));
+    JSONC_DETAIL_KEY_ERROR(std::format("object key {} was not found", diagnostic_quote(index)));
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
@@ -69,7 +98,7 @@ inline JSONC_RESULT(const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basi
 ) const {
     auto res = storage_.find(index);
     if (res != storage_.end()) { return JSONC_DETAIL_MAKE_RESULT(res->second); }
-    JSONC_DETAIL_KEY_ERROR(std::format("Invalid key: {}", index));
+    JSONC_DETAIL_KEY_ERROR(std::format("object key {} was not found", diagnostic_quote(index)));
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
@@ -209,7 +238,7 @@ inline JSONC_RESULT(const std::vector<std::string>&) basic_jsonc<JsoncIsOrdered,
 {
     auto res = key_comments_.find(index);
     if (res != key_comments_.end()) { return res->second.before_comments_; }
-    JSONC_DETAIL_KEY_ERROR(std::format("Invalid key: {}", index));
+    JSONC_DETAIL_KEY_ERROR(std::format("no before-comment record exists for object key {}", diagnostic_quote(index)));
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
@@ -232,7 +261,7 @@ inline JSONC_RESULT(const std::vector<std::string>&) basic_jsonc<JsoncIsOrdered,
 {
     auto res = key_comments_.find(index);
     if (res != key_comments_.end()) { return res->second.after_comments_; }
-    JSONC_DETAIL_KEY_ERROR(std::format("Invalid key: {}", index));
+    JSONC_DETAIL_KEY_ERROR(std::format("no after-comment record exists for object key {}", diagnostic_quote(index)));
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
@@ -243,7 +272,7 @@ inline JSONC_RESULT(std::vector<std::string>) basic_jsonc<JsoncIsOrdered, JsoncA
 {
     auto res = key_comments_.find(index);
     if (res != key_comments_.end()) { return res->second.before_comments_; }
-    JSONC_DETAIL_KEY_ERROR(std::format("Invalid key: {}", index));
+    JSONC_DETAIL_KEY_ERROR(std::format("no before-comment record exists for object key {}", diagnostic_quote(index)));
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
@@ -254,7 +283,7 @@ inline JSONC_RESULT(std::vector<std::string>) basic_jsonc<JsoncIsOrdered, JsoncA
 {
     auto res = key_comments_.find(index);
     if (res != key_comments_.end()) { return res->second.after_comments_; }
-    JSONC_DETAIL_KEY_ERROR(std::format("Invalid key: {}", index));
+    JSONC_DETAIL_KEY_ERROR(std::format("no after-comment record exists for object key {}", diagnostic_quote(index)));
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
@@ -266,9 +295,16 @@ inline JSONC_RESULT(
     auto res = key_comments_.find(index);
     if (res != key_comments_.end()) {
         if (comment_index < res->second.before_comments_.size()) { return res->second.before_comments_[comment_index]; }
-        JSONC_DETAIL_OUT_OF_RANGE("comment index out of range");
+        JSONC_DETAIL_OUT_OF_RANGE(
+            std::format(
+                "before-comment index {} is out of range for object key {} (count: {})",
+                comment_index,
+                diagnostic_quote(index),
+                res->second.before_comments_.size()
+            )
+        );
     }
-    JSONC_DETAIL_KEY_ERROR(std::format("Invalid key: {}", index));
+    JSONC_DETAIL_KEY_ERROR(std::format("no before-comment record exists for object key {}", diagnostic_quote(index)));
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
@@ -280,9 +316,16 @@ inline JSONC_RESULT(
     auto res = key_comments_.find(index);
     if (res != key_comments_.end()) {
         if (comment_index < res->second.after_comments_.size()) { return res->second.after_comments_[comment_index]; }
-        JSONC_DETAIL_OUT_OF_RANGE("comment index out of range");
+        JSONC_DETAIL_OUT_OF_RANGE(
+            std::format(
+                "after-comment index {} is out of range for object key {} (count: {})",
+                comment_index,
+                diagnostic_quote(index),
+                res->second.after_comments_.size()
+            )
+        );
     }
-    JSONC_DETAIL_KEY_ERROR(std::format("Invalid key: {}", index));
+    JSONC_DETAIL_KEY_ERROR(std::format("no after-comment record exists for object key {}", diagnostic_quote(index)));
 }
 
 
@@ -626,7 +669,7 @@ inline constexpr JSONC_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) 
     std::size_t index
 ) {
     if (index < storage_.size()) { return JSONC_DETAIL_MAKE_RESULT(storage_[index]); }
-    JSONC_DETAIL_OUT_OF_RANGE("Index out of range");
+    JSONC_DETAIL_OUT_OF_RANGE(std::format("array index {} is out of range (size: {})", index, storage_.size()));
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
@@ -634,7 +677,7 @@ inline constexpr JSONC_RESULT(
     const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&
 ) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::at(std::size_t index) const {
     if (index < storage_.size()) { return JSONC_DETAIL_MAKE_RESULT(storage_[index]); }
-    JSONC_DETAIL_OUT_OF_RANGE("Index out of range");
+    JSONC_DETAIL_OUT_OF_RANGE(std::format("array index {} is out of range (size: {})", index, storage_.size()));
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
@@ -1035,7 +1078,7 @@ inline constexpr std::string_view basic_jsonc<JsoncIsOrdered, JsoncAllowComments
     case value_type::boolean:
         return "boolean";
     case value_type::number_integer_signed:
-        return "signed inteager";
+        return "signed integer";
     case value_type::number_integer_unsigned:
         return "unsigned integer";
     case value_type::string:
@@ -1047,7 +1090,7 @@ inline constexpr std::string_view basic_jsonc<JsoncIsOrdered, JsoncAllowComments
     case value_type::array:
         return "array";
     case value_type::number_big_integer:
-        return "big inteager";
+        return "big integer";
     case value_type::number_high_precision_float:
         return "high-precision float";
     }
@@ -1250,7 +1293,9 @@ inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator T() c
 #ifdef JSONC_NO_EXCEPTION
                 std::abort();
 #else
-                JSONC_DETAIL_TYPE_ERROR("bad type cast");
+                JSONC_DETAIL_TYPE_ERROR(
+                    (diagnostic_conversion_error<T, basic_jsonc>("numeric conversion", diagnostic_type_name<Type, basic_jsonc>()))
+                );
 #endif
             }
         },
@@ -1266,7 +1311,7 @@ inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator T() c
 #ifdef JSONC_NO_EXCEPTION
     std::abort();
 #else
-    JSONC_DETAIL_TYPE_ERROR("bad type cast");
+    JSONC_DETAIL_TYPE_ERROR((diagnostic_conversion_error<T, basic_jsonc>("string conversion", type_name())));
 #endif
 }
 
@@ -1277,7 +1322,7 @@ inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator T() c
 #ifdef JSONC_NO_EXCEPTION
     std::abort();
 #else
-    JSONC_DETAIL_TYPE_ERROR("bad type cast");
+    JSONC_DETAIL_TYPE_ERROR((diagnostic_conversion_error<T, basic_jsonc>("array conversion", type_name())));
 #endif
 }
 
@@ -1288,7 +1333,7 @@ inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator T() c
 #ifdef JSONC_NO_EXCEPTION
     std::abort();
 #else
-    JSONC_DETAIL_TYPE_ERROR("bad type cast");
+    JSONC_DETAIL_TYPE_ERROR((diagnostic_conversion_error<T, basic_jsonc>("object conversion", type_name())));
 #endif
 }
 
@@ -1410,7 +1455,9 @@ inline JSONC_RESULT(T&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::as() {
                 if constexpr (std::same_as<Type, T>) {
                     return val;
                 } else {
-                    JSONC_DETAIL_TYPE_ERROR("bad type cast");
+                    JSONC_DETAIL_TYPE_ERROR(
+                        (diagnostic_conversion_error<T, basic_jsonc>("as<T>() exact access", diagnostic_type_name<Type, basic_jsonc>()))
+                    );
                 }
             },
             storage_
@@ -1430,7 +1477,9 @@ inline JSONC_RESULT(const T&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::a
                 if constexpr (std::same_as<Type, T>) {
                     return val;
                 } else {
-                    JSONC_DETAIL_TYPE_ERROR("bad type cast");
+                    JSONC_DETAIL_TYPE_ERROR(
+                        (diagnostic_conversion_error<T, basic_jsonc>("as<T>() exact access", diagnostic_type_name<Type, basic_jsonc>()))
+                    );
                 }
             },
             storage_
@@ -1462,7 +1511,9 @@ inline JSONC_RESULT(T) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get() co
                     return static_cast<T>(truncate_high_precision_number<long double>(val.text()));
                 }
             } else {
-                JSONC_DETAIL_TYPE_ERROR("bad type cast");
+                JSONC_DETAIL_TYPE_ERROR(
+                    (diagnostic_conversion_error<T, basic_jsonc>("get<T>() conversion", diagnostic_type_name<Type, basic_jsonc>()))
+                );
             }
         },
         storage_
@@ -1474,21 +1525,21 @@ template <typename T>
     requires std::is_convertible_v<T, std::string>
 inline JSONC_RESULT(T) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get() const {
     if (auto* storage = std::get_if<std::string>(&storage_)) { return *storage; }
-    JSONC_DETAIL_TYPE_ERROR("bad type cast");
+    JSONC_DETAIL_TYPE_ERROR((diagnostic_conversion_error<T, basic_jsonc>("get<T>() conversion", type_name())));
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
 template <is_array_like T>
 inline JSONC_RESULT(T) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get() const {
     if (auto* storage = std::get_if<basic_array>(&storage_)) { return T(storage->begin(), storage->end()); }
-    JSONC_DETAIL_TYPE_ERROR("bad type cast");
+    JSONC_DETAIL_TYPE_ERROR((diagnostic_conversion_error<T, basic_jsonc>("get<T>() conversion", type_name())));
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
 template <is_object_like T>
 inline JSONC_RESULT(T) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get() const {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return T(storage->begin(), storage->end()); }
-    JSONC_DETAIL_TYPE_ERROR("bad type cast");
+    JSONC_DETAIL_TYPE_ERROR((diagnostic_conversion_error<T, basic_jsonc>("get<T>() conversion", type_name())));
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
@@ -1570,7 +1621,7 @@ inline JSONC_RESULT(const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basi
     if (auto* storage = std::get_if<basic_object>(&storage_)) {
         auto res = storage->storage_.find(index);
         if (res != storage->storage_.end()) { return JSONC_DETAIL_MAKE_RESULT(res->second); }
-        JSONC_DETAIL_OUT_OF_RANGE(std::format("Invalid key: {}", index));
+        JSONC_DETAIL_OUT_OF_RANGE(std::format("object key {} was not found", diagnostic_quote(index)));
     }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
@@ -2256,13 +2307,14 @@ inline JSONC_PARSE_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>) basic
     bool             ignore_comments,
     bool             float_keep_precision
 ) {
+    const detail::parse_context context{content, get_max_parse_depth()};
     return detail::parse_basic_jsonc<JsoncIsOrdered, JsoncAllowComments>(
         content,
         allow_trailing_comma,
         ignore_comments,
         float_keep_precision,
         0,
-        get_max_parse_depth()
+        context
     );
 }
 
@@ -2273,18 +2325,25 @@ inline JSONC_PARSE_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>) basic
     bool             ignore_comments,
     bool             float_keep_precision
 ) {
-    auto result = detail::parse_basic_jsonc<JsoncIsOrdered, JsoncAllowComments>(
+    const detail::parse_context context{content, get_max_parse_depth()};
+    auto                        result = detail::parse_basic_jsonc<JsoncIsOrdered, JsoncAllowComments>(
         content,
         allow_trailing_comma,
         ignore_comments,
         float_keep_precision,
         0,
-        get_max_parse_depth()
+        context
     );
 #if defined(JSONC_USE_EXPECTED) || defined(JSONC_NO_EXCEPTION)
     if (!result) { return result; }
 #endif
-    if (!content.empty()) { JSONC_DETAIL_PARSE_ERROR("unexpected trailing input"); }
+    if (!content.empty()) {
+        JSONC_DETAIL_PARSE_ERROR_AT(
+            context,
+            content,
+            std::format("unexpected trailing input; expected end of input, found {}", diagnostic_token(content))
+        );
+    }
     return result;
 }
 

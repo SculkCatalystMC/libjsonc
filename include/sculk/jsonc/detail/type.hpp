@@ -2318,6 +2318,7 @@ public:
      * @return The parsed value, an expected result, or an optional according to the error mode.
      * @throws detail::parse_error when exceptions are enabled and parsing fails.
      * @note Parses one value without requiring the entire input to be consumed.
+     * @note Detailed parse errors include a zero-based byte offset and one-based line and byte column in the original input.
      * @note The runtime maximum nesting depth is snapshotted at the start of each parse; it is initially JSONC_MAX_PARSE_DEPTH (default 128).
      * @note With JSONC_USE_EXPECTED, parse failures return unexpected with error_code::parse_error (or an ErrorInfo
      * carrying that code). With JSONC_NO_EXCEPTION alone, parse failures return std::nullopt.
@@ -2337,6 +2338,7 @@ public:
      * @note With JSONC_USE_EXPECTED, failures return unexpected with error_code::parse_error (or an ErrorInfo
      * carrying that code). With JSONC_NO_EXCEPTION alone, failures return std::nullopt.
      * @note The runtime maximum nesting depth is snapshotted at the start of each parse.
+     * @note Detailed errors use the same original-input byte, line, and column conventions as parse.
      */
     static JSONC_PARSE_RESULT(
         basic_jsonc

@@ -326,7 +326,8 @@ int main() {
     bool        thread_error_ok = false;
     std::thread error_thread([&] {
         jsonc_clear_last_error();
-        thread_error_ok = jsonc_variant_as_array(value) == nullptr && std::strcmp(jsonc_get_last_error(), "bad type cast") == 0;
+        thread_error_ok = jsonc_variant_as_array(value) == nullptr
+                       && std::strcmp(jsonc_get_last_error(), "as<T>() exact access: expected array; actual type is string") == 0;
     });
     error_thread.join();
     failures += check(thread_error_ok && std::strcmp(jsonc_get_last_error(), "value must not be NULL") == 0, "diagnostics must be thread-local");

@@ -59,6 +59,27 @@ The library supports three error-handling styles:
 
 If `JSONC_USE_EXPECTED` is enabled, `JSONC_NO_EXCEPTION` is enabled automatically.
 
+Exception messages (`what()`) and detailed expected errors (`error().message()`)
+include the reason for failure. Use `error().code()` to obtain the error category.
+The message reference remains valid while the error object is alive and unmodified.
+Parse diagnostics also report a zero-based byte
+offset and one-based line and column, for example:
+
+```text
+jsonc parse error: at line 2, column 6 (byte offset 8): expected ':' after object key; found "="
+```
+
+Columns count input bytes, including UTF-8 bytes; a tab counts as one column.
+LF, CRLF, and CR are recognized as line breaks. Locations refer to the original
+input, including comments and whitespace. Line/column calculation and message
+formatting occur only on failure. Nested failures preserve their original reason.
+Access errors identify missing keys, indices and collection sizes, or the requested
+and actual types. Keys in diagnostics are escaped and limited to 64 input bytes.
+Invalid UTF-8 serialization diagnostics distinguish object keys from string values
+and report an offset within the offending key or value.
+`JSONC_EXPECTED_NO_DETAIL_INFO` retains category-only errors, and optional-mode
+parsing retains `std::nullopt`, without constructing diagnostic strings.
+
 With compiler exceptions enabled, allocation failures in allocating C++ operations can propagate as `std::bad_alloc`. The expected and no-exception modes do not guarantee recovery from allocation failure.
 When ASCII escaping is enabled, invalid UTF-8 in a string or object key is a
 serialization error. In the default mode, `dump` returns `std::string` and

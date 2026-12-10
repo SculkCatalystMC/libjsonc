@@ -59,6 +59,22 @@ libjsonc 是一个面向 C++23 的 JSON with Comments 库。
 
 如果启用了 `JSONC_USE_EXPECTED`，则会自动启用 `JSONC_NO_EXCEPTION`。
 
+异常信息（`what()`）和详细 expected 错误（`error().message()`）会说明失败原因，
+`error().code()` 返回错误类别。错误对象存活且未被修改时，返回的信息引用保持有效。
+解析诊断还包含从 0 开始的字节偏移，以及从 1 开始的行号和列号，例如：
+
+```text
+jsonc parse error: at line 2, column 6 (byte offset 8): expected ':' after object key; found "="
+```
+
+列号按输入字节计数，UTF-8 的每个字节和制表符都计一列；LF、CRLF 和 CR 均作为换行处理。
+位置相对于包含注释和空白的原始输入。行列计算和信息格式化仅在失败时执行，嵌套错误保留原始原因。
+访问错误会指出缺失的键、索引和集合大小，或请求类型与实际类型。
+诊断中的键会转义，最多展示 64 个输入字节。
+无效 UTF-8 的序列化诊断会区分对象键和字符串值，并给出错误在该键或值内的字节偏移。
+`JSONC_EXPECTED_NO_DETAIL_INFO` 仍只返回错误类别，optional 解析模式仍返回 `std::nullopt`，
+这两种模式不构造诊断字符串。
+
 启用编译器异常时，C++ 中涉及分配的操作可能传播 `std::bad_alloc`。`expected` 和无异常模式不保证能够从内存分配失败中恢复。
 启用 ASCII 转义时，字符串或对象键中的无效 UTF-8 会导致序列化错误。默认模式下
 `dump` 返回 `std::string`，遇到错误时抛出 `detail::serialization_error`；

@@ -65,11 +65,136 @@ struct potentially_throwing_move {
 };
 static_assert(!noexcept(sculk::jsonc::detail::make_result(std::declval<potentially_throwing_move>())));
 static_assert(noexcept(sculk::jsonc::detail::make_result(std::declval<potentially_throwing_move&>())));
+#ifndef JSONC_EXPECTED_NO_DETAIL_INFO
+static_assert(std::is_same_v<decltype(std::declval<const sculk::jsonc::detail::ErrorInfo&>().code()), sculk::jsonc::detail::error_code>);
+static_assert(std::is_same_v<decltype(std::declval<const sculk::jsonc::detail::ErrorInfo&>().message()), const std::string&>);
+static_assert(noexcept(std::declval<const sculk::jsonc::detail::ErrorInfo&>().code()));
+static_assert(noexcept(std::declval<const sculk::jsonc::detail::ErrorInfo&>().message()));
+#endif
 #endif
 
 int check(bool condition, const char* message) {
     if (!condition) { std::fprintf(stderr, "%s\n", message); }
     return condition ? 0 : 1;
+}
+
+template <typename F>
+int check_diagnostic(F&& operation, std::initializer_list<std::string_view> fragments) {
+#if defined(JSONC_USE_EXPECTED)
+    const auto result = operation();
+    if (result) { return check(false, "operation must fail with a diagnostic"); }
+#ifndef JSONC_EXPECTED_NO_DETAIL_INFO
+    const std::string_view message = result.error().message();
+#endif
+#elif defined(JSONC_NO_EXCEPTION)
+    (void)fragments;
+    return check(!operation(), "invalid input must return an empty optional");
+#else
+    std::string message;
+    try {
+        (void)operation();
+        return check(false, "operation must throw a diagnostic");
+    } catch (const std::runtime_error& error) { message = error.what(); }
+#endif
+#if !defined(JSONC_NO_EXCEPTION) || (defined(JSONC_USE_EXPECTED) && !defined(JSONC_EXPECTED_NO_DETAIL_INFO))
+    for (const auto fragment : fragments) {
+        if (message.find(fragment) == std::string::npos) {
+            std::fprintf(
+                stderr,
+                "missing diagnostic fragment '%.*s' in '%s'\n",
+                static_cast<int>(fragment.size()),
+                fragment.data(),
+                std::string(message).c_str()
+            );
+            return 1;
+        }
+    }
+#else
+    (void)fragments;
+#endif
+    return 0;
+}
+
+template <typename Json>
+int check_parse_diagnostics() {
+    struct diagnostic_case {
+        std::string_view input;
+        std::string_view location;
+        std::string_view reason;
+    };
+    const diagnostic_case cases[] = {
+        {"",                           "line 1, column 1 (byte offset 0)",  "expected a JSON value; found end of input" },
+        {"{\r\n \"a\" =1}",            "line 2, column 6 (byte offset 8)",  "expected ':' after object key; found \"=\""},
+        {"{\r \"a\"=1}",               "line 2, column 5 (byte offset 6)",  "expected ':' after object key"             },
+        {"{\"\xc3\xa9\"=0}",           "line 1, column 6 (byte offset 5)",  "expected ':' after object key"             },
+        {"/*a\nb*/\t{\"a\"=0}",        "line 2, column 9 (byte offset 12)", "expected ':' after object key"             },
+        {std::string_view{"[1\0]", 4}, "byte offset 2",                     R"(found "\x00")"                           },
+        {"{\n\"x\": [1,]}",            "line 2, column 9 (byte offset 10)", "trailing comma is not allowed before ']'"  },
+        {R"({"x":1,})",                "byte offset 7",                     "trailing comma is not allowed before '}'"  },
+        {"[1 2]",                      "byte offset 3",                     "expected ',' or ']' after array element"   },
+        {R"({"a":1 "b":2})",           "byte offset 7",                     "expected ',' or '}' after object member"   },
+        {R"("\uZ000")",                "byte offset 3",                     "expected four hexadecimal digits"          },
+        {R"("\q")",                    "byte offset 2",                     "invalid string escape"                     },
+        {R"("\uD800x")",               "byte offset 7",                     "expected a low-surrogate '\\u' escape"     },
+        {R"("\uD800\u0041")",          "byte offset 7",                     "expected a low surrogate"                  },
+        {R"("\uDC00")",                "byte offset 2",                     "unexpected low surrogate"                  },
+        {"\"abc",                      "byte offset 4",                     "unterminated string"                       },
+        {"/* *",                       "byte offset 4",                     "unterminated block comment"                },
+        {"[1,/*",                      "byte offset 5",                     "unterminated block comment"                },
+        {"/x",                         "byte offset 1",                     "expected '*' or '/' after '/'"             },
+        {"[1",                         "byte offset 2",                     "unterminated array"                        },
+        {R"({"a":1)",                  "byte offset 6",                     "unterminated object"                       },
+        {"{x:1}",                      "byte offset 1",                     "expected a double-quoted object key"       },
+        {"-",                          "byte offset 1",                     "expected a digit"                          },
+        {"tru",                        "byte offset 3",                     "expected 'true'"                           },
+        {"fals",                       "byte offset 4",                     "expected 'false'"                          },
+        {"nul",                        "byte offset 3",                     "expected 'null'"                           },
+        {"trux",                       "byte offset 3",                     "found \"x\""                               },
+        {"\"\\",                       "byte offset 2",                     "unterminated string escape"                },
+        {"[  ",                        "byte offset 3",                     "unterminated array"                        },
+        {"]",                          "byte offset 0",                     "unexpected closing delimiter"              },
+        {"@",                          "byte offset 0",                     "expected a JSON value; found \"@\""        },
+        {"{} trailing",                "byte offset 3",                     "unexpected trailing input"                 }
+    };
+    int failures = 0;
+    for (const auto& test : cases) {
+        failures += check_diagnostic([&] { return Json::parse_full(test.input, false, true); }, {test.location, test.reason});
+    }
+#ifdef JSONC_NO_EXCEPTION
+    failures += check(Json::parse("{} trailing").has_value(), "parse must continue accepting a value prefix");
+#else
+    (void)Json::parse("{} trailing");
+#endif
+    const auto original_limit = sculk::jsonc::get_max_parse_depth();
+    if (!sculk::jsonc::set_max_parse_depth(2)) { return failures + check(false, "depth limit must be adjustable"); }
+    failures += check_diagnostic([] { return Json::parse("[[[]]]"); }, {"byte offset 2", "maximum nesting depth exceeded (limit: 2)"});
+    failures += check(sculk::jsonc::set_max_parse_depth(original_limit), "depth limit must be restored");
+    return failures;
+}
+
+template <typename Json>
+int check_value_diagnostics() {
+    int failures = 0;
+#if !defined(JSONC_NO_EXCEPTION) || defined(JSONC_USE_EXPECTED)
+    typename Json::object_type object;
+    const Json                 scalar  = "text";
+    const Json                 empty   = Json::array({});
+    failures                          += check_diagnostic([&] { return object.at("a\n\"b"); }, {R"(object key "a\n\"b" was not found)"});
+    failures                          += check_diagnostic([&] { return empty.at(std::size_t{3}); }, {"array index 3", "size: 0"});
+    failures += check_diagnostic([&] { return scalar.template get<int>(); }, {"get<T>() conversion", "signed", "actual type is string"});
+    failures += check_diagnostic([&] { return scalar.template as<bool>(); }, {"as<T>() exact access", "expected boolean", "actual type is string"});
+    if constexpr (requires { object.get_key_before_comment("x", 0); }) {
+        object["x"] = 1;
+        object.add_key_before_comment("x", "comment");
+        failures += check_diagnostic([&] { return object.get_key_before_comment("x", 2); }, {"before-comment index 2", "\"x\"", "count: 1"});
+        failures += check_diagnostic([&] { return std::as_const(object).key_after_comments("missing"); }, {"no after-comment record", "\"missing\""});
+    }
+    const Json text               = std::string("ok\xe2\x28\xa1");
+    failures                     += check_diagnostic([&] { return text.dump(-1, true); }, {"invalid UTF-8 in string value at byte offset 3"});
+    object[std::string("k\xf0")]  = Json(1);
+    failures                     += check_diagnostic([&] { return object.dump(-1, true); }, {"invalid UTF-8 in object key at byte offset 1"});
+#endif
+    return failures;
 }
 
 template <typename T, typename... Args>
@@ -251,11 +376,11 @@ int check_parse_depth() {
     failures += check(sculk::jsonc::set_max_parse_depth(1), "depth limit must be adjustable after a snapshot");
 #ifdef JSONC_NO_EXCEPTION
     failures += check(
-        sculk::jsonc::detail::parse_basic_jsonc<true, true>(snapshot_input, false, false, true, 0, snapshot).has_value(),
+        sculk::jsonc::detail::parse_basic_jsonc<true, true>(snapshot_input, false, false, true, 0, {snapshot_input, snapshot}).has_value(),
         "parser must use its captured depth limit"
     );
 #else
-    (void)sculk::jsonc::detail::parse_basic_jsonc<true, true>(snapshot_input, false, false, true, 0, snapshot);
+    (void)sculk::jsonc::detail::parse_basic_jsonc<true, true>(snapshot_input, false, false, true, 0, {snapshot_input, snapshot});
 #endif
     failures += check(!Json::validate("[{}]"), "subsequent parses must use the changed limit");
     failures += check(sculk::jsonc::set_max_parse_depth(original_limit), "original depth limit must be restorable");
@@ -294,8 +419,8 @@ int check_parse_validation() {
 #else
     if (!trailing_full) {
         failures += check(
-            trailing_full.error().mErrorCode == sculk::jsonc::detail::error_code::parse_error
-                && trailing_full.error().mErrorInfo == "jsonc parse error: unexpected trailing input",
+            trailing_full.error().code() == sculk::jsonc::detail::error_code::parse_error
+                && trailing_full.error().message().find("byte offset 3): unexpected trailing input") != std::string::npos,
             "parse_full trailing input must preserve its diagnostic"
         );
     }
@@ -553,8 +678,9 @@ int check_invalid_ascii_dump(const T& value) {
 #else
     return failures
          + check(
-               result.error().mErrorCode == sculk::jsonc::detail::error_code::serialization_error
-                   && result.error().mErrorInfo == "invalid UTF-8 during serialization",
+               result.error().code() == sculk::jsonc::detail::error_code::serialization_error
+                   && result.error().message().find("invalid UTF-8 in ") != std::string::npos
+                   && result.error().message().find("byte offset") != std::string::npos,
                "serialization error category and message must be preserved"
          );
 #endif
@@ -673,7 +799,7 @@ int check_error_paths() {
 #ifdef JSONC_EXPECTED_NO_DETAIL_INFO
     auto code = [](const auto& error) { return error; };
 #else
-    auto code = [](const auto& error) { return error.mErrorCode; };
+    auto code = [](const auto& error) { return error.code(); };
 #endif
     failures += check(!key && code(key.error()) == sculk::jsonc::detail::error_code::key_error, "missing key must report key_error");
     failures += check(!type && code(type.error()) == sculk::jsonc::detail::error_code::type_error, "type mismatch must report type_error");
@@ -698,6 +824,15 @@ int check_error_paths() {
 } // namespace
 
 int main(int argc, char** argv) {
+#if defined(JSONC_USE_EXPECTED) && !defined(JSONC_EXPECTED_NO_DETAIL_INFO)
+    std::string                           diagnostic = "owned diagnostic";
+    const sculk::jsonc::detail::ErrorInfo error(sculk::jsonc::detail::error_code::parse_error, diagnostic);
+    diagnostic.clear();
+    if (error.code() != sculk::jsonc::detail::error_code::parse_error || error.message() != "owned diagnostic") {
+        std::fprintf(stderr, "error accessors must return the category and owned message\n");
+        return 1;
+    }
+#endif
 #if defined(JSONC_NO_EXCEPTION)
     if (argc == 2) {
         std::signal(SIGABRT, [](int) { std::_Exit(86); });
@@ -776,6 +911,15 @@ int main(int argc, char** argv) {
     failures += check_parse_validation<sculk::jsonc::json>();
     failures += check_parse_validation<sculk::jsonc::ordered_jsonc>();
     failures += check_parse_validation<sculk::jsonc::jsonc>();
+    failures += check_parse_diagnostics<sculk::jsonc::ordered_json>();
+    failures += check_parse_diagnostics<sculk::jsonc::json>();
+    failures += check_parse_diagnostics<sculk::jsonc::ordered_jsonc>();
+    failures += check_parse_diagnostics<sculk::jsonc::jsonc>();
+    failures += check_value_diagnostics<sculk::jsonc::ordered_json>();
+    failures += check_value_diagnostics<sculk::jsonc::json>();
+    failures += check_value_diagnostics<sculk::jsonc::ordered_jsonc>();
+    failures += check_value_diagnostics<sculk::jsonc::jsonc>();
+    failures += check_diagnostic([] { return sculk::jsonc::json::parse("/* comment */1"); }, {"byte offset 0", "comments are not allowed"});
     failures += check_error_paths<sculk::jsonc::ordered_json>();
     failures += check_error_paths<sculk::jsonc::json>();
     failures += check_error_paths<sculk::jsonc::ordered_jsonc>();
@@ -840,7 +984,7 @@ int main(int argc, char** argv) {
 #ifdef JSONC_EXPECTED_NO_DETAIL_INFO
         failures += check(invalid.error() == sculk::jsonc::detail::error_code::parse_error, "invalid input must report parse_error");
 #else
-        failures += check(invalid.error().mErrorCode == sculk::jsonc::detail::error_code::parse_error, "invalid input must report parse_error");
+        failures += check(invalid.error().code() == sculk::jsonc::detail::error_code::parse_error, "invalid input must report parse_error");
 #endif
     }
     auto invalid_nested  = json::parse(R"({"a":[0,{"b":"\uZZZZ"}]})");
@@ -850,8 +994,8 @@ int main(int argc, char** argv) {
         failures += check(invalid_nested.error() == sculk::jsonc::detail::error_code::parse_error, "nested parse error category must be preserved");
 #else
         failures += check(
-            invalid_nested.error().mErrorCode == sculk::jsonc::detail::error_code::parse_error
-                && invalid_nested.error().mErrorInfo == "jsonc parse error: invalid code point",
+            invalid_nested.error().code() == sculk::jsonc::detail::error_code::parse_error
+                && invalid_nested.error().message().find("expected four hexadecimal digits") != std::string::npos,
             "nested parse error details must be preserved"
         );
 #endif
@@ -862,7 +1006,11 @@ int main(int argc, char** argv) {
 #ifdef JSONC_EXPECTED_NO_DETAIL_INFO
         failures += check(invalid_key.error() == sculk::jsonc::detail::error_code::parse_error, "invalid key must retain parse error category");
 #else
-        failures += check(invalid_key.error().mErrorInfo == "jsonc parse error: invalid code point", "invalid key must retain its diagnostic");
+        failures += check(
+            invalid_key.error().message().find("byte offset 4") != std::string::npos
+                && invalid_key.error().message().find("expected four hexadecimal digits") != std::string::npos,
+            "invalid key must retain its diagnostic"
+        );
 #endif
     }
     auto missing  = object.at("missing");
@@ -871,7 +1019,7 @@ int main(int argc, char** argv) {
 #ifdef JSONC_EXPECTED_NO_DETAIL_INFO
         failures += check(missing.error() == sculk::jsonc::detail::error_code::key_error, "missing key must report key_error");
 #else
-        failures += check(missing.error().mErrorCode == sculk::jsonc::detail::error_code::key_error, "missing key must report key_error");
+        failures += check(missing.error().code() == sculk::jsonc::detail::error_code::key_error, "missing key must report key_error");
 #endif
     }
 #elif defined(JSONC_NO_EXCEPTION)
