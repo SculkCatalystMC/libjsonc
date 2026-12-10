@@ -52,6 +52,16 @@ When parsing a block comment, one ASCII space immediately before `*/` is
 treated as a formatting separator; additional trailing spaces are retained.
 Line-comment trailing whitespace is unaffected.
 
+With `float_keep_precision=true`, floating-point input, including scientific
+notation, is stored as text if conversion to `long double` and formatting back
+would change its decimal value. Equivalent spellings such as `1e0` and `1`
+do not require textual storage. Conversion failures also retain the input text,
+regardless of the option. The comparison conservatively retains text if its
+adjusted decimal exponent cannot be represented in 64 bits. `parse` and
+`parse_full` enable this option by default; `from_any_float` and
+`from_any_number` default to false. C API parsing also enables it. This preserves decimal round-trip values,
+not exact binary floating-point representation or arbitrary-precision arithmetic.
+
 ## 🛡️ Error Handling
 
 The library supports three error-handling styles:

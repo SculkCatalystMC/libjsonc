@@ -2314,7 +2314,7 @@ public:
      * @param content Input text from which to parse one value.
      * @param allow_trailing_comma Permit trailing commas in objects and arrays.
      * @param ignore_comments Discard comments rather than preserving them.
-     * @param float_keep_precision Preserve non-scientific float text when formatting changes it.
+     * @param float_keep_precision Preserve float text when conversion and formatting change its decimal value.
      * @return The parsed value, an expected result, or an optional according to the error mode.
      * @throws detail::parse_error when exceptions are enabled and parsing fails.
      * @note Parses one value without requiring the entire input to be consumed.
@@ -2332,7 +2332,7 @@ public:
      * @param content Complete input text.
      * @param allow_trailing_comma Permit trailing commas in objects and arrays.
      * @param ignore_comments Discard comments rather than preserving them.
-     * @param float_keep_precision Preserve non-scientific float text when formatting changes it.
+     * @param float_keep_precision Preserve float text when conversion and formatting change its decimal value.
      * @return The parsed value, an expected result, or an optional according to the error mode.
      * @throws detail::parse_error when exceptions are enabled and parsing fails or input remains.
      * @note With JSONC_USE_EXPECTED, failures return unexpected with error_code::parse_error (or an ErrorInfo
@@ -2387,7 +2387,7 @@ public:
     /**
      * Parse floating-point text into a normal or textual high-precision representation.
      * @param view Numeric text to parse; input must be fully consumed as a non-integer number.
-     * @param float_keep_precision Preserve the original non-scientific text when conversion and formatting would change it.
+     * @param float_keep_precision Preserve float text when conversion and formatting change its decimal value.
      * @return A long double or textual high-precision float, or `nullopt` for integer input, non-float input, or
      * unconsumed text.
      */
@@ -2395,7 +2395,7 @@ public:
     /**
      * Parse integer or floating-point text into the corresponding numeric representation.
      * @param view Numeric text to parse; the entire input must be consumed.
-     * @param float_keep_precision Preserve non-scientific float text when conversion and formatting would change it.
+     * @param float_keep_precision Preserve float text when conversion and formatting change its decimal value.
      * @return A built-in integer/float when representable or textual high-precision representation otherwise; `nullopt`
      * for empty input, when text remains unconsumed, or when it cannot be parsed as a number.
      */

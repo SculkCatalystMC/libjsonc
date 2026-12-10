@@ -2248,7 +2248,7 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::from_any_float(std::string_view
     auto num_str = extract_jsonc_number(view, is_int, is_negative, is_scientific);
     if (!is_int && view.empty()) {
         long double res{};
-        if (!parse_float_compat(num_str, res) || (float_keep_precision && !is_scientific && std::format("{}", res) != num_str)) {
+        if (!parse_float_compat(num_str, res) || (float_keep_precision && !float_roundtrips(num_str, res))) {
             auto high_precision_float = basic_high_precision_float::from_text(num_str);
             if (!high_precision_float) { return std::nullopt; }
             return basic_jsonc(*high_precision_float);
@@ -2289,7 +2289,7 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::from_any_number(std::string_vie
             }
         } else {
             long double res{};
-            if (!parse_float_compat(num_str, res) || (float_keep_precision && !is_scientific && std::format("{}", res) != num_str)) {
+            if (!parse_float_compat(num_str, res) || (float_keep_precision && !float_roundtrips(num_str, res))) {
                 auto high_precision_float = basic_high_precision_float::from_text(num_str);
                 if (!high_precision_float) { return std::nullopt; }
                 return basic_jsonc(*high_precision_float);

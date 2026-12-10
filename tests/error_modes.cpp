@@ -837,6 +837,116 @@ int check_block_comment_roundtrip() {
 }
 
 template <typename Json>
+int check_scientific_number_parsing() {
+    constexpr std::string_view inputs[] = {
+        "1e0",
+        "1e+0",
+        "1E-0",
+        "0e0",
+        "-0e0",
+        "1.200e0",
+        "1e40",
+        "1e400",
+        "1e+400",
+        "1e-400",
+        "-1.250e+20",
+        "1e9999999999999999999990",
+        "1e-9999999999999999999990"
+    };
+    int failures = 0;
+    for (const auto input : inputs) {
+        for (const bool keep_precision : {false, true}) {
+            const auto reference  = Json::from_any_float(input, keep_precision);
+            failures             += check(reference.has_value(), "valid scientific number must construct from text");
+            if (!reference) { continue; }
+            if (input == "1e9999999999999999999990" || input == "1e-9999999999999999999990") {
+                failures += check(dump_text(*reference, -1) == input, "out-of-range scientific number must retain its full text");
+            }
+            auto parsed = Json::parse_full(input, false, false, keep_precision);
+#ifdef JSONC_NO_EXCEPTION
+            failures += check(parsed.has_value(), "valid scientific number must parse");
+            if (!parsed) { continue; }
+            const auto& value = *parsed;
+#else
+            const auto& value = parsed;
+#endif
+            if (dump_text(value, -1) != dump_text(*reference, -1)) {
+                std::fprintf(stderr, "scientific number changed during parsing: %.*s\n", static_cast<int>(input.size()), input.data());
+                ++failures;
+            }
+        }
+    }
+    auto nested = Json::parse_full("[1e0,1e9999999999999999999990]");
+#ifdef JSONC_NO_EXCEPTION
+    failures += check(nested.has_value(), "nested scientific numbers must parse");
+    if (nested) {
+        const auto nested_text = dump_text(*nested, -1);
+#else
+    {
+        const auto nested_text = dump_text(nested, -1);
+#endif
+        failures += check(nested_text == "[1,1e9999999999999999999990]", "nested scientific numbers must preserve their values");
+    }
+    return failures;
+}
+
+template <typename Json>
+int check_float_precision() {
+    struct precision_case {
+        std::string_view input;
+        bool             high_precision{};
+    };
+    constexpr precision_case cases[] = {
+        {"1e0",                                                            false},
+        {"1.000e+2",                                                       false},
+        {"1.0e-1",                                                         false},
+        {"123400e-3",                                                      false},
+        {"123.450000e-2",                                                  false},
+        {"1e+00020",                                                       false},
+        {"-1e0",                                                           false},
+        {"0.000e2",                                                        false},
+        {"0.00100",                                                        false},
+        {"100.00",                                                         false},
+        {"-0.00",                                                          false},
+        {"1.2345678901234567890123456789012345678901234567890123456789e2", true },
+        {"123.45678901234567890123456789012345678901234567890123456789",   true },
+        {"12345678901234567890123456789012345678901234567890123456789.00", true },
+    };
+    int failures = 0;
+    for (const auto& test : cases) {
+        for (const bool keep_precision : {false, true}) {
+            const auto check_value = [&](const Json& value) {
+                const bool should_preserve = keep_precision && test.high_precision;
+                if (value.is_number_high_precision_float() != should_preserve) {
+                    std::fprintf(
+                        stderr,
+                        "incorrect float representation: %.*s (keep=%d)\n",
+                        static_cast<int>(test.input.size()),
+                        test.input.data(),
+                        keep_precision
+                    );
+                    ++failures;
+                }
+                if (should_preserve) { failures += check(dump_text(value, -1) == test.input, "inexact float must retain its full original text"); }
+            };
+            const auto from_float   = Json::from_any_float(test.input, keep_precision);
+            const auto from_number  = Json::from_any_number(test.input, keep_precision);
+            failures               += check(from_float.has_value() && from_number.has_value(), "valid float must construct from text");
+            if (from_float) { check_value(*from_float); }
+            if (from_number) { check_value(*from_number); }
+            auto parsed = Json::parse_full(test.input, false, false, keep_precision);
+#ifdef JSONC_NO_EXCEPTION
+            failures += check(parsed.has_value(), "valid float must parse");
+            if (parsed) { check_value(*parsed); }
+#else
+            check_value(parsed);
+#endif
+        }
+    }
+    return failures;
+}
+
+template <typename Json>
 int check_string_escaping() {
     constexpr std::string_view input  = R"("plain\u0000\u00e9\ud83d\ude00\\\"tail")";
     auto                       parsed = Json::parse_full(input);
@@ -922,9 +1032,19 @@ int main(int argc, char** argv) {
 #endif
     using json    = sculk::jsonc::ordered_json;
     int failures  = 0;
-    failures     += check(dump_text(json(std::numeric_limits<std::int64_t>::min()), -1) == "-9223372036854775808", "minimum integer serialization");
-    failures     += check(dump_text(json(std::numeric_limits<std::uint64_t>::max()), -1) == "18446744073709551615", "maximum integer serialization");
-    failures     += check(dump_text(json(true), -1) == "true", "boolean serialization");
+    failures     += check(
+        sculk::jsonc::detail::same_decimal_value("1.0e+9223372036854775807", "1e9223372036854775807")
+            && sculk::jsonc::detail::same_decimal_value("0e999999999999999999999", "-0.0e-999999999999999999999"),
+        "decimal comparison must handle extreme exponents and zero"
+    );
+    failures += check(
+        !sculk::jsonc::detail::same_decimal_value("10e9223372036854775807", "1e9223372036854775808")
+            && !sculk::jsonc::detail::same_decimal_value("0.1e-9223372036854775808", "1e-9223372036854775809"),
+        "decimal comparison must conservatively reject exponent overflow"
+    );
+    failures += check(dump_text(json(std::numeric_limits<std::int64_t>::min()), -1) == "-9223372036854775808", "minimum integer serialization");
+    failures += check(dump_text(json(std::numeric_limits<std::uint64_t>::max()), -1) == "18446744073709551615", "maximum integer serialization");
+    failures += check(dump_text(json(true), -1) == "true", "boolean serialization");
     long double float_value  = 0;
     failures                += check(
         sculk::jsonc::detail::parse_float_compat("-12.5", float_value) && float_value == -12.5L,
@@ -995,6 +1115,14 @@ int main(int argc, char** argv) {
     failures += check_nested_comment_serialization<sculk::jsonc::jsonc>();
     failures += check_block_comment_roundtrip<sculk::jsonc::ordered_jsonc>();
     failures += check_block_comment_roundtrip<sculk::jsonc::jsonc>();
+    failures += check_scientific_number_parsing<sculk::jsonc::ordered_json>();
+    failures += check_scientific_number_parsing<sculk::jsonc::json>();
+    failures += check_scientific_number_parsing<sculk::jsonc::ordered_jsonc>();
+    failures += check_scientific_number_parsing<sculk::jsonc::jsonc>();
+    failures += check_float_precision<sculk::jsonc::ordered_json>();
+    failures += check_float_precision<sculk::jsonc::json>();
+    failures += check_float_precision<sculk::jsonc::ordered_jsonc>();
+    failures += check_float_precision<sculk::jsonc::jsonc>();
     failures += check_string_escaping<sculk::jsonc::ordered_json>();
     failures += check_string_escaping<sculk::jsonc::json>();
     failures += check_string_escaping<sculk::jsonc::ordered_jsonc>();

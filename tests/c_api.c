@@ -109,6 +109,19 @@ int main(void) {
     );
     failures += check(strcmp(jsonc_get_last_error(), "trailing input after JSONC value") == 0, "strict parse must report unconsumed input");
 
+    const char*     precise_scientific  = "1.2345678901234567890123456789012345678901234567890123456789e2";
+    jsonc_variant_t precise_value       = jsonc_parse_content_strict(precise_scientific, false);
+    failures                           += check(precise_value != NULL, "high-precision scientific number must parse through C API");
+    if (precise_value != NULL) {
+        char         precise_output[128]  = {0};
+        const size_t precise_length       = jsonc_variant_dump(precise_value, precise_output, sizeof(precise_output), -1, false, false, true);
+        failures                         += check(
+            precise_length == strlen(precise_scientific) && strcmp(precise_output, precise_scientific) == 0,
+            "C API must preserve an inexact scientific number"
+        );
+        jsonc_free_type_variant(precise_value);
+    }
+
     failures += check(jsonc_parse_content("{\"a\":[0,{\"b\":\"\\uZZZZ\"}]}", false) == NULL, "invalid nested Unicode must fail");
     failures += check(
         strstr(jsonc_get_last_error(), "byte offset 16") != NULL && strstr(jsonc_get_last_error(), "expected four hexadecimal digits") != NULL,

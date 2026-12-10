@@ -10,6 +10,7 @@
 #include "type.hpp"
 #include <atomic>
 #include <charconv>
+#include <limits>
 #if defined(__APPLE__) && (!defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) || __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ < 260000)
 #include <cerrno>
 #include <cstdlib>
@@ -91,7 +92,7 @@ public:
  * @param comments_before Leading comments to attach when comments are enabled.
  * @param allow_trailing_comma Permit a trailing comma in arrays and objects.
  * @param ignore_comments Discard comments during parsing.
- * @param float_keep_precision Preserve non-scientific float text if formatting changes it.
+ * @param float_keep_precision Preserve float text if conversion changes its decimal value.
  * @return Parsed value or a parse error in the configured error mode.
  * @note This parses one value and does not require the remaining input to be empty.
  */
@@ -113,7 +114,7 @@ JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_basic_jsonc_impl(
  * @param str Input cursor, advanced as characters are consumed.
  * @param allow_trailing_comma Permit a trailing comma in arrays and objects.
  * @param ignore_comments Discard comments; required for comments when A is false.
- * @param float_keep_precision Preserve non-scientific float text if formatting changes it.
+ * @param float_keep_precision Preserve float text if conversion changes its decimal value.
  * @return Parsed value or a parse error; trailing input can remain in @p str.
  */
 template <bool B, bool A>
@@ -340,6 +341,62 @@ inline bool parse_float_compat(std::string_view num_str, long double& out) {
 #endif
 }
 
+struct normalized_decimal {
+    std::string_view digits;
+    std::int64_t     exponent; // Base-10 exponent of the first significant digit.
+    bool             negative;
+};
+
+inline std::optional<normalized_decimal> normalize_decimal(std::string_view text) {
+    const bool negative = text.starts_with('-');
+    if (negative) { text.remove_prefix(1); }
+    const auto exponent_pos = text.find_first_of("eE");
+    const auto mantissa     = text.substr(0, exponent_pos);
+    const auto first        = mantissa.find_first_not_of("0.");
+    if (first == std::string_view::npos) { return normalized_decimal{{}, 0, false}; }
+
+    std::int64_t exponent = 0;
+    if (exponent_pos != std::string_view::npos) {
+        auto exponent_text = text.substr(exponent_pos + 1);
+        if (exponent_text.starts_with('+')) { exponent_text.remove_prefix(1); }
+        const auto [end, error] = std::from_chars(exponent_text.data(), exponent_text.data() + exponent_text.size(), exponent);
+        if (error != std::errc{} || end != exponent_text.data() + exponent_text.size()) { return std::nullopt; }
+    }
+
+    auto decimal_pos = mantissa.find('.');
+    if (decimal_pos == std::string_view::npos) { decimal_pos = mantissa.size(); }
+    const auto magnitude = first < decimal_pos ? decimal_pos - first - 1 : first - decimal_pos;
+    if (magnitude > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) { return std::nullopt; }
+    const auto shift = first < decimal_pos ? static_cast<std::int64_t>(magnitude) : -static_cast<std::int64_t>(magnitude);
+    if ((shift > 0 && exponent > std::numeric_limits<std::int64_t>::max() - shift)
+        || (shift < 0 && exponent < std::numeric_limits<std::int64_t>::min() - shift)) {
+        return std::nullopt;
+    }
+    const auto last = mantissa.find_last_not_of("0.");
+    return normalized_decimal{mantissa.substr(first, last - first + 1), exponent + shift, negative};
+}
+
+inline bool same_decimal_value(std::string_view lhs, std::string_view rhs) {
+    if (lhs == rhs) { return true; }
+    const auto left  = normalize_decimal(lhs);
+    const auto right = normalize_decimal(rhs);
+    // An unrepresentable adjusted exponent conservatively keeps the input as text.
+    if (!left || !right || left->negative != right->negative || left->exponent != right->exponent) { return false; }
+
+    auto left_digits  = left->digits;
+    auto right_digits = right->digits;
+    while (!left_digits.empty() && !right_digits.empty()) {
+        if (left_digits.front() == '.') { left_digits.remove_prefix(1); }
+        if (right_digits.front() == '.') { right_digits.remove_prefix(1); }
+        if (left_digits.empty() || right_digits.empty() || left_digits.front() != right_digits.front()) { return false; }
+        left_digits.remove_prefix(1);
+        right_digits.remove_prefix(1);
+    }
+    return left_digits.empty() && right_digits.empty();
+}
+
+inline bool float_roundtrips(std::string_view text, long double value) { return same_decimal_value(text, std::format("{}", value)); }
+
 /// Parse the null prefix from @p str, attach supplied comments when enabled, and consume following comments.
 /// @return The value or a parse error.
 template <bool B, bool A>
@@ -456,9 +513,8 @@ constexpr std::string_view extract_jsonc_number(std::string_view& s, bool& is_in
  * Parse a numeric prefix from @p str and consume following comments.
  * @param comments_before Leading comments to attach when enabled.
  * @param ignore_comments Discard comments during parsing.
- * @param float_keep_precision Keep non-scientific float text when conversion changes its formatting.
+ * @param float_keep_precision Preserve float text when conversion changes its decimal value.
  * @return A numeric value, using textual storage when conversion fails, or a parse error.
- * @note Float text has trailing zeroes and a final decimal point removed before conversion.
  */
 template <bool B, bool A>
 inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_number(
@@ -500,21 +556,13 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A>) parse_number(
             }
         }
     } else {
-        while (num_str.ends_with('0')) { num_str.remove_suffix(1); }
-        if (num_str.ends_with('.')) { num_str.remove_suffix(1); }
         long double res{};
-        if (!parse_float_compat(num_str, res)) {
+        if (!parse_float_compat(num_str, res) || (float_keep_precision && !float_roundtrips(num_str, res))) {
             auto high_precision_float = basic_high_precision_float::from_text(num_str);
             if (!high_precision_float) { JSONC_DETAIL_PARSE_ERROR_AT(context, start, "invalid high-precision float"); }
             result = std::move(*high_precision_float);
         } else {
-            if (float_keep_precision && !is_scientific && std::format("{}", res) != num_str) {
-                auto high_precision_float = basic_high_precision_float::from_text(num_str);
-                if (!high_precision_float) { JSONC_DETAIL_PARSE_ERROR_AT(context, start, "invalid high-precision float"); }
-                result = std::move(*high_precision_float);
-            } else {
-                result = res;
-            }
+            result = res;
         }
     }
 
