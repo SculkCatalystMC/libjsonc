@@ -6,6 +6,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <map>
 #include <new>
 #include <string>
@@ -146,9 +147,8 @@ int check_allocation_exceptions() {
     if constexpr (!std::is_nothrow_move_constructible_v<map_type>) {
         map_type map;
         map.try_emplace("key", 7);
-        const auto move_failure =
-            check_allocation_failure([&] { (void)map_type(std::move(map)); }, "ordered map move must propagate bad_alloc");
-        failures += move_failure;
+        const auto move_failure  = check_allocation_failure([&] { (void)map_type(std::move(map)); }, "ordered map move must propagate bad_alloc");
+        failures                += move_failure;
         if (move_failure == 0) {
             failures += check(map.contains("key") && map.begin()->second == 7, "failed ordered map move must preserve its source");
         }
@@ -199,11 +199,13 @@ int check_order_conversion() {
 
 template <typename Json>
 int check_parse_depth() {
-    int failures = 0;
+    int        failures        = 0;
+    const auto original_limit  = sculk::jsonc::get_max_parse_depth();
+    failures                  += check(original_limit == JSONC_MAX_PARSE_DEPTH, "initial depth limit must match the configured default");
     for (int kind : {0, 1, 2}) {
         std::string input;
         for (std::size_t i = 0; i < JSONC_MAX_PARSE_DEPTH; ++i) { input += (kind == 1 || (kind == 2 && i % 2 == 0)) ? "{\"a\":" : "["; }
-        input += "0";
+        input += '0';
         for (std::size_t i = JSONC_MAX_PARSE_DEPTH; i > 0; --i) { input += (kind == 1 || (kind == 2 && (i - 1) % 2 == 0)) ? "}" : "]"; }
 #ifdef JSONC_NO_EXCEPTION
         failures += check(Json::parse(input).has_value(), "maximum nesting depth must parse");
@@ -224,6 +226,39 @@ int check_parse_depth() {
         failures += check(rejected, "excessive nesting must throw parse_error");
 #endif
     }
+    failures += check(!sculk::jsonc::set_max_parse_depth(0), "zero depth limit must be rejected");
+    failures += check(sculk::jsonc::get_max_parse_depth() == original_limit, "invalid limit must not change the setting");
+    failures += check(sculk::jsonc::set_max_parse_depth(1), "a positive depth limit must be accepted");
+    failures += check(Json::validate("0") && Json::validate("{}") && Json::validate("[0]"), "scalars and one container must fit depth one");
+    failures += check(!Json::validate("[{}]") && !Json::validate("{\"a\":[]}"), "mixed nesting must exceed depth one");
+    failures += check(sculk::jsonc::set_max_parse_depth(2), "depth limit must be adjustable");
+    failures += check(Json::validate("[{}]") && Json::validate("{\"a\":[]}"), "mixed nesting must fit depth two");
+    failures += check(!Json::validate("[[[]]]"), "depth three must exceed depth two");
+#ifdef JSONC_NO_EXCEPTION
+    failures += check(Json::parse("[[[]]]").has_value() == false, "parse must use the runtime limit");
+    failures += check(Json::parse_full("[{}]").has_value(), "full parse must use the runtime limit");
+    failures += check(!Json::parse_full("[{}] trailing"), "full parse must continue rejecting trailing input");
+#else
+    bool rejected = false;
+    try {
+        (void)Json::parse("[[[]]]");
+    } catch (const sculk::jsonc::detail::parse_error&) { rejected = true; }
+    failures += check(rejected, "parse must use the runtime limit");
+    (void)Json::parse_full("[{}]");
+#endif
+    const auto       snapshot = sculk::jsonc::get_max_parse_depth();
+    std::string_view snapshot_input("[{}]");
+    failures += check(sculk::jsonc::set_max_parse_depth(1), "depth limit must be adjustable after a snapshot");
+#ifdef JSONC_NO_EXCEPTION
+    failures += check(
+        sculk::jsonc::detail::parse_basic_jsonc<true, true>(snapshot_input, false, false, true, 0, snapshot).has_value(),
+        "parser must use its captured depth limit"
+    );
+#else
+    (void)sculk::jsonc::detail::parse_basic_jsonc<true, true>(snapshot_input, false, false, true, 0, snapshot);
+#endif
+    failures += check(!Json::validate("[{}]"), "subsequent parses must use the changed limit");
+    failures += check(sculk::jsonc::set_max_parse_depth(original_limit), "original depth limit must be restorable");
     return failures;
 }
 
@@ -246,17 +281,15 @@ int check_parse_validation() {
     failures     += check(Json::validate("{} // comment", false, true), "ignored comments must be accepted");
 
 #ifdef JSONC_NO_EXCEPTION
-    auto parsed_full = Json::parse_full("{} \n");
-    failures += check(parsed_full.has_value(), "parse_full must accept a complete input with trailing whitespace");
-    auto trailing_full = Json::parse_full("{} trailing");
-    failures += check(!trailing_full, "parse_full must reject trailing input");
+    auto parsed_full    = Json::parse_full("{} \n");
+    failures           += check(parsed_full.has_value(), "parse_full must accept a complete input with trailing whitespace");
+    auto trailing_full  = Json::parse_full("{} trailing");
+    failures           += check(!trailing_full, "parse_full must reject trailing input");
 #ifdef JSONC_USE_EXPECTED
 #ifdef JSONC_EXPECTED_NO_DETAIL_INFO
     if (!trailing_full) {
-        failures += check(
-            trailing_full.error() == sculk::jsonc::detail::error_code::parse_error,
-            "parse_full trailing input must report parse_error"
-        );
+        failures +=
+            check(trailing_full.error() == sculk::jsonc::detail::error_code::parse_error, "parse_full trailing input must report parse_error");
     }
 #else
     if (!trailing_full) {
@@ -302,15 +335,17 @@ int check_objects(bool ordered) {
     failures    += check(object.size() == 3, "insert must add all keys");
     static_assert(std::is_same_v<decltype((object.begin()->first)), const std::string&>);
     static_assert(std::is_same_v<decltype((object.begin()->second)), Json&>);
-    auto& stable_entry    = *object.begin();
-    auto* stable_address  = &stable_entry;
-    auto  stable_iterator = object.begin();
-    ++stable_iterator;
-    failures +=
-        check(&*object.begin() == stable_address && stable_entry.first == object.key_index(0), "entry references must outlive temporary iterators");
+    static_assert(!std::is_reference_v<decltype(*object.begin())>);
+    auto entry  = *object.begin();
+    failures   += check(&entry.first == &object.key_index(0), "entry proxies must reference the stored key");
+    object.reserve(256);
+    failures += check(
+        object.size() == 3 && object.contains("z") && object.contains("a") && object.contains("m"),
+        "reserving object capacity must preserve entries"
+    );
     for (int i = 0; i < 128; ++i) { object["temporary_" + std::to_string(i)] = i; }
     for (int i = 0; i < 128; ++i) { failures += check(object.erase("temporary_" + std::to_string(i)), "temporary entry must be erased"); }
-    for (auto& [key, value] : object) {
+    for (auto&& [key, value] : object) {
         static_assert(std::is_const_v<std::remove_reference_t<decltype(key)>>);
         static_assert(!std::is_pointer_v<std::remove_reference_t<decltype(value)>>);
         failures += check(!key.empty() && value.type() != sculk::jsonc::value_type::null, "range iteration must expose values rather than pointers");
@@ -352,7 +387,7 @@ int check_objects(bool ordered) {
     );
     auto verify_items = [&](auto& entries) {
         std::size_t count = 0;
-        for (auto& [key, value] : entries) {
+        for (auto&& [key, value] : entries) {
             static_assert(std::is_const_v<std::remove_reference_t<decltype(key)>>);
             static_assert(!std::is_pointer_v<std::remove_reference_t<decltype(value)>>);
             if (key == "first") { value = 7; }
@@ -574,6 +609,58 @@ int check_serialization_errors() {
 }
 
 template <typename Json>
+int check_nested_comment_serialization() {
+    typename Json::object_type object;
+    object["a"]                         = Json::array({
+        1,
+        Json::object({{"x", "line\n"}}
+        )
+    });
+    object["a"].before_comments()       = {"v\none", "two"};
+    object["a"].after_comments()        = {"end\none", "two"};
+    object.key_before_comments("a")     = {"key\nfirst", "second"};
+    object.key_after_comments("a")      = {"suffix\nfirst", "second"};
+    Json value                          = object;
+    value.before_comments()             = {"global\none", "two"};
+    constexpr std::string_view expected = "// global\none\n// two\n"
+                                          "{\n"
+                                          "  // key\nfirst\n  // second\n"
+                                          "  \"a\" /*\n  * suffix\nfirst\n  * second\n  */  : "
+                                          "/*\n    * v\n  one\n    * two\n    */ [\n"
+                                          "    1,\n"
+                                          "    {\n      \"x\": \"line\\n\"\n    }\n"
+                                          "  ] // end\none\n  // two\n"
+                                          "}";
+    int                        failures = check(
+        dump_text(value, 2, false, false, false) == expected,
+        "nested serialization must preserve the exact indentation of multiline comment content"
+    );
+    auto parsed = Json::parse_full(R"({ /* old */ "k": /* before */ 1 /* after */, /* key */ "k": /* new */ [1,2] /* done */ })");
+#ifdef JSONC_NO_EXCEPTION
+    failures += check(parsed.has_value(), "duplicate keys with comments must parse");
+    if (parsed) {
+        failures += check(dump_text(*parsed, -1) == "{\"k\":/* new  */[1,2]/* done  */}", "last duplicate value and comments must be retained");
+    }
+#else
+    failures += check(dump_text(parsed, -1) == "{\"k\":/* new  */[1,2]/* done  */}", "last duplicate value and comments must be retained");
+#endif
+    return failures;
+}
+
+template <typename Json>
+int check_string_escaping() {
+    constexpr std::string_view input  = R"("plain\u0000\u00e9\ud83d\ude00\\\"tail")";
+    auto                       parsed = Json::parse_full(input);
+#ifdef JSONC_NO_EXCEPTION
+    if (!parsed) { return check(false, "escaped string must parse"); }
+    const auto& value = *parsed;
+#else
+    const auto& value = parsed;
+#endif
+    return check(dump_text(value, -1, true) == input, "mixed string escapes and Unicode must serialize identically");
+}
+
+template <typename Json>
 int check_error_paths() {
     int                        failures = 0;
     typename Json::object_type object;
@@ -635,8 +722,11 @@ int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
 #endif
-    using json               = sculk::jsonc::ordered_json;
-    int         failures     = 0;
+    using json    = sculk::jsonc::ordered_json;
+    int failures  = 0;
+    failures     += check(dump_text(json(std::numeric_limits<std::int64_t>::min()), -1) == "-9223372036854775808", "minimum integer serialization");
+    failures     += check(dump_text(json(std::numeric_limits<std::uint64_t>::max()), -1) == "18446744073709551615", "maximum integer serialization");
+    failures     += check(dump_text(json(true), -1) == "true", "boolean serialization");
     long double float_value  = 0;
     failures                += check(
         sculk::jsonc::detail::parse_float_compat("-12.5", float_value) && float_value == -12.5L,
@@ -651,21 +741,21 @@ int main(int argc, char** argv) {
     failures += check(!sculk::jsonc::detail::parse_float_compat("1e99999", float_value), "out-of-range floating-point input must fail");
     failures += check(!json::from_any_int("").has_value(), "empty integer text must not create an invalid numeric value");
     failures += check(!json::from_any_number("").has_value(), "empty number text must not create an invalid numeric value");
-    failures                += check(
+    failures += check(
         sculk::jsonc::detail::basic_big_integer::from_text("18446744073709551616").has_value(),
         "valid integer text must create a big-integer representation"
     );
-    failures                += check(
+    failures += check(
         !sculk::jsonc::detail::basic_big_integer::from_text("1.0").has_value()
             && !sculk::jsonc::detail::basic_big_integer::from_text("01").has_value()
             && !sculk::jsonc::detail::basic_big_integer::from_text("1x").has_value(),
         "invalid integer text must not create a big-integer representation"
     );
-    failures                += check(
+    failures += check(
         sculk::jsonc::detail::basic_high_precision_float::from_text("1.25e9999").has_value(),
         "valid floating-point text must create a high-precision representation"
     );
-    failures                += check(
+    failures += check(
         !sculk::jsonc::detail::basic_high_precision_float::from_text("1").has_value()
             && !sculk::jsonc::detail::basic_high_precision_float::from_text("1.0x").has_value(),
         "invalid floating-point text must not create a high-precision representation"
@@ -679,7 +769,9 @@ int main(int argc, char** argv) {
     failures += check_allocation_exceptions();
 #endif
     failures += check_parse_depth<sculk::jsonc::ordered_json>();
+    failures += check_parse_depth<sculk::jsonc::json>();
     failures += check_parse_depth<sculk::jsonc::ordered_jsonc>();
+    failures += check_parse_depth<sculk::jsonc::jsonc>();
     failures += check_parse_validation<sculk::jsonc::ordered_json>();
     failures += check_parse_validation<sculk::jsonc::json>();
     failures += check_parse_validation<sculk::jsonc::ordered_jsonc>();
@@ -692,6 +784,12 @@ int main(int argc, char** argv) {
     failures += check_serialization_errors<sculk::jsonc::json>();
     failures += check_serialization_errors<sculk::jsonc::ordered_jsonc>();
     failures += check_serialization_errors<sculk::jsonc::jsonc>();
+    failures += check_nested_comment_serialization<sculk::jsonc::ordered_jsonc>();
+    failures += check_nested_comment_serialization<sculk::jsonc::jsonc>();
+    failures += check_string_escaping<sculk::jsonc::ordered_json>();
+    failures += check_string_escaping<sculk::jsonc::json>();
+    failures += check_string_escaping<sculk::jsonc::ordered_jsonc>();
+    failures += check_string_escaping<sculk::jsonc::jsonc>();
     json::object_type object;
     object["first"]   = 1;
     object["second"]  = 2;

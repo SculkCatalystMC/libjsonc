@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -65,21 +66,24 @@ Json parse(const std::string& text) {
 }
 
 template <typename Json>
+void set(Json& object, const std::string& key, std::int64_t number) {
+#ifdef JSONC_USE_EXPECTED
+    if constexpr (is_project<Json>) {
+        auto result = object[key];
+        if (!result) { fail("project assignment failed"); }
+        result->get() = number;
+    } else {
+        object[key] = number;
+    }
+#else
+    object[key] = number;
+#endif
+}
+
+template <typename Json>
 Json construct(const std::vector<std::string>& keys) {
     Json object = Json::object();
-    for (std::size_t i = 0; i < keys.size(); ++i) {
-#ifdef JSONC_USE_EXPECTED
-        if constexpr (is_project<Json>) {
-            auto result = object[keys[i]];
-            if (!result) { fail("project construction failed"); }
-            result->get() = -static_cast<std::int64_t>(i + 1);
-        } else {
-            object[keys[i]] = -static_cast<std::int64_t>(i + 1);
-        }
-#else
-        object[keys[i]] = -static_cast<std::int64_t>(i + 1);
-#endif
-    }
+    for (std::size_t i = 0; i < keys.size(); ++i) { set(object, keys[i], -static_cast<std::int64_t>(i + 1)); }
     return object;
 }
 
@@ -100,8 +104,70 @@ bool contains(const Json& value, const std::string& key) {
 
 template <typename Json>
 std::string dump(const Json& value) {
+#ifdef JSONC_USE_EXPECTED
+    if constexpr (is_project<Json>) {
+        auto result = value.dump(-1);
+        if (!result) { fail("project serialization failed"); }
+        return std::move(*result);
+    } else {
+        return value.dump(-1);
+    }
+#else
     return value.dump(-1);
+#endif
 }
+
+#ifndef JSONC_COMPARISON_MEMORY
+template <typename Json>
+bool erase(Json& object, const std::string& key) {
+#ifdef JSONC_USE_EXPECTED
+    if constexpr (is_project<Json>) {
+        auto result = object.erase(key);
+        if (!result) { fail("project erase failed"); }
+        return *result;
+    } else {
+        return object.erase(key) != 0;
+    }
+#else
+    return object.erase(key) != 0;
+#endif
+}
+
+template <typename Json>
+std::int64_t integer(const Json& value) {
+#ifdef JSONC_USE_EXPECTED
+    if constexpr (is_project<Json>) {
+        auto result = value.template get<std::int64_t>();
+        if (!result) { fail("project integer access failed"); }
+        return *result;
+    } else {
+        return value.template get<std::int64_t>();
+    }
+#else
+    return value.template get<std::int64_t>();
+#endif
+}
+
+template <typename Json>
+std::uint64_t iterate(const Json& value) {
+    std::uint64_t total = 0;
+#ifdef JSONC_USE_EXPECTED
+    if constexpr (is_project<Json>) {
+        auto result = value.items();
+        if (!result) { fail("project iteration failed"); }
+        for (auto&& [key, item] : *result) {
+            total += key.size() + static_cast<unsigned char>(key.back()) + static_cast<std::uint64_t>(-integer(item));
+        }
+    } else
+#endif
+    {
+        for (auto&& [key, item] : value.items()) {
+            total += key.size() + static_cast<unsigned char>(key.back()) + static_cast<std::uint64_t>(-integer(item));
+        }
+    }
+    return total;
+}
+#endif
 
 template <typename Project>
 void validate_project_types(const Project& value, std::size_t count) {
@@ -136,6 +202,28 @@ void validate(const std::vector<std::string>& keys, const Project& project, cons
         }
     }
     if (contains(project, "absent") || reference.contains("absent")) { fail("missing key lookup differs"); }
+#ifndef JSONC_COMPARISON_MEMORY
+    std::uint64_t expected_iteration = 0;
+    for (std::size_t i = 0; i < keys.size(); ++i) { expected_iteration += keys[i].size() + static_cast<unsigned char>(keys[i].back()) + i + 1; }
+    if (iterate(project) != expected_iteration || iterate(reference) != expected_iteration) { fail("iteration differs"); }
+    auto        project_copy   = project;
+    auto        reference_copy = reference;
+    const auto& middle         = keys[keys.size() / 2];
+    const auto  inserted       = middle + 'a';
+    if (contains(project_copy, inserted) || reference_copy.contains(inserted)) { fail("insertion key already exists"); }
+    set(project_copy, inserted, -123);
+    set(reference_copy, inserted, -123);
+    if (project_copy.size() != keys.size() + 1 || !contains(project_copy, inserted) || dump(project_copy) != dump(reference_copy)) {
+        fail("insertion differs");
+    }
+    set(project_copy, middle, -456);
+    set(reference_copy, middle, -456);
+    if (dump(project_copy) != dump(reference_copy)) { fail("update differs"); }
+    if (!erase(project_copy, middle) || !erase(reference_copy, middle) || contains(project_copy, middle) || project_copy.size() != keys.size()
+        || dump(project_copy) != dump(reference_copy)) {
+        fail("erasure differs");
+    }
+#endif
 }
 
 #ifndef JSONC_COMPARISON_MEMORY
@@ -149,6 +237,26 @@ void measure(const char* library, const char* operation, std::size_t count, std:
         if (sample != 0) {
             const auto elapsed  = std::chrono::duration_cast<std::chrono::nanoseconds>(stop - start).count();
             samples[sample - 1] = static_cast<std::uint64_t>(elapsed) / repetitions;
+        }
+    }
+    std::sort(samples.begin(), samples.end());
+    std::cout << "timing " << library << ' ' << count << ' ' << key_bytes << ' ' << operation << ' ' << samples[samples.size() / 2] << '\n';
+}
+
+template <typename Json, typename Run>
+void measure_mutation(const char* library, const char* operation, std::size_t count, std::size_t key_bytes, const Json& value, Run run) {
+    constexpr std::size_t        batch_size = 64;
+    std::array<std::uint64_t, 7> samples{};
+    for (std::size_t sample = 0; sample <= samples.size(); ++sample) {
+        std::vector<Json> batch(batch_size, value);
+        const auto        start  = std::chrono::steady_clock::now();
+        std::uint64_t     result = 0;
+        for (auto& object : batch) { result += run(object); }
+        const auto stop  = std::chrono::steady_clock::now();
+        checksum        += result;
+        if (sample != 0) {
+            const auto elapsed  = std::chrono::duration_cast<std::chrono::nanoseconds>(stop - start).count();
+            samples[sample - 1] = static_cast<std::uint64_t>(elapsed) / batch_size;
         }
     }
     std::sort(samples.begin(), samples.end());
@@ -180,6 +288,14 @@ void benchmark(const char* name, const std::vector<std::string>& keys, const Jso
     measure(name, "construct", count, key_bytes, repetitions, [&keys]() { return construct<Json>(keys).size(); });
     measure(name, "parse", count, key_bytes, repetitions, [&text]() { return parse<Json>(text).size(); });
     measure(name, "serialize", count, key_bytes, repetitions, [&value]() { return dump(value).size(); });
+    measure(name, "copy", count, key_bytes, repetitions, [&value]() { return Json(value).size(); });
+    const auto& middle   = keys[count / 2];
+    const auto  inserted = middle + 'a';
+    measure_mutation(name, "insert", count, key_bytes, value, [&inserted](Json& object) {
+        set(object, inserted, -123);
+        return object.size();
+    });
+    measure_mutation(name, "erase", count, key_bytes, value, [&middle](Json& object) { return erase(object, middle); });
     measure(name, "lookup_hit", count, key_bytes, repetitions, [&value, &keys]() {
         std::size_t found = 0;
         for (const auto& key : keys) { found += contains(value, key); }
@@ -189,6 +305,15 @@ void benchmark(const char* name, const std::vector<std::string>& keys, const Jso
         std::size_t found = 0;
         for (const auto& key : missing) { found += contains(value, key); }
         return found;
+    });
+    auto updated = value;
+    measure(name, "update", count, key_bytes, repetitions, [&updated, &keys]() {
+        for (std::size_t i = 0; i < keys.size(); ++i) { set(updated, keys[i], -static_cast<std::int64_t>(i + keys.size() + 1)); }
+        return updated.size();
+    });
+    measure(name, "iterate", count, key_bytes, (std::max)(std::size_t{64}, repetitions), [&value]() {
+        std::atomic_signal_fence(std::memory_order_seq_cst);
+        return iterate(value);
     });
 #else
     measure(name, "construct", count, key_bytes, repetitions, [&keys]() { return construct<Json>(keys); });
@@ -241,7 +366,7 @@ int main() {
 #ifdef JSONC_COMPARISON_MEMORY
     std::cout << "# memory: live and peak requested C++ new bytes above pre-operation baseline, result retained\n";
 #else
-    std::cout << "# timing: nanoseconds per document or full key lookup sweep; separate uninstrumented executable\n";
+    std::cout << "# timing: nanoseconds per document, single insertion/erasure, or full lookup/update/iteration sweep\n";
 #endif
     for (const std::size_t count : {std::size_t{16}, std::size_t{512}, std::size_t{2048}}) {
         for (const std::size_t key_bytes : {std::size_t{8}, std::size_t{128}}) {

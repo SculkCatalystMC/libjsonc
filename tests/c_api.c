@@ -64,6 +64,26 @@ int main(void) {
     failures               += check(jsonc_parse_content(deep, false) == NULL, "excessive nesting must fail");
     failures               += check(strstr(jsonc_get_last_error(), "maximum nesting depth") != NULL, "excessive nesting must report its cause");
 
+    const size_t initial_depth  = jsonc_get_max_parse_depth();
+    failures                   += check(initial_depth == JSONC_MAX_PARSE_DEPTH, "C API initial limit must match its configured default");
+    failures                   += check(!jsonc_set_max_parse_depth(0), "C API must reject a zero depth limit");
+    failures                   += check(jsonc_get_max_parse_depth() == initial_depth, "invalid C depth limit must leave the setting unchanged");
+    failures                   += check(strstr(jsonc_get_last_error(), "positive") != NULL, "invalid C depth limit must report its cause");
+    failures                   += check(jsonc_set_max_parse_depth(1), "C API must accept positive depth limits");
+    failures                   += check(jsonc_parse_content("[{}]", false) == NULL, "regular C parse must reject excessive depth");
+    failures                   += check(jsonc_parse_content_n("[{}]", 4, false) == NULL, "length-based C parse must use the runtime limit");
+    failures                   += check(jsonc_parse_content_strict("[{}]", false) == NULL, "strict C parse must use the runtime limit");
+    failures += check(jsonc_parse_content_n_strict("[{}]", 4, false) == NULL, "strict length-based C parse must use the runtime limit");
+    failures += check(jsonc_set_max_parse_depth(2), "C API must accept an increased depth limit");
+    jsonc_variant_t depth_value  = jsonc_parse_content_n_strict("[{}]", 4, false);
+    failures                    += check(depth_value != NULL, "mixed nesting must succeed at the runtime limit");
+    if (depth_value != NULL) { jsonc_free_type_variant(depth_value); }
+    failures    += check(jsonc_set_max_parse_depth(JSONC_MAX_PARSE_DEPTH + 1), "C API must allow a limit above its build default");
+    depth_value  = jsonc_parse_content(deep, false);
+    failures    += check(depth_value != NULL, "C API must accept nesting above the build default when configured");
+    if (depth_value != NULL) { jsonc_free_type_variant(depth_value); }
+    failures += check(jsonc_set_max_parse_depth(initial_depth), "C API must restore the initial limit");
+
     const char      input_without_terminator[]  = {'t', 'r', 'u', 'e'};
     jsonc_variant_t length_parsed               = jsonc_parse_content_n(input_without_terminator, sizeof(input_without_terminator), false);
     failures                                   += check(length_parsed != NULL, "length-based parse must accept a non-NUL-terminated range");

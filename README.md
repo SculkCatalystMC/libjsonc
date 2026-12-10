@@ -11,9 +11,9 @@ The repository uses CMake build system.
 
 The library primarily targets configuration files and applications that read, edit, and save JSONC, balancing extensibility, ease of use, and performance. In addition to standard JSON, the JSONC variants can preserve and edit comments. Large integers and some high-precision floating-point values can be preserved as text, but this is not an arbitrary-precision arithmetic library. The header-only C++ API supports exceptions, `std::expected`, or no-exception parsing, and offers built-in and optional TSL ordered-object backends. A compiled C API is also available for C and mixed-language projects.
 
-If maximum pure-data throughput is the priority, evaluate other specialized high-performance libraries for your needs; this library remains a competitive high-performance choice for some workloads. See the benchmarks below for results and limitations.
+Alongside its features and ease of use, the library offers competitive performance and is a high-performance choice for specific workloads. See the benchmarks below for results and performance analysis.
 
-For example, in the pure JSON benchmark, parsing an ordered object with 512 entries and 8-byte keys took 228.74 µs with the built-in backend and 176.81 µs with TSL, respectively 155.6% and 232.8% of the `nlohmann::ordered_json` throughput measured in the corresponding runs. This comparison does not store comments and disables floating-point text precision preservation; results for other inputs and memory usage may differ.
+In the pure JSON benchmark, parsing an ordered object with 512 entries and 8-byte keys took 122.76 µs with the built-in backend and 119.20 µs with TSL. The corresponding `nlohmann::ordered_json` measurements were 370.48 µs and 417.11 µs, yielding relative throughput of 301.8% and 349.9%, respectively.
 
 ## ✨ Features
 
@@ -134,34 +134,31 @@ ctest --test-dir build-test -C Release --output-on-failure
 
 ### Overall Results
 
-This library targets configuration files, balancing JSONC extensions such as comments, number-text preservation, multiple error-handling modes, a C API, and performance. It is not an arbitrary-precision arithmetic library and does not optimize solely for pure-data throughput. The measured performance is competitive: some ordered-object workloads are substantially faster than `nlohmann::ordered_json`, but small objects and nested data do not always win and memory use can be higher.
+The benchmarks cover object construction, parsing, serialization, copying, lookup, iteration, and insertion and erasure at different positions. Ordered backends use hash indexes; sorted objects store keys and values in contiguous arrays. Results are shown below.
 
 **Percentage definitions:** the baseline is 100%; consumption = measured / baseline × 100% (lower is better), and performance = baseline / measured × 100% (higher is better). For time, performance is relative throughput for the same work; for memory, its reciprocal is **memory efficiency**, not execution speed. Percentages are calculated from the displayed values and rounded to one decimal place; short timings with limited precision amplify rounding error.
 
-| Measured / baseline |                        Workload |  Baseline | Measured | Consumption | Performance / efficiency |
-| ------------------- | ------------------------------: | --------: | -------: | ----------: | -----------------------: |
-| TSL / built-in      |            512-entry parse (ns) | 114325.00 | 82993.75 |       72.6% |                   137.8% |
-| TSL / built-in      | 512-entry retained heap (bytes) |    184284 |   155556 |       84.4% |                   118.5% |
-| Built-in / nlohmann |            512-entry parse (µs) |    356.56 |   244.46 |       68.6% |                   145.9% |
-| TSL / nlohmann      |            512-entry parse (µs) |    439.18 |   159.38 |       36.3% |                   275.6% |
-| Built-in / nlohmann |               Nested parse (µs) |     47.17 |   213.16 |      451.9% |                    22.1% |
-| TSL / nlohmann      |               Nested parse (µs) |     45.53 |   107.03 |      235.1% |                    42.5% |
-| Built-in / nlohmann |    Nested retained heap (bytes) |     14448 |    77575 |      536.9% |                    18.6% |
-| TSL / nlohmann      |    Nested retained heap (bytes) |     14448 |    59095 |      409.0% |                    24.4% |
+| Measured / baseline |                        Workload | Baseline | Measured | Consumption | Performance / efficiency |
+| ------------------- | ------------------------------: | -------: | -------: | ----------: | -----------------------: |
+| TSL / built-in      |            512-entry parse (ns) | 68575.00 | 79443.75 |      115.8% |                    86.3% |
+| TSL / built-in      | 512-entry retained heap (bytes) |   122318 |   104966 |       85.8% |                   116.5% |
+| Built-in / nlohmann |            512-entry parse (µs) |   370.48 |   122.76 |       33.1% |                   301.8% |
+| TSL / nlohmann      |            512-entry parse (µs) |   417.11 |   119.20 |       28.6% |                   349.9% |
+| Built-in / nlohmann |               Nested parse (µs) |    49.49 |    95.55 |      193.1% |                    51.8% |
+| TSL / nlohmann      |               Nested parse (µs) |    47.57 |    31.86 |       67.0% |                   149.3% |
+| Built-in / nlohmann |    Nested retained heap (bytes) |    14448 |    55552 |      384.5% |                    26.0% |
+| TSL / nlohmann      |    Nested retained heap (bytes) |    14448 |    43591 |      301.7% |                    33.1% |
 
-These are representative measured ordered-object cases, not an aggregate score across workloads; the 512-entry cases use 8-byte keys. Each nlohmann comparison uses the nlohmann measurement from the same run as its baseline.
+The 512-entry cases use 8-byte keys. Each nlohmann comparison uses the nlohmann measurement from the same run as its baseline.
 
-**Choosing a library:** consider libjsonc when JSONC comment preservation, number-text preservation, configurable error handling, or a C interface matters. Both backends did well for frequent lookup in larger ordered objects, and TSL used less construction memory in most measured cases. If you only need standard JSON and prioritize memory use or parsing and serialization speed, evaluate other libraries. For very high pure-data throughput, evaluate specialized high-performance parsers. Benchmark your own inputs and platform before choosing.
-
-The library comparison uses **pure JSON types without comment storage**, with floating-point text precision preservation disabled. It does not measure the cost of JSONC comments or high-precision number handling.
+The library comparison uses **pure JSON types without comment storage**, with floating-point text precision preservation disabled.
 
 ### Analysis
 
-- **Ordered lookup and construction:** Both ordered backends use hash indexes. The tested `nlohmann::ordered_json` stores entries in a vector and performs linear lookup, so lookup and insertion scale differently for larger objects. The key-sorted `json` comparison has different semantics and should be considered separately.
-- **Memory:** Ordered objects maintain hash indexes and separate mutable and const entry-reference proxy arrays in addition to key/value storage. The built-in index also stores another copy of each key. These structures and reserved capacity can increase heap usage compared with `nlohmann::ordered_json`, which has no hash index.
-- **Parse peaks and nesting:** The [parser](include/sculk/jsonc/detail/deserializer.hpp) copies temporary object and array containers into results, and object insertion copies parsed values. These observable copies can increase time and peak memory, potentially more so with nesting; profiling is needed to establish their actual contribution.
-- **Backend differences:** Both backends move values and rebuild proxies after erasure. The built-in backend also looks up each affected key again to update its index, whereas TSL maintains its bucket indexes differently. Rehashing longer keys may explain the large difference in the measured long-key ordered-erasure workload.
-- **Serialization and measurement:** Serialization, allocation, compiler optimizations, and input structure can all affect results. No CPU profile was collected, so the timing differences cannot be attributed entirely to a particular implementation detail. The iteration microbenchmark is especially susceptible to optimization.
+- **Object storage:** Ordered objects use hash indexes. The built-in backend stores keys in the index and caches index positions in entries, avoiding repeated hashing of subsequent keys during erasure. Sorted objects store keys and values in separate contiguous arrays and skip binary search when appending a greater key.
+- **Capacity and position:** `object.reserve(count)` prepares space for entries and may invalidate iterators and entry references. Front mutations move more sorted entries, while ordered insertions always append. The single-operation table below compares copied and reserved objects.
+- **Parsing and serialization:** Parsing moves owned keys and values and preserves duplicate-key replacement rules. Integer serialization uses `to_chars`; floating-point formatting is unchanged.
+- **Trade-offs:** The built-in ordered backend avoids duplicate long-key storage and repeated hashing during erasure, at the cost of indirect key access during iteration and rebinding index references during copying.
 
 ### Ordered Backend Comparison
 
@@ -180,13 +177,13 @@ The comparison command checks a deterministic operation trace. Benchmarks cover
 objects with 16, 512, and 2048 entries and 8- or 128-byte ASCII keys. Timings
 are the median of seven samples after one warm-up: serialization and parsing
 are per object; other timings are per entry. Keys have a long common prefix
-and values are integers. Setup and object destruction are excluded from entry
+and values are non-negative integers. Setup and object destruction are excluded from entry
 operations; parsing and serialization include destruction of each result.
 
 A separate memory executable counts requested bytes through global C++ `new`:
 heap bytes retained after construction and peak heap bytes during construction.
 Input keys, stack objects, direct `malloc`, allocator metadata, and process RSS
-are excluded. Results depend on the platform and workload.
+are excluded.
 
 #### Backend Results
 
@@ -196,109 +193,119 @@ Measured on 2026-12-10 with Windows 11 x64 (build 26300), Intel Core i7-14700HX,
 
 | Metric                             | Built-in (baseline) |     TSL | Consumption | Performance / efficiency |
 | ---------------------------------- | ------------------: | ------: | ----------: | -----------------------: |
-| Insert (ns/entry)                  |              220.68 |  172.07 |       78.0% |                   128.3% |
-| Hit (ns/entry)                     |                8.04 |    8.40 |      104.5% |                    95.7% |
-| Miss (ns/entry)                    |                4.80 |    8.07 |      168.1% |                    59.5% |
-| Update (ns/entry)                  |               10.15 |   20.34 |      200.4% |                    49.9% |
-| Erase in order (ns/entry)          |              155.83 |   90.62 |       58.2% |                   172.0% |
-| Erase shuffled (ns/entry)          |              110.11 |   67.92 |       61.7% |                   162.1% |
-| Iterate (ns/entry)                 |                0.48 |    0.43 |       89.6% |                   111.6% |
-| Serialize (ns/object)              |             1906.25 | 1743.75 |       91.5% |                   109.3% |
-| Parse (ns/object)                  |             4575.00 | 2950.00 |       64.5% |                   155.1% |
-| Retained construction heap (bytes) |                5984 |    4264 |       71.3% |                   140.3% |
-| Construction peak (bytes)          |                8264 |    6656 |       80.5% |                   124.2% |
+| Insert (ns/entry)                  |              152.81 |  120.85 |       79.1% |                   126.4% |
+| Hit (ns/entry)                     |                6.10 |    7.37 |      120.8% |                    82.8% |
+| Miss (ns/entry)                    |                4.13 |    7.01 |      169.7% |                    58.9% |
+| Update (ns/entry)                  |               10.58 |   20.02 |      189.2% |                    52.8% |
+| Erase in order (ns/entry)          |               40.09 |   59.77 |      149.1% |                    67.1% |
+| Erase shuffled (ns/entry)          |               32.49 |   46.29 |      142.5% |                    70.2% |
+| Iterate (ns/entry)                 |                0.32 |    0.32 |      100.0% |                   100.0% |
+| Serialize (ns/object)              |              581.25 |  656.25 |      112.9% |                    88.6% |
+| Parse (ns/object)                  |             2337.50 | 1825.00 |       78.1% |                   128.1% |
+| Retained construction heap (bytes) |                4256 |    2840 |       66.7% |                   149.9% |
+| Construction peak (bytes)          |                5704 |    4608 |       80.8% |                   123.8% |
 
 **8-byte keys, 512 entries**
 
 | Metric                             | Built-in (baseline) |      TSL | Consumption | Performance / efficiency |
 | ---------------------------------- | ------------------: | -------: | ----------: | -----------------------: |
-| Insert (ns/entry)                  |              163.96 |   132.88 |       81.0% |                   123.4% |
-| Hit (ns/entry)                     |               10.56 |    14.38 |      136.2% |                    73.4% |
-| Miss (ns/entry)                    |                8.13 |     7.10 |       87.3% |                   114.5% |
-| Update (ns/entry)                  |               19.52 |    28.25 |      144.7% |                    69.1% |
-| Erase in order (ns/entry)          |             4056.70 |  2091.44 |       51.6% |                   194.0% |
-| Erase shuffled (ns/entry)          |             2585.74 |  2379.74 |       92.0% |                   108.7% |
-| Iterate (ns/entry)                 |                0.56 |     0.59 |      105.4% |                    94.9% |
-| Serialize (ns/object)              |            49725.00 | 50762.50 |      102.1% |                    98.0% |
-| Parse (ns/object)                  |           114325.00 | 82993.75 |       72.6% |                   137.8% |
-| Retained construction heap (bytes) |              184284 |   155556 |       84.4% |                   118.5% |
-| Construction peak (bytes)          |              269467 |   242811 |       90.1% |                   111.0% |
+| Insert (ns/entry)                  |              104.96 |    92.31 |       87.9% |                   113.7% |
+| Hit (ns/entry)                     |               10.57 |    14.48 |      137.0% |                    73.0% |
+| Miss (ns/entry)                    |                8.31 |     5.18 |       62.3% |                   160.4% |
+| Update (ns/entry)                  |               16.32 |    26.45 |      162.1% |                    61.7% |
+| Erase in order (ns/entry)          |              628.29 |  1527.65 |      243.1% |                    41.1% |
+| Erase shuffled (ns/entry)          |              319.32 |  2125.63 |      665.7% |                    15.0% |
+| Iterate (ns/entry)                 |                0.59 |     0.33 |       55.9% |                   178.8% |
+| Serialize (ns/object)              |            13987.50 | 13543.75 |       96.8% |                   103.3% |
+| Parse (ns/object)                  |            68575.00 | 79443.75 |      115.8% |                    86.3% |
+| Retained construction heap (bytes) |              122318 |   104966 |       85.8% |                   116.5% |
+| Construction peak (bytes)          |              177165 |   169469 |       95.7% |                   104.5% |
 
 **8-byte keys, 2048 entries**
 
 | Metric                             | Built-in (baseline) |       TSL | Consumption | Performance / efficiency |
 | ---------------------------------- | ------------------: | --------: | ----------: | -----------------------: |
-| Insert (ns/entry)                  |              132.81 |    119.99 |       90.3% |                   110.7% |
-| Hit (ns/entry)                     |               15.82 |     16.11 |      101.8% |                    98.2% |
-| Miss (ns/entry)                    |               10.82 |      9.98 |       92.2% |                   108.4% |
-| Update (ns/entry)                  |               20.15 |     30.36 |      150.7% |                    66.4% |
-| Erase in order (ns/entry)          |            15880.51 |   8536.93 |       53.8% |                   186.0% |
-| Erase shuffled (ns/entry)          |            10836.13 |  10285.60 |       94.9% |                   105.4% |
-| Iterate (ns/entry)                 |                0.58 |      0.53 |       91.4% |                   109.4% |
-| Serialize (ns/object)              |           204625.00 | 203675.00 |       99.5% |                   100.5% |
-| Parse (ns/object)                  |           458887.50 | 319462.50 |       69.6% |                   143.6% |
-| Retained construction heap (bytes) |              654436 |    539692 |       82.5% |                   121.3% |
-| Construction peak (bytes)          |              923603 |    833947 |       90.3% |                   110.8% |
+| Insert (ns/entry)                  |               79.37 |    102.94 |      129.7% |                    77.1% |
+| Hit (ns/entry)                     |               16.43 |     15.09 |       91.8% |                   108.9% |
+| Miss (ns/entry)                    |               11.33 |      8.83 |       77.9% |                   128.3% |
+| Update (ns/entry)                  |               20.76 |     29.62 |      142.7% |                    70.1% |
+| Erase in order (ns/entry)          |             2881.11 |   5856.92 |      203.3% |                    49.2% |
+| Erase shuffled (ns/entry)          |             1417.30 |  10133.95 |      715.0% |                    14.0% |
+| Iterate (ns/entry)                 |                0.61 |      0.39 |       63.9% |                   156.4% |
+| Serialize (ns/object)              |            55293.75 |  67931.25 |      122.9% |                    81.4% |
+| Parse (ns/object)                  |           269375.00 | 274725.00 |      102.0% |                    98.1% |
+| Retained construction heap (bytes) |              435350 |    358974 |       82.5% |                   121.3% |
+| Construction peak (bytes)          |              602181 |    576477 |       95.7% |                   104.5% |
 
 **128-byte keys, 16 entries**
 
-| Metric                             | Built-in (baseline) |      TSL | Consumption | Performance / efficiency |
-| ---------------------------------- | ------------------: | -------: | ----------: | -----------------------: |
-| Insert (ns/entry)                  |              426.15 |   301.25 |       70.7% |                   141.5% |
-| Hit (ns/entry)                     |               81.12 |    84.29 |      103.9% |                    96.2% |
-| Miss (ns/entry)                    |               82.22 |    85.44 |      103.9% |                    96.2% |
-| Update (ns/entry)                  |               88.01 |   115.29 |      131.0% |                    76.3% |
-| Erase in order (ns/entry)          |              961.13 |   275.46 |       28.7% |                   348.9% |
-| Erase shuffled (ns/entry)          |              647.51 |   268.75 |       41.5% |                   240.9% |
-| Iterate (ns/entry)                 |                0.42 |     0.44 |      104.8% |                    95.5% |
-| Serialize (ns/object)              |             4318.75 |  4500.00 |      104.2% |                    96.0% |
-| Parse (ns/object)                  |            17668.75 | 11325.00 |       64.1% |                   156.0% |
-| Retained construction heap (bytes) |               10592 |     6568 |       62.0% |                   161.3% |
-| Construction peak (bytes)          |               14168 |     8672 |       61.2% |                   163.4% |
+| Metric                             | Built-in (baseline) |     TSL | Consumption | Performance / efficiency |
+| ---------------------------------- | ------------------: | ------: | ----------: | -----------------------: |
+| Insert (ns/entry)                  |              312.28 |  334.03 |      107.0% |                    93.5% |
+| Hit (ns/entry)                     |               86.49 |  116.49 |      134.7% |                    74.2% |
+| Miss (ns/entry)                    |               84.00 |   96.13 |      114.4% |                    87.4% |
+| Update (ns/entry)                  |               85.97 |  138.06 |      160.6% |                    62.3% |
+| Erase in order (ns/entry)          |              324.05 |  313.48 |       96.7% |                   103.4% |
+| Erase shuffled (ns/entry)          |              316.01 |  280.30 |       88.7% |                   112.7% |
+| Iterate (ns/entry)                 |                0.32 |    0.38 |      118.8% |                    84.2% |
+| Serialize (ns/object)              |             2331.25 | 2506.25 |      107.5% |                    93.0% |
+| Parse (ns/object)                  |             5650.00 | 7262.50 |      128.5% |                    77.8% |
+| Retained construction heap (bytes) |                6560 |    5144 |       78.4% |                   127.5% |
+| Construction peak (bytes)          |                7720 |    6624 |       85.8% |                   116.5% |
 
 **128-byte keys, 512 entries**
 
 | Metric                             | Built-in (baseline) |       TSL | Consumption | Performance / efficiency |
 | ---------------------------------- | ------------------: | --------: | ----------: | -----------------------: |
-| Insert (ns/entry)                  |              498.88 |    368.59 |       73.9% |                   135.3% |
-| Hit (ns/entry)                     |              102.27 |     99.54 |       97.3% |                   102.7% |
-| Miss (ns/entry)                    |               99.18 |     95.67 |       96.5% |                   103.7% |
-| Update (ns/entry)                  |              110.12 |    132.25 |      120.1% |                    83.3% |
-| Erase in order (ns/entry)          |            24095.90 |   2282.81 |        9.5% |                  1055.5% |
-| Erase shuffled (ns/entry)          |            14225.73 |   2451.45 |       17.2% |                   580.3% |
-| Iterate (ns/entry)                 |                0.56 |      0.54 |       96.4% |                   103.7% |
-| Serialize (ns/object)              |           114850.00 | 105950.00 |       92.3% |                   108.4% |
-| Parse (ns/object)                  |           525450.00 | 357175.00 |       68.0% |                   147.1% |
-| Retained construction heap (bytes) |              331740 |    229284 |       69.1% |                   144.7% |
-| Construction peak (bytes)          |              474523 |    311211 |       65.6% |                   152.5% |
+| Insert (ns/entry)                  |              332.29 |    352.41 |      106.1% |                    94.3% |
+| Hit (ns/entry)                     |              106.16 |    108.67 |      102.4% |                    97.7% |
+| Miss (ns/entry)                    |              101.15 |    113.96 |      112.7% |                    88.8% |
+| Update (ns/entry)                  |              111.78 |    136.37 |      122.0% |                    82.0% |
+| Erase in order (ns/entry)          |              914.54 |   1951.70 |      213.4% |                    46.9% |
+| Erase shuffled (ns/entry)          |              628.91 |   2408.33 |      382.9% |                    26.1% |
+| Iterate (ns/entry)                 |                0.62 |      0.33 |       53.2% |                   187.9% |
+| Serialize (ns/object)              |            65968.75 |  68750.00 |      104.2% |                    96.0% |
+| Parse (ns/object)                  |           181243.75 | 172525.00 |       95.2% |                   105.1% |
+| Retained construction heap (bytes) |              196046 |    178694 |       91.1% |                   109.7% |
+| Construction peak (bytes)          |              245565 |    237869 |       96.9% |                   103.2% |
 
 **128-byte keys, 2048 entries**
 
-| Metric                             | Built-in (baseline) |        TSL | Consumption | Performance / efficiency |
-| ---------------------------------- | ------------------: | ---------: | ----------: | -----------------------: |
-| Insert (ns/entry)                  |              468.38 |     305.54 |       65.2% |                   153.3% |
-| Hit (ns/entry)                     |              114.01 |     106.66 |       93.6% |                   106.9% |
-| Miss (ns/entry)                    |              107.92 |     109.24 |      101.2% |                    98.8% |
-| Update (ns/entry)                  |              117.22 |     136.53 |      116.5% |                    85.9% |
-| Erase in order (ns/entry)          |            98483.07 |    8789.77 |        8.9% |                  1120.4% |
-| Erase shuffled (ns/entry)          |            57647.14 |   10607.04 |       18.4% |                   543.5% |
-| Iterate (ns/entry)                 |                0.58 |       0.54 |       93.1% |                   107.4% |
-| Serialize (ns/object)              |           483425.00 |  442456.25 |       91.5% |                   109.3% |
-| Parse (ns/object)                  |          2309056.25 | 1502262.50 |       65.1% |                   153.7% |
-| Retained construction heap (bytes) |             1244260 |     834604 |       67.1% |                   149.1% |
-| Construction peak (bytes)          |             1614659 |    1064347 |       65.9% |                   151.7% |
+| Metric                             | Built-in (baseline) |       TSL | Consumption | Performance / efficiency |
+| ---------------------------------- | ------------------: | --------: | ----------: | -----------------------: |
+| Insert (ns/entry)                  |              360.35 |    336.46 |       93.4% |                   107.1% |
+| Hit (ns/entry)                     |              117.94 |    107.44 |       91.1% |                   109.8% |
+| Miss (ns/entry)                    |              112.18 |    112.47 |      100.3% |                    99.7% |
+| Update (ns/entry)                  |              121.92 |    137.22 |      112.5% |                    88.9% |
+| Erase in order (ns/entry)          |             3145.62 |   6321.49 |      201.0% |                    49.8% |
+| Erase shuffled (ns/entry)          |             1741.31 |  10043.53 |      576.8% |                    17.3% |
+| Iterate (ns/entry)                 |                0.60 |      0.43 |       71.7% |                   139.5% |
+| Serialize (ns/object)              |           267487.50 | 274968.75 |      102.8% |                    97.3% |
+| Parse (ns/object)                  |           843743.75 | 757362.50 |       89.8% |                   111.4% |
+| Retained construction heap (bytes) |              730262 |    653886 |       89.5% |                   111.7% |
+| Construction peak (bytes)          |              832581 |    806877 |       96.9% |                   103.2% |
 
-The object itself occupies 136 bytes in either build, excluded from heap counts. Iteration is a batch-loop average and may be affected by compiler optimizations; it is not a single-access latency. These results do not guarantee performance elsewhere.
+
+#### Capacity and operation position
+
+The following built-in-backend medians use 512 entries and 8-byte keys (ns/op). The copy group operates on copied objects; the reserved group calls `reserve(513)` before timing. Sorted insertions use keys at the front, middle, and back; ordered insertions always append, and erasure positions follow insertion order.
+
+| Operation (ns/op) | Sorted: copy | Sorted: reserved | Reserved / copy | Ordered: copy | Ordered: reserved | Reserved / copy |
+| ----------------- | -----------: | ---------------: | --------------: | ------------: | ----------------: | --------------: |
+| Insert front key  |      3476.56 |          1381.25 |           39.7% |      16003.12 |             65.62 |            0.4% |
+| Insert middle key |      3468.75 |           710.94 |           20.5% |      15090.62 |             67.19 |            0.4% |
+| Insert back key   |      3679.69 |            28.12 |            0.8% |      13581.25 |             89.06 |            0.7% |
+| Erase front       |      1317.19 |          1307.81 |           99.3% |       2695.31 |           2425.00 |           90.0% |
+| Erase middle      |       692.19 |           690.62 |           99.8% |       1593.75 |           1235.94 |           77.5% |
+| Erase back        |        56.25 |            56.25 |          100.0% |         75.00 |             85.94 |          114.6% |
+
+The object itself occupies 88 bytes in either build, excluded from heap counts. Iteration is a batch-loop average.
 
 ### Pure JSON Comparison with nlohmann/json
 
-We chose nlohmann/json as a reference because it is a widely used C++ JSON
-library, not because it is the only alternative.
-
 This optional benchmark downloads nlohmann/json v3.11.3 and compares identical
 inputs and ordering: `ordered_json` with `nlohmann::ordered_json`, and
-key-sorted `json` with `nlohmann::json`. It does not test JSONC. The library's
-pure JSON types do not store comments, so these results do not measure comment overhead.
+key-sorted `json` with `nlohmann::json`. Both use pure JSON types without comment storage.
 
 ```bash
 cmake -S . -B build-json-builtin -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=OFF -DJSONC_BUILD_JSON_COMPARISON_BENCHMARK=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
@@ -309,17 +316,22 @@ ctest --test-dir build-json-builtin -C Release -R "^libjsonc_json_comparison$" -
 ctest --test-dir build-json-tsl -C Release -R "^libjsonc_json_comparison$" -V
 ```
 
-These builds test the built-in and TSL backends separately. Inspired by
-the [nlohmann benchmarks](https://github.com/nlohmann/json/blob/develop/tests/benchmarks/README.md),
-this test measures parsing, serialization, and copying using generated integer
-objects and nested objects/arrays, not its real-world datasets. Inputs and
-numeric types are validated before measurement; long keys share a prefix.
-Timings are medians of seven samples in one run. Construction, parsing, and
-serialization are per object; lookup is a full sweep over all keys. Timings
-include result destruction. Memory counts requested `new` bytes during parsing
-above a baseline excluding input text. The timing executable does not track allocations.
+These builds test the built-in and TSL backends separately using generated
+negative-integer objects and nested objects/arrays. Inputs, numeric types, and
+the results of the new operations are validated before measurement; long keys
+share a prefix. Timings are medians of seven samples after one warm-up.
+Construction, parsing, serialization, and copying are per object and include
+result destruction. Lookup, update, and iteration are full sweeps: hit lookup
+checks each existing key, miss lookup changes its first character to `m`, update
+changes every existing value, and iteration reads key length, final character,
+and integer value. Single insertion and erasure are averaged over 64 separately
+prepared copies; copying and destruction are outside the timed region. The
+inserted key appends `a` to the middle key: ordered objects append the entry,
+while sorted objects insert it after the middle key. Erasure removes the middle key.
+Memory counts requested `new` bytes during parsing above a baseline excluding
+input text. The timing executable does not track allocations.
 
-Results use the same machine as above and nlohmann/json v3.11.3. Each group uses its own nlohmann measurement as baseline. Consumption and performance percentages are shown in separate columns; for memory, performance means memory efficiency.
+The nlohmann/json version is v3.11.3. Each group uses its own nlohmann measurement as baseline. Consumption and performance percentages are shown in separate columns; for memory, performance means memory efficiency.
 
 #### Ordered objects: each backend versus nlohmann
 
@@ -327,73 +339,103 @@ Results use the same machine as above and nlohmann/json v3.11.3. Each group uses
 
 | Metric                      | nlohmann (baseline) | Built-in | Consumption | Performance / efficiency | nlohmann (baseline) |  TSL | Consumption | Performance / efficiency |
 | --------------------------- | ------------------: | -------: | ----------: | -----------------------: | ------------------: | ---: | ----------: | -----------------------: |
-| Construct (µs)              |                1.74 |     2.63 |      151.1% |                    66.2% |                1.59 | 2.15 |      135.2% |                    74.0% |
-| Parse (µs)                  |                2.95 |     4.96 |      168.1% |                    59.5% |                2.99 | 4.67 |      156.2% |                    64.0% |
-| Serialize (µs)              |                0.97 |     2.00 |      206.2% |                    48.5% |                1.01 | 1.87 |      185.1% |                    54.0% |
-| Hit sweep (µs)              |                0.44 |     0.14 |       31.8% |                   314.3% |                0.44 | 0.14 |       31.8% |                   314.3% |
-| Miss sweep (µs)             |                0.73 |     0.09 |       12.3% |                   811.1% |                0.70 | 0.10 |       14.3% |                   700.0% |
-| Retained parse heap (bytes) |                 944 |     5432 |      575.4% |                    17.4% |                 944 | 3712 |      393.2% |                    25.4% |
-| Parse peak (bytes)          |                1593 |    11416 |      716.6% |                    14.0% |                1593 | 7976 |      500.7% |                    20.0% |
+| Construct (µs)              |                1.76 |     1.67 |       94.9% |                   105.4% |                2.08 | 1.62 |       77.9% |                   128.4% |
+| Parse (µs)                  |                2.82 |     2.11 |       74.8% |                   133.6% |                3.26 | 2.08 |       63.8% |                   156.7% |
+| Serialize (µs)              |                1.16 |     0.74 |       63.8% |                   156.8% |                1.05 | 0.83 |       79.0% |                   126.5% |
+| Copy (µs)                   |                0.32 |     0.79 |      246.9% |                    40.5% |                0.37 | 0.24 |       64.9% |                   154.2% |
+| Insert (ns/op)              |                 298 |      337 |      113.1% |                    88.4% |                 331 |  515 |      155.6% |                    64.3% |
+| Erase (ns/op)               |                  76 |       51 |       67.1% |                   149.0% |                  84 |   89 |      106.0% |                    94.4% |
+| Hit sweep (µs)              |                0.41 |     0.12 |       29.3% |                   341.7% |                0.49 | 0.17 |       34.7% |                   288.2% |
+| Miss sweep (µs)             |                0.72 |     0.10 |       13.9% |                   720.0% |                0.80 | 0.14 |       17.5% |                   571.4% |
+| Update sweep (µs)           |                0.69 |     0.18 |       26.1% |                   383.3% |                0.77 | 0.49 |       63.6% |                   157.1% |
+| Iterate sweep (ns)          |                  53 |       24 |       45.3% |                   220.8% |                  62 |   35 |       56.5% |                   177.1% |
+| Retained parse heap (bytes) |                 944 |     4256 |      450.8% |                    22.2% |                 944 | 2840 |      300.8% |                    33.2% |
+| Parse peak (bytes)          |                1593 |     5704 |      358.1% |                    27.9% |                1593 | 4608 |      289.3% |                    34.6% |
 
 **8-byte keys, 512 entries**
 
 | Metric                      | nlohmann (baseline) | Built-in | Consumption | Performance / efficiency | nlohmann (baseline) |    TSL | Consumption | Performance / efficiency |
 | --------------------------- | ------------------: | -------: | ----------: | -----------------------: | ------------------: | -----: | ----------: | -----------------------: |
-| Construct (µs)              |              321.76 |   118.56 |       36.8% |                   271.4% |              355.40 | 123.51 |       34.8% |                   287.7% |
-| Parse (µs)                  |              356.56 |   244.46 |       68.6% |                   145.9% |              439.18 | 159.38 |       36.3% |                   275.6% |
-| Serialize (µs)              |               25.10 |    48.84 |      194.6% |                    51.4% |               17.89 |  49.91 |      279.0% |                    35.8% |
-| Hit sweep (µs)              |              276.00 |     4.88 |        1.8% |                  5655.7% |              284.40 |   5.81 |        2.0% |                  4895.0% |
-| Miss sweep (µs)             |              709.39 |     5.39 |        0.8% |                 13161.2% |              629.48 |   3.49 |        0.6% |                 18036.7% |
-| Retained parse heap (bytes) |               34199 |   147668 |      431.8% |                    23.2% |               34199 | 118940 |      347.8% |                    28.8% |
-| Parse peak (bytes)          |               57015 |   331952 |      582.2% |                    17.2% |               57015 | 274496 |      481.4% |                    20.8% |
+| Construct (µs)              |              327.94 |    88.99 |       27.1% |                   368.5% |              309.23 | 106.36 |       34.4% |                   290.7% |
+| Parse (µs)                  |              370.48 |   122.76 |       33.1% |                   301.8% |              417.11 | 119.20 |       28.6% |                   349.9% |
+| Serialize (µs)              |               18.93 |    13.03 |       68.8% |                   145.3% |               19.18 |  13.41 |       69.9% |                   143.0% |
+| Copy (µs)                   |                5.41 |    30.29 |      559.9% |                    17.9% |                5.56 |   9.62 |      173.0% |                    57.8% |
+| Insert (ns/op)              |                5843 |    16554 |      283.3% |                    35.3% |                6343 |  10568 |      166.6% |                    60.0% |
+| Erase (ns/op)               |                1342 |     2123 |      158.2% |                    63.2% |                2028 |   2585 |      127.5% |                    78.5% |
+| Hit sweep (µs)              |              279.44 |     5.08 |        1.8% |                  5500.8% |              315.46 |   5.47 |        1.7% |                  5767.1% |
+| Miss sweep (µs)             |              571.38 |     5.03 |        0.9% |                 11359.4% |              609.38 |   3.49 |        0.6% |                 17460.7% |
+| Update sweep (µs)           |              288.91 |     8.01 |        2.8% |                  3606.9% |              315.81 |  13.03 |        4.1% |                  2423.7% |
+| Iterate sweep (ns)          |                1126 |      787 |       69.9% |                   143.1% |                1200 |    548 |       45.7% |                   219.0% |
+| Retained parse heap (bytes) |               34199 |   122318 |      357.7% |                    28.0% |               34199 | 104966 |      306.9% |                    32.6% |
+| Parse peak (bytes)          |               57015 |   177165 |      310.7% |                    32.2% |               57015 | 169469 |      297.2% |                    33.6% |
 
 **8-byte keys, 2048 entries**
 
-| Metric                      | nlohmann (baseline) | Built-in | Consumption | Performance / efficiency | nlohmann (baseline) |     TSL | Consumption | Performance / efficiency |
-| --------------------------- | ------------------: | -------: | ----------: | -----------------------: | ------------------: | ------: | ----------: | -----------------------: |
-| Construct (µs)              |             4560.25 |   517.50 |       11.3% |                   881.2% |             4713.00 |  441.80 |        9.4% |                  1066.8% |
-| Parse (µs)                  |             4620.35 |   734.20 |       15.9% |                   629.3% |             5704.55 |  728.40 |       12.8% |                   783.2% |
-| Serialize (µs)              |               85.30 |   195.90 |      229.7% |                    43.5% |               67.85 |  199.00 |      293.3% |                    34.1% |
-| Hit sweep (µs)              |             4391.15 |    20.00 |        0.5% |                 21955.7% |             4353.50 |   22.30 |        0.5% |                 19522.4% |
-| Miss sweep (µs)             |            10344.05 |    20.20 |        0.2% |                 51208.2% |             9752.10 |   17.05 |        0.2% |                 57197.1% |
-| Retained parse heap (bytes) |              115175 |   590036 |      512.3% |                    19.5% |              115175 |  475292 |      412.7% |                    24.2% |
-| Parse peak (bytes)          |              191991 |  1244472 |      648.2% |                    15.4% |              191991 | 1014984 |      528.7% |                    18.9% |
+| Metric                      | nlohmann (baseline) | Built-in | Consumption | Performance / efficiency | nlohmann (baseline) |    TSL | Consumption | Performance / efficiency |
+| --------------------------- | ------------------: | -------: | ----------: | -----------------------: | ------------------: | -----: | ----------: | -----------------------: |
+| Construct (µs)              |             4469.10 |   146.85 |        3.3% |                  3043.3% |             5102.55 | 117.70 |        2.3% |                  4335.2% |
+| Parse (µs)                  |             4670.85 |   244.30 |        5.2% |                  1911.9% |             5994.95 | 218.75 |        3.6% |                  2740.5% |
+| Serialize (µs)              |               69.55 |    46.90 |       67.4% |                   148.3% |               79.75 |  60.00 |       75.2% |                   132.9% |
+| Copy (µs)                   |               25.80 |    98.90 |      383.3% |                    26.1% |               25.20 |  19.50 |       77.4% |                   129.2% |
+| Insert (ns/op)              |               18110 |    72628 |      401.0% |                    24.9% |               25221 |  40648 |      161.2% |                    62.0% |
+| Erase (ns/op)               |                7025 |     8892 |      126.6% |                    79.0% |                7093 |  10682 |      150.6% |                    66.4% |
+| Hit sweep (µs)              |             4377.55 |    21.60 |        0.5% |                 20266.4% |             5002.10 |  21.55 |        0.4% |                 23211.6% |
+| Miss sweep (µs)             |             9034.70 |    20.10 |        0.2% |                 44948.8% |             9614.70 |  16.75 |        0.2% |                 57401.2% |
+| Update sweep (µs)           |             4800.20 |    30.90 |        0.6% |                 15534.6% |             4410.50 |  54.30 |        1.2% |                  8122.5% |
+| Iterate sweep (ns)          |                4751 |     2662 |       56.0% |                   178.5% |                4453 |   2365 |       53.1% |                   188.3% |
+| Retained parse heap (bytes) |              115175 |   435350 |      378.0% |                    26.5% |              115175 | 358974 |      311.7% |                    32.1% |
+| Parse peak (bytes)          |              191991 |   602181 |      313.7% |                    31.9% |              191991 | 576477 |      300.3% |                    33.3% |
 
 **128-byte keys, 16 entries**
 
-| Metric                      | nlohmann (baseline) | Built-in | Consumption | Performance / efficiency | nlohmann (baseline) |   TSL | Consumption | Performance / efficiency |
-| --------------------------- | ------------------: | -------: | ----------: | -----------------------: | ------------------: | ----: | ----------: | -----------------------: |
-| Construct (µs)              |                3.16 |     7.52 |      238.0% |                    42.0% |                3.57 |  5.75 |      161.1% |                    62.1% |
-| Parse (µs)                  |                8.04 |    18.44 |      229.4% |                    43.6% |                8.16 | 15.99 |      196.0% |                    51.0% |
-| Serialize (µs)              |                4.19 |     4.20 |      100.2% |                    99.8% |                4.27 |  4.34 |      101.6% |                    98.4% |
-| Hit sweep (µs)              |                0.72 |     1.29 |      179.2% |                    55.8% |                0.67 |  1.46 |      217.9% |                    45.9% |
-| Miss sweep (µs)             |                0.66 |     1.28 |      193.9% |                    51.6% |                0.69 |  1.41 |      204.3% |                    48.9% |
-| Retained parse heap (bytes) |                3248 |    10040 |      309.1% |                    32.4% |                3248 |  6016 |      185.2% |                    54.0% |
-| Parse peak (bytes)          |                5767 |    20920 |      362.8% |                    27.6% |                5767 | 12872 |      223.2% |                    44.8% |
+| Metric                      | nlohmann (baseline) | Built-in | Consumption | Performance / efficiency | nlohmann (baseline) |  TSL | Consumption | Performance / efficiency |
+| --------------------------- | ------------------: | -------: | ----------: | -----------------------: | ------------------: | ---: | ----------: | -----------------------: |
+| Construct (µs)              |                3.50 |     5.39 |      154.0% |                    64.9% |                3.72 | 4.96 |      133.3% |                    75.0% |
+| Parse (µs)                  |                8.57 |     6.05 |       70.6% |                   141.7% |               10.11 | 5.65 |       55.9% |                   178.9% |
+| Serialize (µs)              |                4.21 |     2.13 |       50.6% |                   197.7% |                4.75 | 2.32 |       48.8% |                   204.7% |
+| Copy (µs)                   |                0.85 |     4.03 |      474.1% |                    21.1% |                0.93 | 0.81 |       87.1% |                   114.8% |
+| Insert (ns/op)              |                 792 |      843 |      106.4% |                    94.0% |                 820 |  850 |      103.7% |                    96.5% |
+| Erase (ns/op)               |                 290 |      328 |      113.1% |                    88.4% |                 301 |  296 |       98.3% |                   101.7% |
+| Hit sweep (µs)              |                0.67 |     1.29 |      192.5% |                    51.9% |                0.68 | 1.47 |      216.2% |                    46.3% |
+| Miss sweep (µs)             |                0.66 |     1.28 |      193.9% |                    51.6% |                0.67 | 1.45 |      216.4% |                    46.2% |
+| Update sweep (µs)           |                1.43 |     1.45 |      101.4% |                    98.6% |                1.52 | 2.07 |      136.2% |                    73.4% |
+| Iterate sweep (ns)          |                  53 |       24 |       45.3% |                   220.8% |                  61 |   26 |       42.6% |                   234.6% |
+| Retained parse heap (bytes) |                3248 |     6560 |      202.0% |                    49.5% |                3248 | 5144 |      158.4% |                    63.1% |
+| Parse peak (bytes)          |                5767 |     7720 |      133.9% |                    74.7% |                5767 | 6624 |      114.9% |                    87.1% |
 
 **128-byte keys, 512 entries**
 
 | Metric                      | nlohmann (baseline) | Built-in | Consumption | Performance / efficiency | nlohmann (baseline) |    TSL | Consumption | Performance / efficiency |
 | --------------------------- | ------------------: | -------: | ----------: | -----------------------: | ------------------: | -----: | ----------: | -----------------------: |
-| Construct (µs)              |              700.09 |   339.62 |       48.5% |                   206.1% |              680.26 | 234.05 |       34.4% |                   290.6% |
-| Parse (µs)                  |              858.84 |   721.06 |       84.0% |                   119.1% |              790.33 | 618.45 |       78.3% |                   127.8% |
-| Serialize (µs)              |              142.36 |   126.49 |       88.9% |                   112.5% |              146.10 | 127.92 |       87.6% |                   114.2% |
-| Hit sweep (µs)              |              555.58 |    45.62 |        8.2% |                  1217.8% |              530.48 |  45.89 |        8.7% |                  1156.0% |
-| Miss sweep (µs)             |              526.45 |    44.73 |        8.5% |                  1177.0% |              507.04 |  45.41 |        9.0% |                  1116.6% |
-| Retained parse heap (bytes) |              107927 |   295124 |      273.4% |                    36.6% |              107927 | 192668 |      178.5% |                    56.0% |
-| Parse peak (bytes)          |              193957 |   627152 |      323.3% |                    30.9% |              193957 | 422240 |      217.7% |                    45.9% |
+| Construct (µs)              |              617.36 |   149.79 |       24.3% |                   412.2% |              730.88 | 162.88 |       22.3% |                   448.7% |
+| Parse (µs)                  |              765.67 |   175.55 |       22.9% |                   436.2% |              806.02 | 168.69 |       20.9% |                   477.8% |
+| Serialize (µs)              |              135.55 |    56.51 |       41.7% |                   239.9% |              140.04 |  58.24 |       41.6% |                   240.5% |
+| Copy (µs)                   |               19.93 |   134.88 |      676.8% |                    14.8% |               21.40 |  22.39 |      104.6% |                    95.6% |
+| Insert (ns/op)              |               23937 |    62493 |      261.1% |                    38.3% |               26151 |  13535 |       51.8% |                   193.2% |
+| Erase (ns/op)               |                8460 |     2220 |       26.2% |                   381.1% |               11314 |   2989 |       26.4% |                   378.5% |
+| Hit sweep (µs)              |              525.90 |    49.19 |        9.4% |                  1069.1% |              525.64 |  53.86 |       10.2% |                   975.9% |
+| Miss sweep (µs)             |              502.51 |    45.35 |        9.0% |                  1108.1% |              502.00 |  49.17 |        9.8% |                  1020.9% |
+| Update sweep (µs)           |              579.41 |    53.25 |        9.2% |                  1088.1% |              595.73 |  68.58 |       11.5% |                   868.7% |
+| Iterate sweep (ns)          |                1128 |      804 |       71.3% |                   140.3% |                1253 |    681 |       54.3% |                   184.0% |
+| Retained parse heap (bytes) |              107927 |   196046 |      181.6% |                    55.1% |              107927 | 178694 |      165.6% |                    60.4% |
+| Parse peak (bytes)          |              193957 |   245565 |      126.6% |                    79.0% |              193957 | 237869 |      122.6% |                    81.5% |
 
 **128-byte keys, 2048 entries**
 
-| Metric                      | nlohmann (baseline) | Built-in | Consumption | Performance / efficiency | nlohmann (baseline) |     TSL | Consumption | Performance / efficiency |
-| --------------------------- | ------------------: | -------: | ----------: | -----------------------: | ------------------: | ------: | ----------: | -----------------------: |
-| Construct (µs)              |             9182.50 |  1088.70 |       11.9% |                   843.4% |             9448.30 | 1006.65 |       10.7% |                   938.6% |
-| Parse (µs)                  |            10572.80 |  2454.15 |       23.2% |                   430.8% |             9599.15 | 1963.45 |       20.5% |                   488.9% |
-| Serialize (µs)              |              532.30 |   454.45 |       85.4% |                   117.1% |              503.55 |  490.95 |       97.5% |                   102.6% |
-| Hit sweep (µs)              |            10466.25 |   180.55 |        1.7% |                  5796.9% |             8346.95 |  218.35 |        2.6% |                  3822.7% |
-| Miss sweep (µs)             |             9212.00 |   188.95 |        2.1% |                  4875.4% |             8095.30 |  207.45 |        2.6% |                  3902.3% |
-| Retained parse heap (bytes) |              410087 |  1179860 |      287.7% |                    34.8% |              410087 |  770204 |      187.8% |                    53.2% |
-| Parse peak (bytes)          |              652933 |  2424408 |      371.3% |                    26.9% |              652933 | 1605096 |      245.8% |                    40.7% |
+| Metric                      | nlohmann (baseline) | Built-in | Consumption | Performance / efficiency | nlohmann (baseline) |    TSL | Consumption | Performance / efficiency |
+| --------------------------- | ------------------: | -------: | ----------: | -----------------------: | ------------------: | -----: | ----------: | -----------------------: |
+| Construct (µs)              |             9755.95 |   814.35 |        8.3% |                  1198.0% |             9267.55 | 609.45 |        6.6% |                  1520.6% |
+| Parse (µs)                  |            10503.90 |   820.10 |        7.8% |                  1280.8% |             9418.05 | 650.40 |        6.9% |                  1448.0% |
+| Serialize (µs)              |              601.65 |   248.30 |       41.3% |                   242.3% |              497.00 | 239.15 |       48.1% |                   207.8% |
+| Copy (µs)                   |               93.80 |   591.20 |      630.3% |                    15.9% |               78.95 |  80.80 |      102.3% |                    97.7% |
+| Insert (ns/op)              |              128426 |   255804 |      199.2% |                    50.2% |              112195 |  65348 |       58.2% |                   171.7% |
+| Erase (ns/op)               |               49082 |    12781 |       26.0% |                   384.0% |               49156 |  13307 |       27.1% |                   369.4% |
+| Hit sweep (µs)              |             9621.00 |   200.05 |        2.1% |                  4809.3% |             8932.35 | 208.00 |        2.3% |                  4294.4% |
+| Miss sweep (µs)             |             9807.40 |   185.20 |        1.9% |                  5295.6% |             8812.25 | 206.70 |        2.3% |                  4263.3% |
+| Update sweep (µs)           |             9047.75 |   223.05 |        2.5% |                  4056.4% |             9443.30 | 293.05 |        3.1% |                  3222.4% |
+| Iterate sweep (ns)          |                4535 |     3223 |       71.1% |                   140.7% |                4976 |   2682 |       53.9% |                   185.5% |
+| Retained parse heap (bytes) |              410087 |   730262 |      178.1% |                    56.2% |              410087 | 653886 |      159.5% |                    62.7% |
+| Parse peak (bytes)          |              652933 |   832581 |      127.5% |                    78.4% |              652933 | 806877 |      123.6% |                    80.9% |
 
 
 #### Key-sorted objects
@@ -404,73 +446,103 @@ Sorted objects do not use the ordered-map backend, so only the built-in build is
 
 | Metric                      | nlohmann (baseline) | libjsonc | Consumption | Performance / efficiency |
 | --------------------------- | ------------------: | -------: | ----------: | -----------------------: |
-| Construct (µs)              |                0.99 |     1.48 |      149.5% |                    66.9% |
-| Parse (µs)                  |                2.83 |     3.24 |      114.5% |                    87.3% |
-| Serialize (µs)              |                0.90 |     1.64 |      182.2% |                    54.9% |
-| Hit sweep (µs)              |                0.43 |     0.35 |       81.4% |                   122.9% |
-| Miss sweep (µs)             |                0.42 |     0.52 |      123.8% |                    80.8% |
-| Retained parse heap (bytes) |                1376 |     1904 |      138.4% |                    72.3% |
-| Parse peak (bytes)          |                1401 |     3808 |      271.8% |                    36.8% |
+| Construct (µs)              |                1.06 |     1.43 |      134.9% |                    74.1% |
+| Parse (µs)                  |                2.75 |     1.76 |       64.0% |                   156.2% |
+| Serialize (µs)              |                0.83 |     0.53 |       63.9% |                   156.6% |
+| Copy (µs)                   |                0.73 |     0.21 |       28.8% |                   347.6% |
+| Insert (ns/op)              |                  57 |      334 |      586.0% |                    17.1% |
+| Erase (ns/op)               |                  70 |       28 |       40.0% |                   250.0% |
+| Hit sweep (µs)              |                0.38 |     0.33 |       86.8% |                   115.2% |
+| Miss sweep (µs)             |                0.26 |     0.27 |      103.8% |                    96.3% |
+| Update sweep (µs)           |                0.49 |     0.44 |       89.8% |                   111.4% |
+| Iterate sweep (ns)          |                 101 |       24 |       23.8% |                   420.8% |
+| Retained parse heap (bytes) |                1376 |     1824 |      132.6% |                    75.4% |
+| Parse peak (bytes)          |                1401 |     2656 |      189.6% |                    52.7% |
 
 **8-byte keys, 512 entries**
 
 | Metric                      | nlohmann (baseline) | libjsonc | Consumption | Performance / efficiency |
 | --------------------------- | ------------------: | -------: | ----------: | -----------------------: |
-| Construct (µs)              |               66.92 |    95.14 |      142.2% |                    70.3% |
-| Parse (µs)                  |               93.90 |   127.56 |      135.8% |                    73.6% |
-| Serialize (µs)              |               20.84 |    49.67 |      238.3% |                    42.0% |
-| Hit sweep (µs)              |               27.61 |    31.52 |      114.2% |                    87.6% |
-| Miss sweep (µs)             |               19.26 |    32.77 |      170.1% |                    58.8% |
-| Retained parse heap (bytes) |               41056 |    57456 |      139.9% |                    71.5% |
-| Parse peak (bytes)          |               41081 |   114912 |      279.7% |                    35.7% |
+| Construct (µs)              |               64.90 |   130.80 |      201.5% |                    49.6% |
+| Parse (µs)                  |               96.44 |    43.75 |       45.4% |                   220.4% |
+| Serialize (µs)              |               19.68 |    12.97 |       65.9% |                   151.7% |
+| Copy (µs)                   |               22.07 |     2.99 |       13.5% |                   738.1% |
+| Insert (ns/op)              |                 767 |     7295 |      951.1% |                    10.5% |
+| Erase (ns/op)               |                 373 |     1510 |      404.8% |                    24.7% |
+| Hit sweep (µs)              |               28.50 |    27.81 |       97.6% |                   102.5% |
+| Miss sweep (µs)             |               21.93 |    16.77 |       76.5% |                   130.8% |
+| Update sweep (µs)           |               33.58 |    29.59 |       88.1% |                   113.5% |
+| Iterate sweep (ns)          |                3485 |      498 |       14.3% |                   699.8% |
+| Retained parse heap (bytes) |               41056 |    68334 |      166.4% |                    60.1% |
+| Parse peak (bytes)          |               41081 |    98709 |      240.3% |                    41.6% |
 
 **8-byte keys, 2048 entries**
 
 | Metric                      | nlohmann (baseline) | libjsonc | Consumption | Performance / efficiency |
 | --------------------------- | ------------------: | -------: | ----------: | -----------------------: |
-| Construct (µs)              |              292.65 |   449.35 |      153.5% |                    65.1% |
-| Parse (µs)                  |              426.00 |   541.00 |      127.0% |                    78.7% |
-| Serialize (µs)              |               81.50 |   202.40 |      248.3% |                    40.3% |
-| Hit sweep (µs)              |              147.25 |   171.95 |      116.8% |                    85.6% |
-| Miss sweep (µs)             |               96.15 |   151.85 |      157.9% |                    63.3% |
-| Retained parse heap (bytes) |              163936 |   229488 |      140.0% |                    71.4% |
-| Parse peak (bytes)          |              163961 |   458976 |      279.9% |                    35.7% |
+| Construct (µs)              |              343.45 |  3010.55 |      876.6% |                    11.4% |
+| Parse (µs)                  |              527.90 |   204.45 |       38.7% |                   258.2% |
+| Serialize (µs)              |               86.80 |    53.45 |       61.6% |                   162.4% |
+| Copy (µs)                   |              107.00 |    13.65 |       12.8% |                   783.9% |
+| Insert (ns/op)              |                 603 |    34131 |     5660.2% |                     1.8% |
+| Erase (ns/op)               |                 739 |    11206 |     1516.4% |                     6.6% |
+| Hit sweep (µs)              |              155.40 |   127.00 |       81.7% |                   122.4% |
+| Miss sweep (µs)             |              110.15 |    77.05 |       70.0% |                   143.0% |
+| Update sweep (µs)           |              172.55 |   152.70 |       88.5% |                   113.0% |
+| Iterate sweep (ns)          |               14771 |     2429 |       16.4% |                   608.1% |
+| Retained parse heap (bytes) |              163936 |   230286 |      140.5% |                    71.2% |
+| Parse peak (bytes)          |              163961 |   332661 |      202.9% |                    49.3% |
 
 **128-byte keys, 16 entries**
 
 | Metric                      | nlohmann (baseline) | libjsonc | Consumption | Performance / efficiency |
 | --------------------------- | ------------------: | -------: | ----------: | -----------------------: |
-| Construct (µs)              |                1.75 |     2.32 |      132.6% |                    75.4% |
-| Parse (µs)                  |                7.12 |     9.98 |      140.2% |                    71.3% |
-| Serialize (µs)              |                4.00 |     4.07 |      101.8% |                    98.3% |
-| Hit sweep (µs)              |                0.50 |     0.48 |       96.0% |                   104.2% |
-| Miss sweep (µs)             |                0.27 |     0.28 |      103.7% |                    96.4% |
-| Retained parse heap (bytes) |                3680 |     4208 |      114.3% |                    87.5% |
-| Parse peak (bytes)          |                3991 |     8704 |      218.1% |                    45.9% |
+| Construct (µs)              |                1.57 |     1.70 |      108.3% |                    92.4% |
+| Parse (µs)                  |                6.67 |     2.35 |       35.2% |                   283.8% |
+| Serialize (µs)              |                4.31 |     1.89 |       43.9% |                   228.0% |
+| Copy (µs)                   |                1.12 |     0.50 |       44.6% |                   224.0% |
+| Insert (ns/op)              |                  90 |      396 |      440.0% |                    22.7% |
+| Erase (ns/op)               |                  98 |       50 |       51.0% |                   196.0% |
+| Hit sweep (µs)              |                0.57 |     0.46 |       80.7% |                   123.9% |
+| Miss sweep (µs)             |                0.26 |     0.23 |       88.5% |                   113.0% |
+| Update sweep (µs)           |                1.01 |     0.60 |       59.4% |                   168.3% |
+| Iterate sweep (ns)          |                 102 |       25 |       24.5% |                   408.0% |
+| Retained parse heap (bytes) |                3680 |     4128 |      112.2% |                    89.1% |
+| Parse peak (bytes)          |                3991 |     4672 |      117.1% |                    85.4% |
 
 **128-byte keys, 512 entries**
 
 | Metric                      | nlohmann (baseline) | libjsonc | Consumption | Performance / efficiency |
 | --------------------------- | ------------------: | -------: | ----------: | -----------------------: |
-| Construct (µs)              |               92.54 |   145.81 |      157.6% |                    63.5% |
-| Parse (µs)                  |              204.22 |   376.61 |      184.4% |                    54.2% |
-| Serialize (µs)              |              124.80 |   122.70 |       98.3% |                   101.7% |
-| Hit sweep (µs)              |               37.94 |    48.85 |      128.8% |                    77.7% |
-| Miss sweep (µs)             |               20.90 |    35.10 |      167.9% |                    59.5% |
-| Retained parse heap (bytes) |              114784 |   131184 |      114.3% |                    87.5% |
-| Parse peak (bytes)          |              115095 |   262656 |      228.2% |                    43.8% |
+| Construct (µs)              |               90.59 |   156.60 |      172.9% |                    57.8% |
+| Parse (µs)                  |              219.38 |    62.23 |       28.4% |                   352.5% |
+| Serialize (µs)              |              129.90 |    55.08 |       42.4% |                   235.8% |
+| Copy (µs)                   |               45.05 |    17.80 |       39.5% |                   253.1% |
+| Insert (ns/op)              |                 467 |     8317 |     1780.9% |                     5.6% |
+| Erase (ns/op)               |                 389 |     1606 |      412.9% |                    24.2% |
+| Hit sweep (µs)              |               39.44 |    37.33 |       94.7% |                   105.7% |
+| Miss sweep (µs)             |               18.77 |    15.70 |       83.6% |                   119.6% |
+| Update sweep (µs)           |               73.51 |    41.84 |       56.9% |                   175.7% |
+| Iterate sweep (ns)          |                3546 |      676 |       19.1% |                   524.6% |
+| Retained parse heap (bytes) |              114784 |   142062 |      123.8% |                    80.8% |
+| Parse peak (bytes)          |              115095 |   167109 |      145.2% |                    68.9% |
 
 **128-byte keys, 2048 entries**
 
 | Metric                      | nlohmann (baseline) | libjsonc | Consumption | Performance / efficiency |
 | --------------------------- | ------------------: | -------: | ----------: | -----------------------: |
-| Construct (µs)              |              405.15 |   729.45 |      180.0% |                    55.5% |
-| Parse (µs)                  |              944.25 |  1647.45 |      174.5% |                    57.3% |
-| Serialize (µs)              |              611.30 |   530.85 |       86.8% |                   115.2% |
-| Hit sweep (µs)              |              198.50 |   241.10 |      121.5% |                    82.3% |
-| Miss sweep (µs)             |               95.95 |   170.20 |      177.4% |                    56.4% |
-| Retained parse heap (bytes) |              458848 |   524400 |      114.3% |                    87.5% |
-| Parse peak (bytes)          |              459159 |  1049088 |      228.5% |                    43.8% |
+| Construct (µs)              |              483.00 |  3043.75 |      630.2% |                    15.9% |
+| Parse (µs)                  |             1031.40 |   247.05 |       24.0% |                   417.5% |
+| Serialize (µs)              |              543.50 |   235.75 |       43.4% |                   230.5% |
+| Copy (µs)                   |              188.30 |    71.40 |       37.9% |                   263.7% |
+| Insert (ns/op)              |                1123 |    35029 |     3119.2% |                     3.2% |
+| Erase (ns/op)               |                1442 |    11960 |      829.4% |                    12.1% |
+| Hit sweep (µs)              |              228.10 |   190.85 |       83.7% |                   119.5% |
+| Miss sweep (µs)             |              106.75 |    80.65 |       75.6% |                   132.4% |
+| Update sweep (µs)           |              313.65 |   235.30 |       75.0% |                   133.3% |
+| Iterate sweep (ns)          |               14360 |     2820 |       19.6% |                   509.2% |
+| Retained parse heap (bytes) |              458848 |   525198 |      114.5% |                    87.4% |
+| Parse peak (bytes)          |              459159 |   563061 |      122.6% |                    81.5% |
 
 
 #### Nested data
@@ -479,25 +551,25 @@ The nested workload contains an array of 32 records, including nested objects, a
 
 **Ordered objects**
 
-| Metric                              | nlohmann (baseline) | Built-in | Consumption | Performance / efficiency | nlohmann (baseline) |    TSL | Consumption | Performance / efficiency |
-| ----------------------------------- | ------------------: | -------: | ----------: | -----------------------: | ------------------: | -----: | ----------: | -----------------------: |
-| Compact parse (µs)                  |               47.17 |   213.16 |      451.9% |                    22.1% |               45.53 | 107.03 |      235.1% |                    42.5% |
-| Indented parse (µs)                 |               52.97 |   214.75 |      405.4% |                    24.7% |               52.20 | 113.83 |      218.1% |                    45.9% |
-| Copy (µs)                           |               12.06 |    17.06 |      141.5% |                    70.7% |               10.83 |  10.95 |      101.1% |                    98.9% |
-| Serialize (µs)                      |                5.95 |    20.53 |      345.0% |                    29.0% |                5.90 |  19.33 |      327.6% |                    30.5% |
-| Retained compact-parse heap (bytes) |               14448 |    77575 |      536.9% |                    18.6% |               14448 |  59095 |      409.0% |                    24.4% |
-| Parse peak (bytes)                  |               30407 |   156182 |      513.6% |                    19.5% |               30407 | 118942 |      391.2% |                    25.6% |
+| Metric                              | nlohmann (baseline) | Built-in | Consumption | Performance / efficiency | nlohmann (baseline) |   TSL | Consumption | Performance / efficiency |
+| ----------------------------------- | ------------------: | -------: | ----------: | -----------------------: | ------------------: | ----: | ----------: | -----------------------: |
+| Compact parse (µs)                  |               49.49 |    95.55 |      193.1% |                    51.8% |               47.57 | 31.86 |       67.0% |                   149.3% |
+| Indented parse (µs)                 |               56.99 |    93.15 |      163.4% |                    61.2% |               59.50 | 35.61 |       59.8% |                   167.1% |
+| Copy (µs)                           |               11.80 |    13.19 |      111.8% |                    89.5% |               12.46 |  7.00 |       56.2% |                   178.0% |
+| Serialize (µs)                      |                6.70 |     8.23 |      122.8% |                    81.4% |                6.14 |  7.88 |      128.3% |                    77.9% |
+| Retained compact-parse heap (bytes) |               14448 |    55552 |      384.5% |                    26.0% |               14448 | 43591 |      301.7% |                    33.1% |
+| Parse peak (bytes)                  |               30407 |   111623 |      367.1% |                    27.2% |               30407 | 43727 |      143.8% |                    69.5% |
 
 **Key-sorted objects**
 
 | Metric                              | nlohmann (baseline) | libjsonc | Consumption | Performance / efficiency |
 | ----------------------------------- | ------------------: | -------: | ----------: | -----------------------: |
-| Compact parse (µs)                  |               35.41 |    97.28 |      274.7% |                    36.4% |
-| Indented parse (µs)                 |               41.16 |   103.33 |      251.0% |                    39.8% |
-| Copy (µs)                           |               15.71 |    11.17 |       71.1% |                   140.6% |
-| Serialize (µs)                      |                5.68 |    19.48 |      343.0% |                    29.2% |
-| Retained compact-parse heap (bytes) |               23568 |    31488 |      133.6% |                    74.8% |
-| Parse peak (bytes)                  |               23639 |    93696 |      396.4% |                    25.2% |
+| Compact parse (µs)                  |               38.11 |    32.51 |       85.3% |                   117.2% |
+| Indented parse (µs)                 |               47.54 |    36.52 |       76.8% |                   130.2% |
+| Copy (µs)                           |               18.27 |     6.81 |       37.3% |                   268.3% |
+| Serialize (µs)                      |                6.17 |     9.29 |      150.6% |                    66.4% |
+| Retained compact-parse heap (bytes) |               23568 |    27776 |      117.9% |                    84.9% |
+| Parse peak (bytes)                  |               23639 |    27840 |      117.8% |                    84.9% |
 
 
 ## ⚙️ CMake Configuration and Packaging
@@ -509,11 +581,15 @@ The nested workload contains an array of 32 records, including nested objects, a
 - `JSONC_ENABLE_TEST=ON|OFF`: enables the `libjsonc_example` target and error-handling tests.
 - `JSONC_BUILD_JSON_COMPARISON_BENCHMARK=ON|OFF`: builds the optional nlohmann/json comparison benchmarks; defaults to `OFF`.
 - `JSONC_USE_TSL_ORDERED_MAP=ON|OFF`: enables the `tsl::ordered_map` dependency fetched by CMake; defaults to `OFF` and uses the built-in ordered map.
-- `JSONC_MAX_PARSE_DEPTH`: positive maximum nesting depth for parsed arrays and objects, defaulting to 128. For header-only usage without CMake, define the macro consistently in every translation unit before including the headers. For the C API, set it when building the library; defining it in a C caller cannot change a prebuilt library.
+- `JSONC_MAX_PARSE_DEPTH`: initial positive maximum nesting depth for parsed arrays and objects, defaulting to 128. For header-only usage without CMake, define the macro consistently in every translation unit before including the headers. The initial setting for the prebuilt C API is determined when the library is built.
 
-The limit applies to parsing, not to values assembled programmatically. Deep values can still exhaust the stack during operations such as serialization, copying, comparison, or destruction.
+At runtime, use `sculk::jsonc::set_max_parse_depth(depth)` and `get_max_parse_depth()` in C++, or `jsonc_set_max_parse_depth(depth)` and `jsonc_get_max_parse_depth()` in the C API. Zero is rejected without changing the limit; the C API also sets the thread-local diagnostic. Changes apply to subsequent parses in the corresponding library instance. Concurrent reads and writes are safe, and each parse snapshots its limit at the start. Header-only C++ code and a prebuilt C API may reside in different modules: configure each separately rather than relying on shared state.
 
-Ordered objects store entries contiguously: the TSL backend stores keys and values directly in `tsl::ordered_map`, while the built-in backend uses a vector and a hash index. Both expose const keys and mutable values through entry iterators. Entries are reference proxies, so copying an entry (including `auto [key, value]`) still refers to the object; copy the key and value separately for independent values. Insertion, erasure, assignment, and clearing may invalidate object iterators and entry references; reacquire them after modifying the object.
+The limit counts nested arrays and objects; a root container has depth 1 and scalars do not add depth. It applies to parsing and validation, not programmatically constructed values. An excessive limit may exhaust the stack during parsing; serialization, copying, comparison, or destruction of deeply nested values can also exhaust the stack.
+
+Ordered objects store entries contiguously: the TSL backend stores keys and values directly in `tsl::ordered_map`, while the built-in backend uses a vector and a hash index. Both expose const keys and mutable values through entry iterators. Iterators return reference proxies by value, so use `auto&& [key, value]` in range loops. Copying an entry (including `auto [key, value]`) still refers to the object; copy the key and value separately for independent values. Insertion, erasure, assignment, and clearing may invalidate object iterators and entry references; reacquire them after modifying the object.
+
+Key-sorted objects use separate sorted key and value vectors with binary-search lookup. Inserting or erasing an entry can require linear-time shifting. Their entry iterators return reference proxies by value; use `auto&& [key, value]` in range loops. Insertions and erasures may invalidate iterators and references; if an exception occurs while modifying the vectors, the object storage is cleared.
 
 The CMake targets are:
 
@@ -523,6 +599,8 @@ The CMake targets are:
 The C API library is named `libjsonc` (for example, `libjsonc.so`, `libjsonc.dylib`, or `libjsonc.dll`). When building it as a shared library, the build creates a zip package in `artifacts` with C headers in `include/sculk/cjsonc`, the link library in `lib`, and the shared binary in `bin`. On Windows, define `JSONC_DLL` when compiling against the shared library and make the DLL available at runtime. On other platforms, the shared library appears in both `lib` and `bin`.
 
 Linux shared-library packaging requires a target-compatible `readelf` (binutils). The package is named `libjsonc-linux-<arch>-glibc-<version>.zip`, where the version is the highest glibc symbol version imported by the library, not the build system's glibc version. The build rejects dependencies outside glibc's shared libraries and loader; libstdc++ and libgcc are linked statically. CI builds and tests Linux packages in a manylinux_2_28 container and rejects versions above glibc 2.28. This symbol version is not a guarantee of compatibility with every distribution or architecture.
+
+The current CI-built x64 package imports glibc symbols up to version 2.26, and the ARM64 package up to 2.25. Image or code changes may alter the imported version, so refer to the package name.
 
 The GitHub Actions Linux artifact name also contains the same glibc version and commit SHA; its downloaded outer archive contains the release package described above.
 

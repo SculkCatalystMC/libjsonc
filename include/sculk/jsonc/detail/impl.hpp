@@ -42,13 +42,7 @@ inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::basic_obje
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
 inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&
 basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::operator[](std::string_view index) {
-    if constexpr (!JsoncIsOrdered) {
-        auto it = storage_.find(index);
-        if (it != storage_.end()) { return it->second; }
-        return storage_.try_emplace(std::string(index)).first->second;
-    } else {
-        return storage_.try_emplace(index).first->second;
-    }
+    return storage_.try_emplace(index).first->second;
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
@@ -85,11 +79,7 @@ inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& basic_jsonc<JsoncIsOrder
 ) {
     auto res = storage_.find(index);
     if (res != storage_.end()) { return res->second; }
-    if constexpr (JsoncIsOrdered) {
-        return storage_.try_emplace(index, default_value).first->second;
-    } else {
-        return storage_.try_emplace(std::string(index), default_value).first->second;
-    }
+    return storage_.try_emplace(index, default_value).first->second;
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
@@ -120,21 +110,25 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::erase
         auto comment_it = key_comments_.find(index);
         if (comment_it != key_comments_.end()) { key_comments_.erase(comment_it); }
     }
+    struct erase_guard {
+        basic_object& self;
+        bool          active = true;
+        ~erase_guard() {
+            if (active) { self.clear(); }
+        }
+    } guard{*this};
     if constexpr (JsoncIsOrdered) {
-        struct erase_guard {
-            basic_object& self;
-            bool          active = true;
-            ~erase_guard() {
-                if (active) { self.clear(); }
-            }
-        } guard{*this};
         const bool erased = storage_.erase(index);
         guard.active      = false;
         return erased;
     } else {
         auto it = storage_.find(index);
-        if (it == storage_.end()) { return false; }
+        if (it == storage_.end()) {
+            guard.active = false;
+            return false;
+        }
         storage_.erase(it);
+        guard.active = false;
         return true;
     }
 }
@@ -174,14 +168,7 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::valid
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
 inline const std::string& basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::key_index(std::size_t index) const noexcept {
-    if constexpr (JsoncIsOrdered) {
-        return storage_.key_index(index);
-    } else {
-        auto it =
-            std::next(storage_.begin(), static_cast<std::map<std::string, basic_jsonc<JsoncIsOrdered, JsoncAllowComments>>::difference_type>(index));
-        if (it != storage_.end()) { return it->first; }
-        std::abort();
-    }
+    return storage_.key_index(index);
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
@@ -2269,7 +2256,14 @@ inline JSONC_PARSE_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>) basic
     bool             ignore_comments,
     bool             float_keep_precision
 ) {
-    return detail::parse_basic_jsonc<JsoncIsOrdered, JsoncAllowComments>(content, allow_trailing_comma, ignore_comments, float_keep_precision, 0);
+    return detail::parse_basic_jsonc<JsoncIsOrdered, JsoncAllowComments>(
+        content,
+        allow_trailing_comma,
+        ignore_comments,
+        float_keep_precision,
+        0,
+        get_max_parse_depth()
+    );
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments>
@@ -2279,8 +2273,14 @@ inline JSONC_PARSE_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>) basic
     bool             ignore_comments,
     bool             float_keep_precision
 ) {
-    auto result =
-        detail::parse_basic_jsonc<JsoncIsOrdered, JsoncAllowComments>(content, allow_trailing_comma, ignore_comments, float_keep_precision, 0);
+    auto result = detail::parse_basic_jsonc<JsoncIsOrdered, JsoncAllowComments>(
+        content,
+        allow_trailing_comma,
+        ignore_comments,
+        float_keep_precision,
+        0,
+        get_max_parse_depth()
+    );
 #if defined(JSONC_USE_EXPECTED) || defined(JSONC_NO_EXCEPTION)
     if (!result) { return result; }
 #endif

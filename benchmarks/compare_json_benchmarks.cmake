@@ -17,7 +17,7 @@ foreach(kind IN ITEMS TIMING MEMORY)
 	string(TOLOWER "${kind}" prefix)
 
 	if(kind STREQUAL "TIMING")
-		set(operations construct parse serialize lookup_hit lookup_miss)
+		set(operations construct parse serialize copy insert erase lookup_hit lookup_miss update iterate)
 	else()
 		set(operations construct parse serialize)
 	endif()

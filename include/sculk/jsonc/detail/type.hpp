@@ -38,6 +38,9 @@ enum class value_type : std::uint8_t {
 
 namespace detail {
 
+class serialization_writer;
+class object_parser_access;
+
 /// Non-string bounded array or type with member begin/end.
 template <typename T>
 concept is_range_loopable = !std::is_constructible_v<std::string, T> && (std::is_bounded_array_v<std::remove_cvref_t<T>> || requires(T t) {
@@ -153,16 +156,17 @@ public:
      * Object storage with the configured key-ordering policy.
      * Entry iterators expose a const key and a JSON value reference for both
      * backends. Use basic_jsonc::items() for entries through a JSON value.
-     * Ordered entries are reference proxies: copying one retains references to
-     * the object. Insertion, erasure, assignment and clearing may invalidate
-     * ordered-object iterators and entry references.
+     * Entries are reference proxies: copying one retains references to the
+     * object. Entry iterators return proxies by value, so use auto&&
+     * in range loops. Insertion, erasure, assignment and clearing may
+     * invalidate object iterators and entry references.
      */
     class basic_object {
     public:
-        using map_type       = std::conditional_t<JsoncIsOrdered, ordered_string_map<basic_jsonc>, string_map<basic_jsonc>>; ///< Underlying map.
-        using jsonc_type     = basic_jsonc;                                                                                  ///< Member value type.
-        using iterator       = typename map_type::iterator;
-        using const_iterator = typename map_type::const_iterator;
+        using map_type   = std::conditional_t<JsoncIsOrdered, ordered_string_map<basic_jsonc>, sorted_string_map<basic_jsonc>>; ///< Underlying map.
+        using jsonc_type = basic_jsonc; ///< Member value type.
+        using iterator   = typename map_type::iterator;
+        using const_iterator         = typename map_type::const_iterator;
         using const_entry_iterator   = typename map_type::const_iterator;
         using entry_iterator         = iterator;
         using reverse_iterator       = typename map_type::reverse_iterator;
@@ -257,6 +261,13 @@ public:
          * @return The number of key/value pairs.
          */
         [[nodiscard]] std::size_t size() const noexcept;
+
+        /**
+         * Reserve space for object entries.
+         * @param count Minimum entry capacity to prepare.
+         * @note May invalidate object iterators and entry references.
+         */
+        void reserve(std::size_t count) { storage_.reserve(count); }
 
         /**
          * Serialize this object.
@@ -604,6 +615,8 @@ public:
         using key_comments_map_type = std::conditional_t<JsoncAllowComments, string_hash_map<key_comments>, std::monostate>;
         template <bool O, bool A>
         friend class basic_jsonc;
+        friend class serialization_writer;
+        friend class object_parser_access;
         map_type                                             storage_{};
         JSONC_DETAIL_NO_UNIQUE_ADDRESS key_comments_map_type key_comments_{};
     };
@@ -2305,7 +2318,7 @@ public:
      * @return The parsed value, an expected result, or an optional according to the error mode.
      * @throws detail::parse_error when exceptions are enabled and parsing fails.
      * @note Parses one value without requiring the entire input to be consumed.
-     * @note JSONC_MAX_PARSE_DEPTH limits nested arrays and objects; the default is 128.
+     * @note The runtime maximum nesting depth is snapshotted at the start of each parse; it is initially JSONC_MAX_PARSE_DEPTH (default 128).
      * @note With JSONC_USE_EXPECTED, parse failures return unexpected with error_code::parse_error (or an ErrorInfo
      * carrying that code). With JSONC_NO_EXCEPTION alone, parse failures return std::nullopt.
      */
@@ -2323,6 +2336,7 @@ public:
      * @throws detail::parse_error when exceptions are enabled and parsing fails or input remains.
      * @note With JSONC_USE_EXPECTED, failures return unexpected with error_code::parse_error (or an ErrorInfo
      * carrying that code). With JSONC_NO_EXCEPTION alone, failures return std::nullopt.
+     * @note The runtime maximum nesting depth is snapshotted at the start of each parse.
      */
     static JSONC_PARSE_RESULT(
         basic_jsonc
@@ -2333,6 +2347,7 @@ public:
      * @return True if parsing succeeds and no input remains.
      * @note This constructs and discards a value; it is not a strict JSON standards validator.
      * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
+     * @note Uses the same runtime depth limit as parse_full.
      */
     [[nodiscard]] static bool
     validate(std::string_view content, bool allow_trailing_comma = false, bool ignore_comments = false, bool float_keep_precision = true);
@@ -2387,6 +2402,7 @@ public:
 private:
     friend class basic_object;
     friend class basic_array;
+    friend class serialization_writer;
     template <bool O, bool A>
     friend class basic_jsonc;
     template <typename SourceObject>

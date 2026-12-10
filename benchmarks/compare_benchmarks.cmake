@@ -31,6 +31,32 @@ foreach(backend IN ITEMS BUILTIN TSL)
 	set(${backend}_checksum "${CMAKE_MATCH_1}")
 endforeach()
 
+foreach(ordering IN ITEMS sorted ordered)
+	foreach(key_length IN ITEMS 8 128)
+		foreach(key_count IN ITEMS 512 2048)
+			foreach(capacity IN ITEMS copy reserved)
+				foreach(operation IN ITEMS insert erase)
+					foreach(position IN ITEMS front middle back)
+						set(metric "position_${ordering}_${key_length}_${key_count}_${capacity}_${operation}_${position}")
+
+						foreach(backend IN ITEMS BUILTIN TSL)
+							string(REGEX MATCH "(^|\n)${metric} ([0-9]+)(\n|$)" matched "${${backend}_output}")
+
+							if(NOT matched OR CMAKE_MATCH_2 STREQUAL "0")
+								message(FATAL_ERROR "${backend} benchmark did not report a nonzero ${metric} result")
+							endif()
+
+							set(${backend}_time "${CMAKE_MATCH_2}")
+						endforeach()
+
+						message(STATUS "${metric}: built-in ${BUILTIN_time} / 1000 ns; TSL ${TSL_time} / 1000 ns")
+					endforeach()
+				endforeach()
+			endforeach()
+		endforeach()
+	endforeach()
+endforeach()
+
 foreach(backend IN ITEMS BUILTIN TSL)
 	set(executable "${${backend}_DIR}/libjsonc_backend_memory_benchmark${executable_suffix}")
 

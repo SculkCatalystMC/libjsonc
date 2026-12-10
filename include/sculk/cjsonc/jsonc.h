@@ -146,6 +146,21 @@ JSONC_API const char* jsonc_get_last_error(void);
 JSONC_API void jsonc_clear_last_error(void);
 
 /**
+ * @brief Get this library instance's current maximum parse nesting depth.
+ * @return Maximum number of nested arrays and objects.
+ */
+JSONC_API size_t jsonc_get_max_parse_depth(void);
+
+/**
+ * @brief Set this library instance's maximum parse nesting depth.
+ * @param depth Positive maximum number of nested arrays and objects.
+ * @return True on success, or false for zero, leaving the limit unchanged and setting the last error.
+ * @note Concurrent calls are safe; each parse snapshots the limit at its start.
+ * @note Excessive limits can exhaust the stack during parsing or later operations.
+ */
+JSONC_API bool jsonc_set_max_parse_depth(size_t depth);
+
+/**
  * @brief Release this thread's pending serialized result, if any.
  * @return No value. The last-error state is unchanged.
  */
@@ -158,7 +173,7 @@ JSONC_API void jsonc_clear_dump_cache(void);
  * @return Owned variant handle on success, or NULL on invalid input, parse failure, or allocation failure.
  * @note A NULL content pointer returns NULL and sets the thread-local diagnostic.
  * @note The parser reads one value and does not require the entire input to be consumed.
- * @note The compiled library's JSONC_MAX_PARSE_DEPTH limits nested arrays and objects (default 128).
+ * @note jsonc_set_max_parse_depth controls the limit for nested arrays and objects (initially 128 unless configured at build time).
  */
 JSONC_API jsonc_variant_t jsonc_parse_content(const char* content, bool allow_trailing_comma);
 
@@ -170,7 +185,7 @@ JSONC_API jsonc_variant_t jsonc_parse_content(const char* content, bool allow_tr
  * @return Owned variant handle on success, or NULL on invalid input, parse failure, or allocation failure.
  * @note The parser reads one value and does not require the entire range to be consumed.
  * @note A NULL content pointer returns NULL and sets the thread-local diagnostic, including when @p length is zero.
- * @note The compiled library's JSONC_MAX_PARSE_DEPTH limits nested arrays and objects (default 128).
+ * @note jsonc_set_max_parse_depth controls the limit for nested arrays and objects (initially 128 unless configured at build time).
  */
 JSONC_API jsonc_variant_t jsonc_parse_content_n(const char* content, size_t length, bool allow_trailing_comma);
 
@@ -180,6 +195,7 @@ JSONC_API jsonc_variant_t jsonc_parse_content_n(const char* content, size_t leng
  * @param allow_trailing_comma Whether trailing commas are accepted.
  * @return Owned variant handle on success, or NULL on invalid input, trailing data, or allocation failure.
  * @note Trailing whitespace and comments accepted by the parser are allowed; other remaining bytes cause failure.
+ * @note Uses the runtime limit set by jsonc_set_max_parse_depth.
  */
 JSONC_API jsonc_variant_t jsonc_parse_content_strict(const char* content, bool allow_trailing_comma);
 
@@ -190,6 +206,7 @@ JSONC_API jsonc_variant_t jsonc_parse_content_strict(const char* content, bool a
  * @param allow_trailing_comma Whether trailing commas are accepted.
  * @return Owned variant handle on success, or NULL on invalid input, trailing data, or allocation failure.
  * @note Trailing whitespace and comments accepted by the parser are allowed; other remaining bytes cause failure.
+ * @note Uses the runtime limit set by jsonc_set_max_parse_depth.
  */
 JSONC_API jsonc_variant_t jsonc_parse_content_n_strict(const char* content, size_t length, bool allow_trailing_comma);
 

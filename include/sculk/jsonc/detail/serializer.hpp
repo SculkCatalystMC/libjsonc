@@ -8,6 +8,9 @@
 #pragma once
 #include "type.hpp"
 
+#include <charconv>
+#include <limits>
+
 namespace sculk::jsonc::inline abi_v2_0_0::detail {
 
 template <bool TryDump>
@@ -48,381 +51,284 @@ using dump_result_t = std::conditional_t<TryDump, std::optional<std::string>, JS
     return true;
 }
 
-/**
- * Format comment lines for insertion into serialized output.
- * @param comments Comment text without delimiters.
- * @param indent_space Prefix used on subsequent block or line-comment lines.
- * @param nolinefeed Use block form suitable for an inline position.
- * @param multi_line_comments_format Use a block for multiple standalone lines.
- * @return Formatted text, or an empty string when there are no comments.
- */
-inline std::string
-format_comments(const std::vector<std::string>& comments, std::string_view indent_space, bool nolinefeed, bool multi_line_comments_format) {
-    std::string result{};
-    if (!comments.empty()) {
+class serialization_writer {
+    std::string& output_;
+    std::string  indent_space_;
+    int          indent_;
+    bool         line_feed_;
+    bool         ensure_ascii_;
+    bool         ignore_comments_;
+    bool         multi_line_comments_format_;
+
+    // Prefix represents indentation previously inserted after each newline by ancestor containers.
+    void append(std::string_view text, std::size_t prefix) {
+        if (prefix == 0) {
+            output_.append(text);
+            return;
+        }
+        while (!text.empty()) {
+            const auto newline = text.find('\n');
+            if (newline == std::string_view::npos) {
+                output_.append(text);
+                return;
+            }
+            output_.append(text.data(), newline + 1);
+            output_.append(prefix, ' ');
+            text.remove_prefix(newline + 1);
+        }
+    }
+
+    void append_char(char c, std::size_t prefix) {
+        output_.push_back(c);
+        if (c == '\n') { output_.append(prefix, ' '); }
+    }
+
+    void append_hex(std::uint32_t codepoint) {
+        constexpr char hex[] = "0123456789abcdef";
+        output_.append("\\u");
+        for (unsigned shift : {12u, 8u, 4u, 0u}) { output_.push_back(hex[(codepoint >> shift) & 0xFu]); }
+    }
+
+    void append_comments(
+        const std::vector<std::string>& comments,
+        std::string_view                indent,
+        bool                            nolinefeed,
+        bool                            multi_line,
+        std::size_t                     prefix,
+        bool                            omit_final_newline = false
+    ) {
+        if (comments.empty()) { return; }
         if (comments.size() == 1) {
+            append(nolinefeed ? "/* " : "// ", prefix);
+            append(comments.front(), prefix);
             if (nolinefeed) {
-                result.append("/* ");
-                result.append(comments.front());
-                result.append(" */");
-            } else {
-                result.append("// ");
-                result.append(comments.front());
-                result.push_back('\n');
+                append(" */", prefix);
+            } else if (!omit_final_newline) {
+                append_char('\n', prefix);
             }
+        } else if (nolinefeed || multi_line) {
+            append("/*\n", prefix);
+            for (const auto& comment : comments) {
+                append(indent, prefix);
+                append("* ", prefix);
+                append(comment, prefix);
+                append_char('\n', prefix);
+            }
+            append(indent, prefix);
+            append("*/", prefix);
+            if (!nolinefeed && !omit_final_newline) { append_char('\n', prefix); }
         } else {
-            if (nolinefeed) {
-                result.append("/*\n");
-                for (const auto& comment : comments) {
-                    result.append(indent_space);
-                    result.append("* ");
-                    result.append(comment);
-                    result.push_back('\n');
-                }
-                result.append(indent_space);
-                result.append("*/");
-            } else {
-                if (multi_line_comments_format) {
-                    result.append("/*\n");
-                    for (const auto& comment : comments) {
-                        result.append(indent_space);
-                        result.append("* ");
-                        result.append(comment);
-                        result.push_back('\n');
-                    }
-                    result.append(indent_space);
-                    result.append("*/");
-                    result.push_back('\n');
-                } else {
-                    bool is_first = true;
-                    for (const auto& comment : comments) {
-                        if (!is_first) { result.append(indent_space); }
-                        result.append("// ");
-                        result.append(comment);
-                        result.push_back('\n');
-                        is_first = false;
-                    }
-                }
+            for (std::size_t i = 0; i < comments.size(); ++i) {
+                if (i != 0) { append(indent, prefix); }
+                append("// ", prefix);
+                append(comments[i], prefix);
+                if (i + 1 != comments.size() || !omit_final_newline) { append_char('\n', prefix); }
             }
         }
     }
-    return result;
-}
 
-/// Insert @p indent_space after every newline in @p str and return @p str by reference.
-inline std::string& fix_indent(std::string& str, std::string_view indent_space) {
-    if (!indent_space.empty()) {
-        for (std::string::size_type pos(0); pos != std::string::npos; pos += indent_space.length()) {
-            if ((pos = str.find('\n', pos)) != std::string::npos) {
-                str.replace(pos + 1, 0, indent_space);
-            } else {
+    bool write_string(const std::string& text) {
+        if (ensure_ascii_ && !valid_utf8(text)) { return false; }
+        output_.push_back('"');
+        std::size_t pos = 0;
+        while (pos < text.size()) {
+            const auto start = pos;
+            while (pos < text.size()) {
+                const auto c = static_cast<std::uint8_t>(text[pos]);
+                if (c < 0x20 || c == '"' || c == '\\' || (ensure_ascii_ && c >= 0x80)) { break; }
+                ++pos;
+            }
+            output_.append(text.data() + start, pos - start);
+            if (pos == text.size()) { break; }
+
+            const auto c = static_cast<std::uint8_t>(text[pos++]);
+            switch (c) {
+            case '"':
+                output_.append("\\\"");
                 break;
+            case '\\':
+                output_.append("\\\\");
+                break;
+            case '\b':
+                output_.append("\\b");
+                break;
+            case '\f':
+                output_.append("\\f");
+                break;
+            case '\n':
+                output_.append("\\n");
+                break;
+            case '\r':
+                output_.append("\\r");
+                break;
+            case '\t':
+                output_.append("\\t");
+                break;
+            default:
+                if (c < 0x20) {
+                    append_hex(c);
+                } else {
+                    const std::size_t length    = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2;
+                    std::uint32_t     codepoint = c & (0xFFu >> (length + 1));
+                    for (std::size_t i = 1; i < length; ++i) { codepoint = (codepoint << 6u) | (static_cast<std::uint8_t>(text[pos++]) & 0x3Fu); }
+                    if (codepoint <= 0xFFFF) {
+                        append_hex(codepoint);
+                    } else {
+                        codepoint -= 0x10000;
+                        append_hex(0xD800 + (codepoint >> 10u));
+                        append_hex(0xDC00 + (codepoint & 0x3FFu));
+                    }
+                }
             }
         }
+        output_.push_back('"');
+        return true;
     }
-    return str;
+
+    template <bool B, bool A>
+    bool write_value(const basic_jsonc<B, A>& value, std::size_t prefix) {
+        return std::visit([&](const auto& stored) { return write_typed<B, A>(stored, prefix); }, value.storage_);
+    }
+
+    template <bool B, bool A>
+    bool write_array(const typename basic_jsonc<B, A>::array_type& array, std::size_t prefix) {
+        if (indent_ > 0 && indent_space_.empty()) { indent_space_.resize(static_cast<std::size_t>(indent_), ' '); }
+        append_char('[', prefix);
+        if (line_feed_ && !array.empty()) { append_char('\n', prefix); }
+        auto remaining = array.size();
+        for (const auto& element : array) {
+            --remaining;
+            if (line_feed_) { append(indent_space_, prefix); }
+            if constexpr (A) {
+                if (!ignore_comments_ && element.has_before_comments()) {
+                    append_comments(element.before_comments(), indent_space_, !line_feed_, multi_line_comments_format_, prefix);
+                    append(indent_space_, prefix);
+                }
+            }
+            if (!write_value(element, prefix + indent_space_.size())) { return false; }
+            if (remaining > 0) { append_char(',', prefix); }
+            if constexpr (A) {
+                if (!ignore_comments_ && element.has_after_comments()) {
+                    if (line_feed_) { append_char(' ', prefix); }
+                    append_comments(element.after_comments(), indent_space_, !line_feed_, multi_line_comments_format_, prefix, line_feed_);
+                }
+            }
+            if (line_feed_) { append_char('\n', prefix); }
+        }
+        append_char(']', prefix);
+        return true;
+    }
+
+    template <bool B, bool A>
+    bool write_object(const typename basic_jsonc<B, A>::object_type& object, std::size_t prefix) {
+        if (indent_ > 0 && indent_space_.empty()) { indent_space_.resize(static_cast<std::size_t>(indent_), ' '); }
+        append_char('{', prefix);
+        if (line_feed_ && !object.empty()) { append_char('\n', prefix); }
+        auto remaining = object.size();
+        for (auto&& [key, value] : object) {
+            --remaining;
+            if (line_feed_) { append(indent_space_, prefix); }
+            const typename basic_jsonc<B, A>::object_type::key_comments* comments = nullptr;
+            if constexpr (A) {
+                if (!ignore_comments_) {
+                    const auto it = object.key_comments_.find(key);
+                    if (it != object.key_comments_.end()) { comments = &it->second; }
+                }
+                if (comments && !comments->before_comments_.empty()) {
+                    append_comments(comments->before_comments_, indent_space_, !line_feed_, multi_line_comments_format_, prefix);
+                    if (line_feed_) { append(indent_space_, prefix); }
+                }
+            }
+            if (!write_string(key)) { return false; }
+            if constexpr (A) {
+                if (comments && !comments->after_comments_.empty()) {
+                    if (line_feed_) { append_char(' ', prefix); }
+                    append_comments(comments->after_comments_, indent_space_, true, multi_line_comments_format_, prefix);
+                    if (line_feed_ && comments->after_comments_.size() > 1) { append(indent_space_, prefix); }
+                }
+            }
+            append_char(':', prefix);
+            if (line_feed_) { append_char(' ', prefix); }
+            const auto value_prefix = prefix + indent_space_.size();
+            if constexpr (A) {
+                if (!ignore_comments_ && value.has_before_comments()) {
+                    append_comments(value.before_comments(), indent_space_, true, multi_line_comments_format_, value_prefix);
+                    if (line_feed_) { append_char(' ', value_prefix); }
+                }
+            }
+            if (!write_value(value, value_prefix)) { return false; }
+            if (remaining > 0) { append_char(',', prefix); }
+            if constexpr (A) {
+                if (!ignore_comments_ && value.has_after_comments()) {
+                    if (line_feed_) { append_char(' ', prefix); }
+                    append_comments(value.after_comments(), indent_space_, !line_feed_, multi_line_comments_format_, prefix, line_feed_);
+                }
+            }
+            if (line_feed_) { append_char('\n', prefix); }
+        }
+        append_char('}', prefix);
+        return true;
+    }
+
+public:
+    serialization_writer(std::string& output, bool ensure_ascii, int indent, bool ignore_comments, bool multi_line_comments_format)
+    : output_(output),
+      indent_(indent),
+      line_feed_(indent >= 0),
+      ensure_ascii_(ensure_ascii),
+      ignore_comments_(ignore_comments),
+      multi_line_comments_format_(multi_line_comments_format) {}
+
+    template <bool B, bool A, typename T>
+    bool write_typed(const T& value, std::size_t prefix = 0) {
+        if constexpr (std::same_as<T, std::monostate>) {
+            output_.append("null");
+            return true;
+        } else if constexpr (std::same_as<T, std::string>) {
+            return write_string(value);
+        } else if constexpr (std::same_as<T, typename basic_jsonc<B, A>::array_type>) {
+            return write_array<B, A>(value, prefix);
+        } else if constexpr (std::same_as<T, typename basic_jsonc<B, A>::object_type>) {
+            return write_object<B, A>(value, prefix);
+        } else if constexpr (std::is_integral_v<T> && !std::same_as<T, bool>) {
+            char buffer[std::numeric_limits<T>::digits10 + 3];
+            const auto [end, error] = std::to_chars(std::begin(buffer), std::end(buffer), value);
+            if (error != std::errc{}) { std::abort(); }
+            output_.append(buffer, end);
+            return true;
+        } else if constexpr (std::is_arithmetic_v<T>) {
+            output_.append(std::format("{}", value));
+            return true;
+        } else {
+            output_.append(value.text());
+            return true;
+        }
+    }
+
+    static std::string format_comments(const std::vector<std::string>& comments, std::string_view indent, bool nolinefeed, bool multi_line) {
+        std::string          result;
+        serialization_writer writer(result, false, -1, false, multi_line);
+        writer.append_comments(comments, indent, nolinefeed, multi_line, 0);
+        return result;
+    }
+};
+
+inline std::string format_comments(const std::vector<std::string>& comments, std::string_view indent, bool nolinefeed, bool multi_line) {
+    return serialization_writer::format_comments(comments, indent, nolinefeed, multi_line);
 }
 
-/// Serialize null as "null"; the formatting arguments are unused.
-template <bool B, bool A, bool TryDump = false>
-inline dump_result_t<TryDump> dump_typed(const std::monostate&, bool, int, bool, bool) {
-    return {"null"};
-}
-
-/**
- * Serialize @p str as a quoted, escaped string.
- * @param ensure_ascii Decode UTF-8 and emit non-ASCII code points as Unicode escapes.
- * @return The quoted representation.
- * @note Invalid UTF-8 is rejected when ASCII escaping is enabled.
- */
-template <bool B, bool A, bool TryDump = false>
-inline dump_result_t<TryDump> dump_typed(const std::string& str, bool ensure_ascii, int, bool, bool) {
-    if (str.empty()) { return {"\"\""}; }
-
-    if (ensure_ascii && !valid_utf8(str)) {
+template <bool B, bool A, bool TryDump = false, typename T>
+inline dump_result_t<TryDump> dump_typed(const T& value, bool ensure_ascii, int indent, bool ignore_comments, bool multi_line_comments_format) {
+    std::string          result;
+    serialization_writer writer(result, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
+    if (!writer.template write_typed<B, A>(value)) {
         if constexpr (TryDump) {
             return std::nullopt;
         } else {
             JSONC_DETAIL_SERIALIZATION_ERROR("invalid UTF-8 during serialization");
         }
     }
-
-    std::string result{};
-    result.reserve(static_cast<std::size_t>(static_cast<long double>(str.size()) * 1.2));
-
-    if (ensure_ascii) {
-        auto it = str.begin();
-        while (it != str.end()) {
-            const std::uint8_t c         = static_cast<std::uint8_t>(*it++);
-            std::uint32_t      codepoint = c;
-            std::size_t        char_len  = 1;
-
-            if (c >= 0xC0) {
-                char_len = (c >= 0xF0) ? 4 : (c >= 0xE0) ? 3 : 2;
-
-                codepoint = c & (0xFFu >> (char_len + 1));
-                for (std::size_t i = 1; i < char_len; ++i) { codepoint = (codepoint << 6) | (static_cast<std::uint8_t>(*it++) & 0x3F); }
-            }
-
-            switch (codepoint) {
-            case '"':
-                result += "\\\"";
-                break;
-            case '\\':
-                result += "\\\\";
-                break;
-            case '\b':
-                result += "\\b";
-                break;
-            case '\f':
-                result += "\\f";
-                break;
-            case '\n':
-                result += "\\n";
-                break;
-            case '\r':
-                result += "\\r";
-                break;
-            case '\t':
-                result += "\\t";
-                break;
-            default:
-                if (codepoint <= 0x1F) {
-                    result += std::format("\\u{:04x}", codepoint);
-                } else if (codepoint <= 0x7F) {
-                    result += static_cast<char>(codepoint);
-                } else {
-                    if (codepoint <= 0xFFFF) {
-                        result += std::format("\\u{:04x}", codepoint);
-                    } else {
-                        codepoint -= 0x10000;
-                        result    += std::format("\\u{:04x}\\u{:04x}", 0xD800 + (codepoint >> 10), 0xDC00 + (codepoint & 0x3FF));
-                    }
-                }
-            }
-        }
-    } else {
-        for (char c : str) {
-            switch (c) {
-            case '"':
-                result += "\\\"";
-                break;
-            case '\\':
-                result += "\\\\";
-                break;
-            case '\b':
-                result += "\\b";
-                break;
-            case '\f':
-                result += "\\f";
-                break;
-            case '\n':
-                result += "\\n";
-                break;
-            case '\r':
-                result += "\\r";
-                break;
-            case '\t':
-                result += "\\t";
-                break;
-            default:
-                if (static_cast<std::uint8_t>(c) <= 0x1F) {
-                    result.append(std::format("\\u{:04x}", c));
-                } else {
-                    result.push_back(c);
-                }
-            }
-        }
-    }
-
-    return "\"" + result + "\"";
-}
-
-/**
- * Serialize array @p val with its element comments.
- * @param ensure_ascii Request ASCII escaping for strings.
- * @param indent Spaces per level; negative produces compact output.
- * @param ignore_comments Omit comments when true.
- * @param multi_line_comments_format Choose block formatting for multiple standalone comment lines.
- * @return The serialized array.
- */
-template <bool B, bool A, bool TryDump = false>
-inline dump_result_t<TryDump>
-dump_typed(const typename basic_jsonc<B, A>::array_type& val, bool ensure_ascii, int indent, bool ignore_comments, bool multi_line_comments_format) {
-    std::string result{"["};
-
-    std::size_t i = val.size();
-    std::string indent_space{};
-    if (indent > 0) { indent_space.resize(static_cast<std::size_t>(indent), ' '); }
-
-    bool line_feed = (indent >= 0);
-
-    if (line_feed && val.size() > 0) { result += '\n'; }
-
-    for (auto& element : val) {
-        i--;
-        if (line_feed) { result += indent_space; }
-
-        if constexpr (A) {
-            if (!ignore_comments && element.has_before_comments()) {
-                result += format_comments(element.before_comments(), indent_space, !line_feed, multi_line_comments_format);
-                result += indent_space;
-            }
-        }
-        if constexpr (TryDump) {
-            auto value = element.try_dump(indent, ensure_ascii, ignore_comments, multi_line_comments_format, false);
-            if (!value) { return std::nullopt; }
-            result += fix_indent(*value, indent_space);
-        } else {
-            auto value = element.dump(indent, ensure_ascii, ignore_comments, multi_line_comments_format, false);
-#ifdef JSONC_USE_EXPECTED
-            if (!value) { return std::unexpected(std::move(value.error())); }
-            result += fix_indent(*value, indent_space);
-#else
-            result += fix_indent(value, indent_space);
-#endif
-        }
-
-        if (i > 0) { result.push_back(','); }
-
-        if constexpr (A) {
-            if (!ignore_comments && element.has_after_comments()) {
-                if (line_feed) { result.push_back(' '); }
-                result += format_comments(element.after_comments(), indent_space, !line_feed, multi_line_comments_format);
-                if (line_feed) { result.pop_back(); }
-            }
-        }
-
-        if (line_feed) { result.push_back('\n'); }
-    }
-    result.push_back(']');
-
     return result;
-}
-
-/**
- * Serialize object @p val with key and value comments.
- * @param ensure_ascii Request ASCII escaping for strings.
- * @param indent Spaces per level; negative produces compact output.
- * @param ignore_comments Omit comments when true.
- * @param multi_line_comments_format Choose block formatting for multiple standalone comment lines.
- * @return The serialized object.
- */
-template <bool B, bool A, bool TryDump = false>
-inline dump_result_t<TryDump>
-dump_typed(const typename basic_jsonc<B, A>::object_type& val, bool ensure_ascii, int indent, bool ignore_comments, bool multi_line_comments_format) {
-    std::string result{"{"};
-
-    std::size_t i = val.size();
-    std::string indent_space{};
-    if (indent > 0) { indent_space.resize(static_cast<std::size_t>(indent), ' '); }
-
-    bool line_feed = (indent >= 0);
-
-    if (line_feed && val.size() > 0) { result += '\n'; }
-
-    for (auto& [k, v] : val) {
-        auto& value_json = v;
-        i--;
-        if (line_feed) { result += indent_space; }
-
-        if constexpr (A) {
-            if (!ignore_comments && val.has_key_before_comments(k)) {
-#ifdef JSONC_USE_EXPECTED
-                result += format_comments(val.key_before_comments(k)->get(), indent_space, !line_feed, multi_line_comments_format);
-#else
-                result += format_comments(val.key_before_comments(k), indent_space, !line_feed, multi_line_comments_format);
-#endif
-                if (line_feed) { result += indent_space; }
-            }
-        }
-
-        auto key = dump_typed<B, A, TryDump>(k, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
-        if constexpr (TryDump) {
-            if (!key) { return std::nullopt; }
-            result += *key;
-        } else {
-#ifdef JSONC_USE_EXPECTED
-            if (!key) { return std::unexpected(std::move(key.error())); }
-            result += *key;
-#else
-            result += key;
-#endif
-        }
-
-        if constexpr (A) {
-            if (!ignore_comments && val.has_key_after_comments(k)) {
-#ifdef JSONC_USE_EXPECTED
-                const auto& after_comments = val.key_after_comments(k)->get();
-#else
-                const auto& after_comments = val.key_after_comments(k);
-#endif
-                if (line_feed) { result.push_back(' '); }
-                result += format_comments(after_comments, indent_space, true, multi_line_comments_format);
-                if (line_feed && after_comments.size() > 1) { result += indent_space; }
-            }
-        }
-        result.push_back(':');
-
-        if (indent >= 0) { result += ' '; }
-
-        std::string value{};
-        if constexpr (A) {
-            if (!ignore_comments && value_json.has_before_comments()) {
-                value += format_comments(value_json.before_comments(), indent_space, true, multi_line_comments_format);
-                if (line_feed) { value.push_back(' '); }
-            }
-        }
-        if constexpr (TryDump) {
-            auto serialized_value = value_json.try_dump(indent, ensure_ascii, ignore_comments, multi_line_comments_format, false);
-            if (!serialized_value) { return std::nullopt; }
-            value += *serialized_value;
-        } else {
-            auto serialized_value = value_json.dump(indent, ensure_ascii, ignore_comments, multi_line_comments_format, false);
-#ifdef JSONC_USE_EXPECTED
-            if (!serialized_value) { return std::unexpected(std::move(serialized_value.error())); }
-            value += *serialized_value;
-#else
-            value += serialized_value;
-#endif
-        }
-        result += fix_indent(value, indent_space);
-
-        if (i > 0) { result.push_back(','); }
-
-        if constexpr (A) {
-            if (!ignore_comments && value_json.has_after_comments()) {
-                if (line_feed) { result.push_back(' '); }
-                result += format_comments(value_json.after_comments(), indent_space, !line_feed, multi_line_comments_format);
-                if (line_feed) { result.pop_back(); }
-            }
-        }
-
-        if (line_feed) { result.push_back('\n'); }
-    }
-
-    result.push_back('}');
-
-    return result;
-}
-
-/// Serialize arithmetic @p val using std::format; other formatting arguments are unused.
-template <bool B, bool A, bool TryDump = false, typename T>
-    requires std::is_arithmetic_v<T>
-inline dump_result_t<TryDump> dump_typed(T val, bool, int, bool, bool) {
-    return std::format("{}", val);
-}
-
-/// Return the stored text of big integer @p val unchanged; other formatting arguments are unused.
-template <bool B, bool A, bool TryDump = false>
-inline dump_result_t<TryDump> dump_typed(const basic_big_integer& val, bool, int, bool, bool) {
-    return std::string(val.text());
-}
-
-/// Return the stored text of high-precision float @p val unchanged; other formatting arguments are unused.
-template <bool B, bool A, bool TryDump = false>
-inline dump_result_t<TryDump> dump_typed(const basic_high_precision_float& val, bool, int, bool, bool) {
-    return std::string(val.text());
 }
 
 } // namespace sculk::jsonc::inline abi_v2_0_0::detail

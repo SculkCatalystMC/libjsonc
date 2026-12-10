@@ -61,7 +61,7 @@ int main() {
     JSONC_PRINTLN("{}", "vec");
     const auto& vec_value = json["new_vec"];
     for (int val : vec_value->get()) { JSONC_PRINTLN("{}", val); }
-    for (auto& [k, v] : *new_map_items) {
+    for (auto&& [k, v] : *new_map_items) {
         int mapped_value = *v.template get<int>();
         JSONC_PRINTLN("{}: {}", k, mapped_value);
     }
@@ -97,7 +97,7 @@ int main() {
         JSONC_PRINTLN("{}", "vec");
         const auto& vec_value = json["new_vec"];
         for (int val : vec_value) { JSONC_PRINTLN("{}", val); }
-        for (auto& [k, v] : json["new_map"].items()) { JSONC_PRINTLN("{}: {}", k, v.template get<int>()); }
+        for (auto&& [k, v] : json["new_map"].items()) { JSONC_PRINTLN("{}: {}", k, v.template get<int>()); }
         return 0;
 #ifndef JSONC_NO_EXCEPTION
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; }

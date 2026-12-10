@@ -134,11 +134,56 @@ void benchmark(std::size_t key_count, std::size_t key_length) {
         }
     );
 }
+
+template <typename Object>
+void benchmark_positions(std::size_t key_count, std::size_t key_length, const char* ordering, bool sorted) {
+    auto   keys = backend_workload::make_keys(key_count, key_length, 'k');
+    Object source;
+    for (std::size_t i = 0; i < keys.size(); ++i) { source[keys[i]] = static_cast<int>(i); }
+    if (sorted) { std::sort(keys.begin(), keys.end()); }
+    const std::array<std::string, 3>     inserted   = {std::string("!"), keys[key_count / 2] + "!", std::string("z")};
+    const std::array<std::string, 3>     erased     = {keys.front(), keys[key_count / 2], keys.back()};
+    constexpr std::array<const char*, 3> positions  = {"front", "middle", "back"};
+    constexpr std::size_t                batch_size = 64;
+
+    for (const bool reserved : {false, true}) {
+        const auto setup = [&source, key_count, reserved]() {
+            std::vector<Object> batch(batch_size, source);
+            if (reserved) {
+                for (auto& object : batch) { object.reserve(key_count + 1); }
+            }
+            return batch;
+        };
+        const auto prefix = std::string("position_") + ordering + "_" + std::to_string(key_length) + "_" + std::to_string(key_count)
+                          + (reserved ? "_reserved_" : "_copy_");
+        for (std::size_t i = 0; i < positions.size(); ++i) {
+            measure(prefix + "insert_" + positions[i], batch_size, setup, [&inserted, i](std::vector<Object>& batch) {
+                std::uint64_t total = 0;
+                for (auto& object : batch) {
+                    object[inserted[i]]  = 1;
+                    total               += object.size();
+                }
+                return total;
+            });
+            measure(prefix + "erase_" + positions[i], batch_size, setup, [&erased, i](std::vector<Object>& batch) {
+                std::uint64_t total = 0;
+                for (auto& object : batch) { total += object.erase(erased[i]); }
+                return total;
+            });
+        }
+    }
+}
 } // namespace
 
 int main() {
     for (const auto key_length : backend_workload::key_lengths) {
         for (const auto key_count : backend_workload::sizes) { benchmark(key_count, key_length); }
+    }
+    for (const auto key_length : backend_workload::key_lengths) {
+        for (const auto key_count : {std::size_t{512}, std::size_t{2048}}) {
+            benchmark_positions<sculk::jsonc::json::object_type>(key_count, key_length, "sorted", true);
+            benchmark_positions<object_type>(key_count, key_length, "ordered", false);
+        }
     }
     std::cout << "checksum " << checksum << '\n';
 }

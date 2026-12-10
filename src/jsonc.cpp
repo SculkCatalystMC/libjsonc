@@ -324,7 +324,8 @@ JSONC_CATCH(nullptr)
 
 jsonc_variant_t parse_content_strict_impl(std::string_view content, bool allow_trailing_comma) JSONC_TRY {
     auto remaining = content;
-    auto result    = sculk::jsonc::detail::parse_basic_jsonc<true, true>(remaining, allow_trailing_comma, false, true, 0);
+    auto result =
+        sculk::jsonc::detail::parse_basic_jsonc<true, true>(remaining, allow_trailing_comma, false, true, 0, sculk::jsonc::get_max_parse_depth());
     if (!result) {
         ErrorManager::instance().setLastError(result.error().mErrorInfo);
         return nullptr;
@@ -363,6 +364,16 @@ uint8_t jsonc_get_library_version_patch(void) { return JSONC_VERSION_PATCH; }
 const char* jsonc_get_last_error(void) { return ErrorManager::instance().getLastError(); }
 
 void jsonc_clear_last_error(void) { ErrorManager::instance().setLastError(""); }
+
+size_t jsonc_get_max_parse_depth(void) { return sculk::jsonc::get_max_parse_depth(); }
+
+bool jsonc_set_max_parse_depth(size_t depth) {
+    if (!sculk::jsonc::set_max_parse_depth(depth)) {
+        ErrorManager::instance().setLastError("maximum parse depth must be positive");
+        return false;
+    }
+    return true;
+}
 
 void jsonc_clear_dump_cache(void) { dump_cache.reset(); }
 
