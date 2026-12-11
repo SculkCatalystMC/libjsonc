@@ -31,7 +31,7 @@ foreach(backend IN ITEMS BUILTIN TSL)
 	set(${backend}_checksum "${CMAKE_MATCH_1}")
 endforeach()
 
-foreach(ordering IN ITEMS sorted ordered)
+foreach(ordering IN ITEMS sorted node ordered)
 	foreach(key_length IN ITEMS 8 128)
 		foreach(key_count IN ITEMS 512 2048)
 			foreach(capacity IN ITEMS copy reserved)

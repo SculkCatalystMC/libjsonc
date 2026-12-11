@@ -450,7 +450,7 @@ if(JSONC_BUILD_JSON_COMPARISON_BENCHMARK)
 		endif()
 
 		if(MSVC)
-			target_compile_options(libjsonc_json_comparison_${jsonc_kind} PRIVATE /utf-8 /W4 /EHsc)
+			target_compile_options(libjsonc_json_comparison_${jsonc_kind} PRIVATE /utf-8 /W4 /EHsc /bigobj)
 
 			if(CMAKE_CXX_CLANG_TIDY)
 				set_property(TARGET libjsonc_json_comparison_${jsonc_kind} APPEND PROPERTY CXX_CLANG_TIDY "--extra-arg=/EHsc")

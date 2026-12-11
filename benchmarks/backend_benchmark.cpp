@@ -182,6 +182,7 @@ int main() {
     for (const auto key_length : backend_workload::key_lengths) {
         for (const auto key_count : {std::size_t{512}, std::size_t{2048}}) {
             benchmark_positions<sculk::jsonc::json::object_type>(key_count, key_length, "sorted", true);
+            benchmark_positions<sculk::jsonc::sorted_node_json::object_type>(key_count, key_length, "node", true);
             benchmark_positions<object_type>(key_count, key_length, "ordered", false);
         }
     }

@@ -24,8 +24,9 @@ namespace {
 using project_json   = sculk::jsonc::ordered_json;
 using reference_json = nlohmann::ordered_json;
 template <typename Json>
-constexpr bool is_project = std::is_same_v<Json, project_json> || std::is_same_v<Json, sculk::jsonc::json>;
-std::uint64_t  checksum   = 0;
+constexpr bool is_project =
+    std::is_same_v<Json, project_json> || std::is_same_v<Json, sculk::jsonc::json> || std::is_same_v<Json, sculk::jsonc::sorted_node_json>;
+std::uint64_t checksum = 0;
 
 [[noreturn]] void fail(const char* message) {
     std::cerr << message << '\n';
@@ -85,6 +86,28 @@ Json construct(const std::vector<std::string>& keys) {
     Json object = Json::object();
     for (std::size_t i = 0; i < keys.size(); ++i) { set(object, keys[i], -static_cast<std::int64_t>(i + 1)); }
     return object;
+}
+
+template <typename Json, std::size_t... Indices>
+Json construct_bulk(const std::vector<std::string>& keys, std::index_sequence<Indices...>) {
+    return Json::object({
+        {keys[Indices], -static_cast<std::int64_t>(Indices + 1)}
+        ...
+    });
+}
+
+template <typename Json>
+Json construct_bulk(const std::vector<std::string>& keys) {
+    switch (keys.size()) {
+    case 16:
+        return construct_bulk<Json>(keys, std::make_index_sequence<16>{});
+    case 512:
+        return construct_bulk<Json>(keys, std::make_index_sequence<512>{});
+    case 2048:
+        return construct_bulk<Json>(keys, std::make_index_sequence<2048>{});
+    default:
+        fail("unsupported bulk construction size");
+    }
 }
 
 template <typename Json>
@@ -190,6 +213,10 @@ template <typename Project, typename Reference>
 void validate(const std::vector<std::string>& keys, const Project& project, const Reference& reference) {
     const auto text = dump(project);
     if (text != dump(reference)) { fail("constructed JSON content or insertion order differs"); }
+    const auto bulk_project   = construct_bulk<Project>(keys);
+    const auto bulk_reference = construct_bulk<Reference>(keys);
+    if (dump(bulk_project) != text || dump(bulk_reference) != text) { fail("bulk construction differs"); }
+    validate_project_types(bulk_project, keys.size());
     const auto parsed_project   = parse<Project>(text);
     const auto parsed_reference = parse<Reference>(text);
     if (dump(parsed_project) != dump(parsed_reference) || dump(parsed_project) != text) { fail("parsed JSON differs"); }
@@ -285,7 +312,8 @@ void benchmark(const char* name, const std::vector<std::string>& keys, const Jso
 #ifndef JSONC_COMPARISON_MEMORY
     auto missing = keys;
     for (auto& key : missing) { key.front() = 'm'; }
-    measure(name, "construct", count, key_bytes, repetitions, [&keys]() { return construct<Json>(keys).size(); });
+    measure(name, "construct_each", count, key_bytes, repetitions, [&keys]() { return construct<Json>(keys).size(); });
+    measure(name, "construct_bulk", count, key_bytes, repetitions, [&keys]() { return construct_bulk<Json>(keys).size(); });
     measure(name, "parse", count, key_bytes, repetitions, [&text]() { return parse<Json>(text).size(); });
     measure(name, "serialize", count, key_bytes, repetitions, [&value]() { return dump(value).size(); });
     measure(name, "copy", count, key_bytes, repetitions, [&value]() { return Json(value).size(); });
@@ -316,7 +344,8 @@ void benchmark(const char* name, const std::vector<std::string>& keys, const Jso
         return iterate(value);
     });
 #else
-    measure(name, "construct", count, key_bytes, repetitions, [&keys]() { return construct<Json>(keys); });
+    measure(name, "construct_each", count, key_bytes, repetitions, [&keys]() { return construct<Json>(keys); });
+    measure(name, "construct_bulk", count, key_bytes, repetitions, [&keys]() { return construct_bulk<Json>(keys); });
     measure(name, "parse", count, key_bytes, repetitions, [&text]() { return parse<Json>(text); });
     measure(name, "serialize", count, key_bytes, repetitions, [&value]() { return dump(value); });
 #endif
@@ -338,7 +367,7 @@ void benchmark_nested(const char* name, const Json& value, const std::string& co
 }
 
 template <typename Project, typename Reference>
-void nested_pair(const char* project_name, const char* reference_name, const std::string& input) {
+void nested_pair(const char* project_name, const char* reference_name, const std::string& input, bool measure_reference = true) {
     if (!parse<Project>("-1").is_number_signed() || !parse<Project>("-1.5").is_number_normal_float() || !parse<Reference>("-1").is_number_integer()
         || parse<Reference>("-1").is_number_unsigned() || !parse<Reference>("-1.5").is_number_float()) {
         fail("nested scalar numeric types differ");
@@ -354,7 +383,7 @@ void nested_pair(const char* project_name, const char* reference_name, const std
         fail("nested JSON semantics differ");
     }
     benchmark_nested(project_name, project, compact, indented);
-    benchmark_nested(reference_name, reference, compact, indented);
+    if (measure_reference) { benchmark_nested(reference_name, reference, compact, indented); }
 }
 } // namespace
 
@@ -386,10 +415,13 @@ int main() {
             benchmark("nlohmann_ordered", keys, reference, text);
 
             const auto sorted_project   = construct<sculk::jsonc::json>(keys);
+            const auto node_project     = construct<sculk::jsonc::sorted_node_json>(keys);
             const auto sorted_reference = construct<nlohmann::json>(keys);
             validate(keys, sorted_project, sorted_reference);
+            validate(keys, node_project, sorted_reference);
             const auto sorted_text = dump(sorted_project);
             benchmark("libjsonc_sorted", keys, sorted_project, sorted_text);
+            benchmark("libjsonc_node", keys, node_project, sorted_text);
             benchmark("nlohmann_sorted", keys, sorted_reference, sorted_text);
         }
     }
@@ -401,5 +433,6 @@ int main() {
     nested += R"(],"a":{"b":"end","a":[-2,false]}})";
     nested_pair<project_json, reference_json>("libjsonc_ordered", "nlohmann_ordered", nested);
     nested_pair<sculk::jsonc::json, nlohmann::json>("libjsonc_sorted", "nlohmann_sorted", nested);
+    nested_pair<sculk::jsonc::sorted_node_json, nlohmann::json>("libjsonc_node", "nlohmann_sorted", nested, false);
     std::cout << "checksum " << checksum << '\n';
 }
