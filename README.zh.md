@@ -53,6 +53,14 @@ JSON 不保留注释，JSONC 支持注释。C API 继续使用插入顺序 JSONC
 如果你需要保留或编辑注释，应使用 JSONC 变体。
 注释内容中的空行在首尾丢弃，在中间保留。逐条添加时，尾部空行暂存于注释列表，
 以便后续添加的内容将其变为中间空行；序列化时仍会忽略末尾的空行。
+注释项中的换行在序列化时拆成多行。行注释中的 `*/` 保留；块注释默认反复清除 `*/`，
+包括清除后新形成的 `*/`。这是有损操作，但不会修改内存中保存的注释。
+将 `dump` 或 `try_dump` 的最后一个参数 `sanitize_block_comments` 设为 `false` 可关闭清理，
+此时遇到块注释中的 `*/` 会报告序列化错误（`try_dump` 返回空结果）。
+注释中的 NUL 和 `0xFF` 仍会导致序列化错误。
+设置 `ignore_comments` 时不检查被忽略的注释。
+C API 的 `jsonc_variant_dump`、`jsonc_object_dump` 和 `jsonc_array_dump` 必须显式传入最后的
+`sanitize_block_comments` 参数：`true` 为清理，`false` 为报错。
 解析块注释时，紧邻 `*/` 前的一个 ASCII 空格视为格式分隔符，其余尾随空格会保留。
 行注释的尾随空白不受影响。
 

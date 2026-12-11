@@ -282,27 +282,38 @@ public:
          * @param ensure_ascii Escape non-ASCII characters.
          * @param ignore_comments Omit stored comments.
          * @param multi_line_comments_format Format multiple comments as a multiline block.
+         * @param sanitize_block_comments Remove block comment terminators from output; false reports an error instead.
          * @return Serialized text, or an expected result when JSONC_USE_EXPECTED is set.
-         * @throws serialization_error for invalid UTF-8 when ensure_ascii is enabled and exceptions are enabled.
-         * @note With JSONC_NO_EXCEPTION alone, invalid UTF-8 aborts; call validate_ascii first.
+         * @throws serialization_error for invalid UTF-8 or comments that cannot be serialized safely.
+         * @note With JSONC_NO_EXCEPTION alone, serialization errors abort; use try_dump to detect them.
          * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
          */
-        [[nodiscard]] JSONC_RESULT(
-            std::string
-        ) dump(int indent = 4, bool ensure_ascii = false, bool ignore_comments = false, bool multi_line_comments_format = true) const;
+        [[nodiscard]] JSONC_RESULT(std::string) dump(
+            int  indent                     = 4,
+            bool ensure_ascii               = false,
+            bool ignore_comments            = false,
+            bool multi_line_comments_format = true,
+            bool sanitize_block_comments    = true
+        ) const;
 
 #if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
         /**
-         * Serialize this object, returning an empty optional for invalid UTF-8 when ASCII escaping is enabled.
+         * Serialize this object, returning an empty optional on serialization errors.
          * @param indent Spaces per nesting level; a negative value selects compact output.
          * @param ensure_ascii Escape non-ASCII characters.
          * @param ignore_comments Omit stored comments.
          * @param multi_line_comments_format Format multiple comments as a multiline block.
-         * @return Serialized text, or an empty optional for invalid UTF-8.
+         * @param sanitize_block_comments Remove block comment terminators from output; false reports an error instead.
+         * @return Serialized text, or an empty optional for invalid UTF-8 or unsafe comments.
          * @note Allocation failures are not guaranteed to be recoverable.
          */
-        [[nodiscard]] std::optional<std::string>
-        try_dump(int indent = 4, bool ensure_ascii = false, bool ignore_comments = false, bool multi_line_comments_format = true) const;
+        [[nodiscard]] std::optional<std::string> try_dump(
+            int  indent                     = 4,
+            bool ensure_ascii               = false,
+            bool ignore_comments            = false,
+            bool multi_line_comments_format = true,
+            bool sanitize_block_comments    = true
+        ) const;
 #endif
 
         /**
@@ -794,27 +805,38 @@ public:
          * @param ensure_ascii Escape non-ASCII characters.
          * @param ignore_comments Omit stored comments.
          * @param multi_line_comments_format Format multiple comments as a multiline block.
+         * @param sanitize_block_comments Remove block comment terminators from output; false reports an error instead.
          * @return Serialized text, or an expected result when JSONC_USE_EXPECTED is set.
-         * @throws serialization_error for invalid UTF-8 when ensure_ascii is enabled and exceptions are enabled.
-         * @note With JSONC_NO_EXCEPTION alone, invalid UTF-8 aborts; call validate_ascii first.
+         * @throws serialization_error for invalid UTF-8 or comments that cannot be serialized safely.
+         * @note With JSONC_NO_EXCEPTION alone, serialization errors abort; use try_dump to detect them.
          * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
          */
-        [[nodiscard]] JSONC_RESULT(
-            std::string
-        ) dump(int indent = 4, bool ensure_ascii = false, bool ignore_comments = false, bool multi_line_comments_format = true) const;
+        [[nodiscard]] JSONC_RESULT(std::string) dump(
+            int  indent                     = 4,
+            bool ensure_ascii               = false,
+            bool ignore_comments            = false,
+            bool multi_line_comments_format = true,
+            bool sanitize_block_comments    = true
+        ) const;
 
 #if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
         /**
-         * Serialize this array, returning an empty optional for invalid UTF-8 when ASCII escaping is enabled.
+         * Serialize this array, returning an empty optional on serialization errors.
          * @param indent Spaces per nesting level; a negative value selects compact output.
          * @param ensure_ascii Escape non-ASCII characters.
          * @param ignore_comments Omit stored comments.
          * @param multi_line_comments_format Format multiple comments as a multiline block.
-         * @return Serialized text, or an empty optional for invalid UTF-8.
+         * @param sanitize_block_comments Remove block comment terminators from output; false reports an error instead.
+         * @return Serialized text, or an empty optional for invalid UTF-8 or unsafe comments.
          * @note Allocation failures are not guaranteed to be recoverable.
          */
-        [[nodiscard]] std::optional<std::string>
-        try_dump(int indent = 4, bool ensure_ascii = false, bool ignore_comments = false, bool multi_line_comments_format = true) const;
+        [[nodiscard]] std::optional<std::string> try_dump(
+            int  indent                     = 4,
+            bool ensure_ascii               = false,
+            bool ignore_comments            = false,
+            bool multi_line_comments_format = true,
+            bool sanitize_block_comments    = true
+        ) const;
 #endif
 
         /**
@@ -1471,9 +1493,10 @@ public:
      * @param ignore_comments Omit stored comments.
      * @param multi_line_comments_format Format multiple comments as a multiline block.
      * @param global_comments Include this value's own before/after comments.
+     * @param sanitize_block_comments Remove block comment terminators from output; false reports an error instead.
      * @return Serialized text, or an expected result when JSONC_USE_EXPECTED is set.
-     * @throws serialization_error for invalid UTF-8 when ensure_ascii is enabled and exceptions are enabled.
-     * @note With JSONC_NO_EXCEPTION alone, invalid UTF-8 aborts; call validate_ascii first.
+     * @throws serialization_error for invalid UTF-8 or comments that cannot be serialized safely.
+     * @note With JSONC_NO_EXCEPTION alone, serialization errors abort; use try_dump to detect them.
      * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
      */
     [[nodiscard]] JSONC_RESULT(std::string) dump(
@@ -1481,18 +1504,20 @@ public:
         bool ensure_ascii               = false,
         bool ignore_comments            = false,
         bool multi_line_comments_format = true,
-        bool global_comments            = true
+        bool global_comments            = true,
+        bool sanitize_block_comments    = true
     ) const;
 
 #if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
     /**
-     * Serialize this value, returning an empty optional for invalid UTF-8 when ASCII escaping is enabled.
+     * Serialize this value, returning an empty optional on serialization errors.
      * @param indent Spaces per level; negative selects compact output.
      * @param ensure_ascii Escape non-ASCII characters.
      * @param ignore_comments Omit stored comments.
      * @param multi_line_comments_format Format multiple comments as a multiline block.
      * @param global_comments Include this value's own before/after comments.
-     * @return Serialized text, or an empty optional for invalid UTF-8.
+     * @param sanitize_block_comments Remove block comment terminators from output; false reports an error instead.
+     * @return Serialized text, or an empty optional for invalid UTF-8 or unsafe comments.
      * @note Allocation failures are not guaranteed to be recoverable.
      */
     [[nodiscard]] std::optional<std::string> try_dump(
@@ -1500,7 +1525,8 @@ public:
         bool ensure_ascii               = false,
         bool ignore_comments            = false,
         bool multi_line_comments_format = true,
-        bool global_comments            = true
+        bool global_comments            = true,
+        bool sanitize_block_comments    = true
     ) const;
 #endif
 

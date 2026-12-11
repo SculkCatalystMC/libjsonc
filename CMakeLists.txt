@@ -355,6 +355,12 @@ if(JSONC_ENABLE_TEST)
 		-DTEST_CASE=json-key
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/error_abort.cmake")
 
+	add_test(NAME libjsonc_abort_invalid_comment
+		COMMAND ${CMAKE_COMMAND}
+		-DTEST_EXECUTABLE=$<TARGET_FILE:libjsonc_error_modes_no_exceptions>
+		-DTEST_CASE=jsonc-comment
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/error_abort.cmake")
+
 	if(JSONC_BUILD_C_API)
 		enable_language(C)
 		find_package(Threads REQUIRED)

@@ -37,17 +37,17 @@ int main() {
     jsonc_object_t object = jsonc_create_object();
     if (object == nullptr) { return 1; }
     jsonc_object_set_string(object, "value", "initial value long enough to allocate a serialized string");
-    const size_t initial_size = jsonc_object_dump(object, nullptr, 0, -1, false, true, false);
+    const size_t initial_size = jsonc_object_dump(object, nullptr, 0, -1, false, true, false, true);
 
     bool        worker_ok = false;
     std::thread worker([&] {
         jsonc_object_set_string(object, "value", "updated value long enough to allocate a serialized string");
-        worker_ok = jsonc_object_dump(object, nullptr, 0, -1, false, true, false) != SIZE_MAX;
+        worker_ok = jsonc_object_dump(object, nullptr, 0, -1, false, true, false, true) != SIZE_MAX;
     });
     worker.join();
 
     char         output[256]{};
-    const size_t updated_size = jsonc_object_dump(object, output, sizeof(output), -1, false, true, false);
+    const size_t updated_size = jsonc_object_dump(object, output, sizeof(output), -1, false, true, false, true);
     const bool   success      = initial_size != SIZE_MAX && worker_ok && updated_size != SIZE_MAX
                              && std::strcmp(output, R"({"value":"updated value long enough to allocate a serialized string"})") == 0;
     if (!success) { std::fprintf(stderr, "cross-thread serialization cache returned a stale result\n"); }

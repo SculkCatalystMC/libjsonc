@@ -22,16 +22,16 @@ int main(void) {
     CHECK(strcmp(jsonc_get_last_error(), "value must not be NULL") == 0);
 
     char   short_buffer[2] = {'x', 'x'};
-    size_t required        = jsonc_object_dump(object, short_buffer, sizeof(short_buffer), 0, false, true, true);
+    size_t required        = jsonc_object_dump(object, short_buffer, sizeof(short_buffer), 0, false, true, true, true);
     CHECK(required > strlen(short_buffer));
     CHECK(short_buffer[sizeof(short_buffer) - 1] == '\0');
     CHECK(short_buffer[0] == '{');
-    CHECK(jsonc_object_dump(object, NULL, 0, 0, false, true, true) == required);
+    CHECK(jsonc_object_dump(object, NULL, 0, 0, false, true, true, true) == required);
     char one_byte[1] = {'x'};
-    CHECK(jsonc_object_dump(object, one_byte, sizeof(one_byte), 0, false, true, true) == required);
+    CHECK(jsonc_object_dump(object, one_byte, sizeof(one_byte), 0, false, true, true, true) == required);
     CHECK(one_byte[0] == '\0');
     char zero_capacity[1] = {'x'};
-    CHECK(jsonc_object_dump(object, zero_capacity, 0, 0, false, true, true) == required);
+    CHECK(jsonc_object_dump(object, zero_capacity, 0, 0, false, true, true, true) == required);
     CHECK(zero_capacity[0] == 'x');
 
     char empty_comment[1] = {'x'};
@@ -56,6 +56,23 @@ int main(void) {
 
     jsonc_variant_t variant = jsonc_parse_content("{}", false);
     CHECK(variant != NULL);
+    char sanitized[128] = {0};
+    jsonc_variant_set_comments_before(variant, "bad **// text\nsecond");
+    CHECK(jsonc_variant_dump(variant, NULL, 0, 2, false, false, true, true) != SIZE_MAX);
+    CHECK(jsonc_variant_dump(variant, NULL, 0, 2, false, false, true, false) == SIZE_MAX);
+    CHECK(strstr(jsonc_get_last_error(), "'*/'") != NULL);
+    CHECK(jsonc_variant_dump(variant, sanitized, sizeof(sanitized), 2, false, false, true, true) != SIZE_MAX);
+    CHECK(strstr(sanitized, "bad  text") != NULL);
+    jsonc_object_set_key_comments_after(object, "text", "bad */ text");
+    CHECK(jsonc_object_dump(object, NULL, 0, -1, false, false, true, true) != SIZE_MAX);
+    CHECK(jsonc_object_dump(object, NULL, 0, -1, false, false, true, false) == SIZE_MAX);
+    CHECK(jsonc_object_dump(object, sanitized, sizeof(sanitized), -1, false, false, true, true) != SIZE_MAX);
+    CHECK(strstr(sanitized, "bad  text") != NULL);
+    jsonc_array_set_comments_before(array, 0, "bad */ text");
+    CHECK(jsonc_array_dump(array, NULL, 0, -1, false, false, true, true) != SIZE_MAX);
+    CHECK(jsonc_array_dump(array, NULL, 0, -1, false, false, true, false) == SIZE_MAX);
+    CHECK(jsonc_array_dump(array, sanitized, sizeof(sanitized), -1, false, false, true, true) != SIZE_MAX);
+    CHECK(strstr(sanitized, "bad  text") != NULL);
     jsonc_variant_set_comments_before(variant, "first\nsecond");
     char joined_variant_comments[16] = {0};
     CHECK(jsonc_variant_get_comments_before(variant, NULL, 0) == strlen("first\nsecond"));
@@ -133,23 +150,23 @@ int main(void) {
     CHECK(parent != NULL);
     jsonc_object_t root  = jsonc_variant_as_object(parent);
     jsonc_object_t child = jsonc_object_get_object(root, "child");
-    CHECK(jsonc_variant_dump(parent, NULL, 0, -1, false, true, false) != SIZE_MAX);
+    CHECK(jsonc_variant_dump(parent, NULL, 0, -1, false, true, false, true) != SIZE_MAX);
     jsonc_object_set_string(child, "value", "new");
     char serialized[128] = {0};
-    CHECK(jsonc_variant_dump(parent, serialized, sizeof(serialized), -1, false, true, false) != SIZE_MAX);
+    CHECK(jsonc_variant_dump(parent, serialized, sizeof(serialized), -1, false, true, false, true) != SIZE_MAX);
     CHECK(strcmp(serialized, "{\"child\":{\"value\":\"new\"}}") == 0);
 
-    CHECK(jsonc_variant_dump(parent, NULL, 0, -1, false, true, false) != SIZE_MAX);
+    CHECK(jsonc_variant_dump(parent, NULL, 0, -1, false, true, false, true) != SIZE_MAX);
     CHECK(jsonc_object_get_type(child, "inserted") == JSONC_VALUE_TYPE_NULL);
-    CHECK(jsonc_variant_dump(parent, serialized, sizeof(serialized), -1, false, true, false) != SIZE_MAX);
+    CHECK(jsonc_variant_dump(parent, serialized, sizeof(serialized), -1, false, true, false, true) != SIZE_MAX);
     CHECK(strcmp(serialized, "{\"child\":{\"value\":\"new\",\"inserted\":null}}") == 0);
-    CHECK(jsonc_variant_dump(parent, NULL, 0, -1, false, true, false) != SIZE_MAX);
+    CHECK(jsonc_variant_dump(parent, NULL, 0, -1, false, true, false, true) != SIZE_MAX);
     jsonc_clear_dump_cache();
     jsonc_free_type_variant(parent);
 
     jsonc_array_set_string(array, 0, "\xf0\x9f\x98\x80");
     char ascii_output[32] = {0};
-    CHECK(jsonc_array_dump(array, ascii_output, sizeof(ascii_output), -1, true, true, false) != SIZE_MAX);
+    CHECK(jsonc_array_dump(array, ascii_output, sizeof(ascii_output), -1, true, true, false, true) != SIZE_MAX);
     CHECK(strcmp(ascii_output, "[\"\\ud83d\\ude00\"]") == 0);
 
     const char* invalid_utf8[] = {"\xf0", "\xe2\x82", "\x80", "\xc0\x80", "\xe2\x28\xa1", "\xed\xa0\x80", "\xf4\x90\x80\x80"};
@@ -157,17 +174,17 @@ int main(void) {
         jsonc_array_set_string(array, 0, invalid_utf8[i]);
         char output[] = "unchanged";
         jsonc_clear_last_error();
-        CHECK(jsonc_array_dump(array, output, sizeof(output), -1, true, true, false) == SIZE_MAX);
+        CHECK(jsonc_array_dump(array, output, sizeof(output), -1, true, true, false, true) == SIZE_MAX);
         CHECK(strcmp(output, "unchanged") == 0);
         CHECK(strstr(jsonc_get_last_error(), "invalid UTF-8 in string value at byte offset ") != NULL);
-        CHECK(jsonc_array_dump(array, NULL, 0, -1, true, true, false) == SIZE_MAX);
-        CHECK(jsonc_array_dump(array, NULL, 0, -1, false, true, false) != SIZE_MAX);
+        CHECK(jsonc_array_dump(array, NULL, 0, -1, true, true, false, true) == SIZE_MAX);
+        CHECK(jsonc_array_dump(array, NULL, 0, -1, false, true, false, true) != SIZE_MAX);
     }
     jsonc_object_set_bool(object, "\xf0", true);
-    CHECK(jsonc_object_dump(object, NULL, 0, -1, true, true, false) == SIZE_MAX);
+    CHECK(jsonc_object_dump(object, NULL, 0, -1, true, true, false, true) == SIZE_MAX);
     jsonc_variant_t invalid_variant = jsonc_parse_content("[{\"value\":\"\xf0\"}]", false);
     CHECK(invalid_variant != NULL);
-    CHECK(jsonc_variant_dump(invalid_variant, NULL, 0, -1, true, true, false) == SIZE_MAX);
+    CHECK(jsonc_variant_dump(invalid_variant, NULL, 0, -1, true, true, false, true) == SIZE_MAX);
     jsonc_free_type_variant(invalid_variant);
 
     jsonc_clear_last_error();

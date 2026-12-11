@@ -114,7 +114,7 @@ public:
     using std::runtime_error::runtime_error;
 };
 
-/** Exception reported when serializing invalid UTF-8 with ASCII escaping. */
+/** Exception reported for invalid UTF-8 or comments that cannot be serialized safely. */
 class serialization_error : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;
@@ -137,7 +137,7 @@ enum class error_code : std::uint8_t {
     type_error          = 1, ///< The value has an incompatible type.
     key_error           = 2, ///< A required key or key-comment record is absent.
     parse_error         = 3, ///< Input could not be parsed.
-    serialization_error = 4, ///< A string or object key is not valid UTF-8.
+    serialization_error = 4, ///< Invalid UTF-8 or a comment that cannot be serialized safely.
 };
 
 #ifndef JSONC_EXPECTED_NO_DETAIL_INFO

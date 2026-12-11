@@ -230,6 +230,7 @@ struct dump_key {
     bool          ensure_ascii;
     bool          ignore_comments;
     bool          multi_line_comments_format;
+    bool          sanitize_block_comments;
 
     bool operator==(const dump_key&) const = default;
 };
@@ -258,10 +259,19 @@ size_t dump_to_buffer(
     int       indent,
     bool      ensure_ascii,
     bool      ignore_comments,
-    bool      multi_line_comments_format
+    bool      multi_line_comments_format,
+    bool      sanitize_block_comments
 ) {
-    const dump_key
-        key{value, kind, dump_generation.load(std::memory_order_relaxed), indent, ensure_ascii, ignore_comments, multi_line_comments_format};
+    const dump_key key{
+        value,
+        kind,
+        dump_generation.load(std::memory_order_relaxed),
+        indent,
+        ensure_ascii,
+        ignore_comments,
+        multi_line_comments_format,
+        sanitize_block_comments
+    };
     if (key.generation != UINT64_MAX && dump_cache && dump_cache->key == key) {
         const auto size = copy_string(data, length, dump_cache->text);
         if (data != nullptr && length > size) { dump_cache.reset(); }
@@ -269,7 +279,13 @@ size_t dump_to_buffer(
     }
 
     dump_cache.reset();
-    auto text = value->dump(indent, ensure_ascii, ignore_comments, multi_line_comments_format);
+    auto text = [&] {
+        if constexpr (std::same_as<T, json_type>) {
+            return value->dump(indent, ensure_ascii, ignore_comments, multi_line_comments_format, true, sanitize_block_comments);
+        } else {
+            return value->dump(indent, ensure_ascii, ignore_comments, multi_line_comments_format, sanitize_block_comments);
+        }
+    }();
     if (!text) {
         ErrorManager::instance().setLastError(text.error().message());
         return SIZE_MAX;
@@ -521,9 +537,20 @@ size_t jsonc_variant_dump(
     int             indent,
     bool            ensure_ascii,
     bool            ignore_comments,
-    bool            multi_line_comments_format
+    bool            multi_line_comments_format,
+    bool            sanitize_block_comments
 ) JSONC_TRY {
-    return dump_to_buffer(as_variant(handle), dump_kind::variant, data, length, indent, ensure_ascii, ignore_comments, multi_line_comments_format);
+    return dump_to_buffer(
+        as_variant(handle),
+        dump_kind::variant,
+        data,
+        length,
+        indent,
+        ensure_ascii,
+        ignore_comments,
+        multi_line_comments_format,
+        sanitize_block_comments
+    );
 }
 JSONC_CATCH(SIZE_MAX)
 
@@ -859,9 +886,20 @@ size_t jsonc_object_dump(
     int            indent,
     bool           ensure_ascii,
     bool           ignore_comments,
-    bool           multi_line_comments_format
+    bool           multi_line_comments_format,
+    bool           sanitize_block_comments
 ) JSONC_TRY {
-    return dump_to_buffer(as_object(handle), dump_kind::object, data, length, indent, ensure_ascii, ignore_comments, multi_line_comments_format);
+    return dump_to_buffer(
+        as_object(handle),
+        dump_kind::object,
+        data,
+        length,
+        indent,
+        ensure_ascii,
+        ignore_comments,
+        multi_line_comments_format,
+        sanitize_block_comments
+    );
 }
 JSONC_CATCH(SIZE_MAX)
 
@@ -1366,9 +1404,20 @@ size_t jsonc_array_dump(
     int           indent,
     bool          ensure_ascii,
     bool          ignore_comments,
-    bool          multi_line_comments_format
+    bool          multi_line_comments_format,
+    bool          sanitize_block_comments
 ) JSONC_TRY {
-    return dump_to_buffer(as_array(handle), dump_kind::array, data, length, indent, ensure_ascii, ignore_comments, multi_line_comments_format);
+    return dump_to_buffer(
+        as_array(handle),
+        dump_kind::array,
+        data,
+        length,
+        indent,
+        ensure_ascii,
+        ignore_comments,
+        multi_line_comments_format,
+        sanitize_block_comments
+    );
 }
 JSONC_CATCH(SIZE_MAX)
 

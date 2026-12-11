@@ -114,12 +114,12 @@ int main(void) {
     failures                     += check(merge_target != NULL && merge_source != NULL, "merge operands must parse");
     if (merge_target != NULL && merge_source != NULL) {
         char merge_output[128] = {0};
-        jsonc_variant_dump(merge_target, NULL, 0, -1, false, true, true);
+        jsonc_variant_dump(merge_target, NULL, 0, -1, false, true, true, true);
         failures += check(jsonc_variant_deep_merge(merge_target, merge_source, true), "C deep merge must succeed");
-        jsonc_variant_dump(merge_target, merge_output, sizeof(merge_output), -1, false, true, true);
+        jsonc_variant_dump(merge_target, merge_output, sizeof(merge_output), -1, false, true, true, true);
         failures += check(strcmp(merge_output, "{\"a\":null,\"b\":[1,2,3]}") == 0, "C deep merge must preserve null and union arrays");
         failures += check(jsonc_variant_merge_patch(merge_target, merge_source), "C merge patch must succeed");
-        jsonc_variant_dump(merge_target, merge_output, sizeof(merge_output), -1, false, true, true);
+        jsonc_variant_dump(merge_target, merge_output, sizeof(merge_output), -1, false, true, true, true);
         failures += check(strcmp(merge_output, "{\"b\":[2,3]}") == 0, "C merge patch must remove null keys and replace arrays");
     }
     if (merge_target != NULL) { jsonc_free_type_variant(merge_target); }
@@ -133,7 +133,7 @@ int main(void) {
         if (nested != NULL) {
             char merge_output[128]  = {0};
             failures               += check(jsonc_variant_merge_patch(merge_target, nested), "aliased C merge patch must succeed");
-            jsonc_variant_dump(merge_target, merge_output, sizeof(merge_output), -1, false, true, true);
+            jsonc_variant_dump(merge_target, merge_output, sizeof(merge_output), -1, false, true, true, true);
             failures += check(strcmp(merge_output, "{\"value\":1}") == 0, "aliased C patch must use a source snapshot");
         }
         jsonc_free_type_variant(merge_target);
@@ -144,7 +144,7 @@ int main(void) {
     failures                           += check(precise_value != NULL, "high-precision scientific number must parse through C API");
     if (precise_value != NULL) {
         char         precise_output[128]  = {0};
-        const size_t precise_length       = jsonc_variant_dump(precise_value, precise_output, sizeof(precise_output), -1, false, false, true);
+        const size_t precise_length       = jsonc_variant_dump(precise_value, precise_output, sizeof(precise_output), -1, false, false, true, true);
         failures                         += check(
             precise_length == strlen(precise_scientific) && strcmp(precise_output, precise_scientific) == 0,
             "C API must preserve an inexact scientific number"
@@ -165,9 +165,9 @@ int main(void) {
     jsonc_clear_last_error();
     failures += check(strlen(jsonc_get_last_error()) == 0, "clearing the diagnostic must leave it empty");
 
-    size_t required   = jsonc_variant_dump(value, NULL, 0, -1, false, false, true);
+    size_t required   = jsonc_variant_dump(value, NULL, 0, -1, false, false, true, true);
     char   buffer[5]  = {'x', 'x', 'x', 'x', 'x'};
-    size_t truncated  = jsonc_variant_dump(value, buffer, sizeof(buffer), -1, false, false, true);
+    size_t truncated  = jsonc_variant_dump(value, buffer, sizeof(buffer), -1, false, false, true, true);
     failures         += check(required > sizeof(buffer) - 1 && truncated == required, "dump must report full size after truncation");
     failures         += check(buffer[sizeof(buffer) - 1] == '\0', "truncated output must be NUL-terminated");
     failures         += check(strncmp(buffer, "{\"a\"", sizeof(buffer) - 1) == 0, "truncated output must contain the prefix");
@@ -176,14 +176,14 @@ int main(void) {
     jsonc_variant_t other            = jsonc_parse_content("[1]", false);
     failures                        += check(other != NULL, "second variant must parse");
     if (other != NULL) {
-        jsonc_variant_dump(value, full_buffer, sizeof(full_buffer), -1, false, true, true);
+        jsonc_variant_dump(value, full_buffer, sizeof(full_buffer), -1, false, true, true, true);
         failures += check(strcmp(full_buffer, "{\"a\":1,\"b\":2}") == 0, "first variant must serialize correctly");
-        jsonc_variant_dump(other, full_buffer, sizeof(full_buffer), -1, false, true, true);
+        jsonc_variant_dump(other, full_buffer, sizeof(full_buffer), -1, false, true, true, true);
         failures += check(strcmp(full_buffer, "[1]") == 0, "successive dumps must serialize the requested variant");
         jsonc_array_set_signed(jsonc_variant_as_array(other), 0, 3);
-        jsonc_variant_dump(other, full_buffer, sizeof(full_buffer), -1, false, true, true);
+        jsonc_variant_dump(other, full_buffer, sizeof(full_buffer), -1, false, true, true, true);
         failures += check(strcmp(full_buffer, "[3]") == 0, "dump must reflect mutations");
-        jsonc_variant_dump(other, full_buffer, sizeof(full_buffer), 2, false, true, true);
+        jsonc_variant_dump(other, full_buffer, sizeof(full_buffer), 2, false, true, true, true);
         failures += check(strchr(full_buffer, '\n') != NULL, "dump must reflect formatting options");
         jsonc_free_type_variant(other);
     }
@@ -338,7 +338,7 @@ int main(void) {
             "key copy must preserve embedded NUL bytes"
         );
         char            binary_dump[128] = {0};
-        const size_t    binary_dump_size = jsonc_object_dump(binary_object, binary_dump, sizeof(binary_dump), -1, false, false, true);
+        const size_t    binary_dump_size = jsonc_object_dump(binary_object, binary_dump, sizeof(binary_dump), -1, false, false, true, true);
         jsonc_variant_t binary_roundtrip = binary_dump_size == SIZE_MAX ? NULL : jsonc_parse_content_n_strict(binary_dump, binary_dump_size, false);
         failures += check(binary_roundtrip != NULL, "length-aware strict parse must round-trip embedded NUL strings and keys");
         if (binary_roundtrip != NULL) {

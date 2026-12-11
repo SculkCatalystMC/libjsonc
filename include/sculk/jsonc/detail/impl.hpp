@@ -178,9 +178,17 @@ inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments,
     int  indent,
     bool ensure_ascii,
     bool ignore_comments,
-    bool multi_line_comments_format
+    bool multi_line_comments_format,
+    bool sanitize_block_comments
 ) const {
-    return dump_typed<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>(*this, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
+    return dump_typed<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>(
+        *this,
+        ensure_ascii,
+        indent,
+        ignore_comments,
+        multi_line_comments_format,
+        sanitize_block_comments
+    );
 }
 
 #if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
@@ -189,14 +197,16 @@ inline std::optional<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments
     int  indent,
     bool ensure_ascii,
     bool ignore_comments,
-    bool multi_line_comments_format
+    bool multi_line_comments_format,
+    bool sanitize_block_comments
 ) const {
     return dump_typed<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap, true>(
         *this,
         ensure_ascii,
         indent,
         ignore_comments,
-        multi_line_comments_format
+        multi_line_comments_format,
+        sanitize_block_comments
     );
 }
 #endif
@@ -826,9 +836,17 @@ inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments,
     int  indent,
     bool ensure_ascii,
     bool ignore_comments,
-    bool multi_line_comments_format
+    bool multi_line_comments_format,
+    bool sanitize_block_comments
 ) const {
-    return dump_typed<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>(*this, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
+    return dump_typed<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>(
+        *this,
+        ensure_ascii,
+        indent,
+        ignore_comments,
+        multi_line_comments_format,
+        sanitize_block_comments
+    );
 }
 
 #if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
@@ -837,14 +855,16 @@ inline std::optional<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments
     int  indent,
     bool ensure_ascii,
     bool ignore_comments,
-    bool multi_line_comments_format
+    bool multi_line_comments_format,
+    bool sanitize_block_comments
 ) const {
     return dump_typed<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap, true>(
         *this,
         ensure_ascii,
         indent,
         ignore_comments,
-        multi_line_comments_format
+        multi_line_comments_format,
+        sanitize_block_comments
     );
 }
 #endif
@@ -1424,7 +1444,8 @@ inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments,
     bool ensure_ascii,
     bool ignore_comments,
     bool multi_line_comments_format,
-    bool global_comments
+    bool global_comments,
+    bool sanitize_block_comments
 ) const {
     if constexpr (JsoncAllowComments) {
         auto result = std::visit(
@@ -1434,7 +1455,8 @@ inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments,
                     ensure_ascii,
                     indent,
                     ignore_comments,
-                    multi_line_comments_format
+                    multi_line_comments_format,
+                    sanitize_block_comments
                 );
             },
             storage_
@@ -1446,12 +1468,21 @@ inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments,
         auto& text = result;
 #endif
         if (!ignore_comments && global_comments) {
-            auto before = format_comments(before_comments_, "", false, multi_line_comments_format);
-            if (!before.empty()) { text = before + text; }
-            auto after = format_comments(after_comments_, "", false, multi_line_comments_format);
-            if (!after.empty()) {
+            auto before = format_comments(before_comments_, "", false, multi_line_comments_format, sanitize_block_comments);
+            auto after  = format_comments(after_comments_, "", false, multi_line_comments_format, sanitize_block_comments);
+#ifdef JSONC_USE_EXPECTED
+            if (!before) { return before; }
+            if (!after) { return after; }
+            const auto& before_text = *before;
+            const auto& after_text  = *after;
+#else
+            const auto& before_text = before;
+            const auto& after_text  = after;
+#endif
+            if (!before_text.empty()) { text = before_text + text; }
+            if (!after_text.empty()) {
                 if (indent >= 0) { text.push_back(' '); }
-                text.append(after);
+                text.append(after_text);
             }
         }
         return result;
@@ -1463,7 +1494,8 @@ inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments,
                     ensure_ascii,
                     indent,
                     ignore_comments,
-                    multi_line_comments_format
+                    multi_line_comments_format,
+                    sanitize_block_comments
                 );
             },
             storage_
@@ -1478,7 +1510,8 @@ inline std::optional<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments
     bool ensure_ascii,
     bool ignore_comments,
     bool multi_line_comments_format,
-    bool global_comments
+    bool global_comments,
+    bool sanitize_block_comments
 ) const {
     auto result = std::visit(
         [&](const auto& val) {
@@ -1487,7 +1520,8 @@ inline std::optional<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments
                 ensure_ascii,
                 indent,
                 ignore_comments,
-                multi_line_comments_format
+                multi_line_comments_format,
+                sanitize_block_comments
             );
         },
         storage_
@@ -1496,12 +1530,13 @@ inline std::optional<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments
 
     if constexpr (JsoncAllowComments) {
         if (!ignore_comments && global_comments) {
-            auto before = format_comments(before_comments_, "", false, multi_line_comments_format);
-            if (!before.empty()) { *result = before + *result; }
-            auto after = format_comments(after_comments_, "", false, multi_line_comments_format);
-            if (!after.empty()) {
+            auto before = format_comments<true>(before_comments_, "", false, multi_line_comments_format, sanitize_block_comments);
+            auto after  = format_comments<true>(after_comments_, "", false, multi_line_comments_format, sanitize_block_comments);
+            if (!before || !after) { return std::nullopt; }
+            if (!before->empty()) { *result = *before + *result; }
+            if (!after->empty()) {
                 if (indent >= 0) { result->push_back(' '); }
-                result->append(after);
+                result->append(*after);
             }
         }
     }

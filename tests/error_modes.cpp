@@ -846,6 +846,14 @@ void trigger_abort(std::string_view test) {
         typename Json::array_type array;
         array.push_back(Json(std::string("\xf0")));
         (void)array.dump(-1, true);
+    } else if (test == "comment") {
+        if constexpr (requires(Json value) { value.set_before_comments({}); }) {
+            Json value = 1;
+            value.set_before_comments({"bad */ comment"});
+            typename Json::array_type array;
+            array.push_back(value);
+            (void)array.dump(-1, false, false, true, false);
+        }
     }
 }
 #endif
@@ -918,6 +926,150 @@ int check_serialization_errors() {
 }
 
 template <typename Json>
+int check_comment_serialization_safety() {
+    int  failures = 0;
+    Json value    = 1;
+    value.set_before_comments({"first\nsecond\r\nthird"});
+    auto text   = dump_text(value, 2, false, false, false);
+    auto parsed = Json::parse_full(text);
+#ifdef JSONC_NO_EXCEPTION
+    failures += check(parsed.has_value(), "multiline comment must serialize as valid JSONC");
+    if (parsed) {
+        const auto& result = *parsed;
+#else
+    {
+        const auto& result = parsed;
+#endif
+        failures += check(
+            result.before_comments() == std::vector<std::string>({"first", "second", "third"}),
+            "embedded line breaks must become comment lines"
+        );
+    }
+    value.set_before_comments({"safe */ text"});
+    failures +=
+        check(dump_text(value, 2, false, false, false).find("// safe */ text") != std::string::npos, "line comments must retain block terminators");
+    value.set_before_comments({"one */ two", "three"});
+    text   = dump_text(value, 2, false, false, false);
+    parsed = Json::parse_full(text);
+#ifdef JSONC_NO_EXCEPTION
+    failures += check(parsed && parsed->before_comments() == value.before_comments(), "line comment terminators must round trip");
+#else
+    failures += check(parsed.before_comments() == value.before_comments(), "line comment terminators must round trip");
+#endif
+    text      = dump_text(value);
+    failures += check(text.find("one  two") != std::string::npos, "block comment terminators must be removed by default");
+    failures += check(value.before_comments().front() == "one */ two", "sanitization must not mutate stored comments");
+    parsed    = Json::parse_full(text);
+#ifdef JSONC_NO_EXCEPTION
+    failures += check(parsed && parsed->template get<int>() == 1, "sanitized global comments must parse");
+#else
+    failures += check(parsed.template get<int>() == 1, "sanitized global comments must parse");
+#endif
+    auto from_file = Json::parse_full("// first */ text\n// second\n1");
+#ifdef JSONC_NO_EXCEPTION
+    if (from_file) {
+        text = dump_text(*from_file);
+#else
+    {
+        text = dump_text(from_file);
+#endif
+        failures       += check(text.find("first  text") != std::string::npos, "parsed line comments must be sanitized when converted to a block");
+        auto roundtrip  = Json::parse_full(text);
+#ifdef JSONC_NO_EXCEPTION
+        failures += check(roundtrip && roundtrip->template get<int>() == 1, "sanitized parsed comments must round trip");
+#else
+        failures += check(roundtrip.template get<int>() == 1, "sanitized parsed comments must round trip");
+#endif
+    }
+#ifdef JSONC_NO_EXCEPTION
+    else {
+        failures += check(false, "source line comments must parse");
+    }
+#endif
+    value.set_before_comments({"nested **// marker", "another */ marker"});
+    text      = dump_text(value);
+    failures += check(text.find("nested  marker") != std::string::npos, "sanitization must remove newly formed terminators");
+    parsed    = Json::parse_full(text);
+#ifdef JSONC_NO_EXCEPTION
+    failures += check(parsed && parsed->template get<int>() == 1, "nested terminators must not escape block comments");
+#else
+    failures += check(parsed.template get<int>() == 1, "nested terminators must not escape block comments");
+#endif
+    typename Json::object_type object;
+    object["key"] = 1;
+    object.set_key_after_comments("key", {"bad */ text"});
+    Json                      nested = object;
+    typename Json::array_type array;
+    Json                      element = 1;
+    element.set_before_comments({"bad */ comment"});
+    array.push_back(element);
+    failures += check(dump_text(object, -1) == "{\"key\"/* bad  text */:1}", "object comments must be sanitized by default");
+    failures += check(dump_text(array, -1) == "[/* bad  comment */1]", "array comments must be sanitized by default");
+    object.set_key_after_comments("key", {"**//:0,\"injected\":true,/*"});
+    text   = dump_text(object, -1);
+    parsed = Json::parse_full(text);
+#ifdef JSONC_NO_EXCEPTION
+    failures += check(parsed && parsed->size() == 1, "sanitization must prevent injection via newly formed terminators");
+#else
+    failures += check(parsed.size() == 1, "sanitization must prevent injection via newly formed terminators");
+#endif
+    object.set_key_after_comments("key", {"bad */ text"});
+#ifdef JSONC_USE_EXPECTED
+    auto error  = nested.dump(-1, false, false, true, true, false);
+    failures   += check(!error, "block comment terminator must return serialization error");
+    failures   += check(!array.dump(-1, false, false, true, false), "invalid array comment must return serialization error");
+    failures   += check(!object.dump(-1, false, false, true, false), "invalid object comment must return serialization error");
+#ifndef JSONC_EXPECTED_NO_DETAIL_INFO
+    if (!error) { failures += check(error.error().message().find("*/") != std::string::npos, "comment error must identify terminator"); }
+#endif
+#elif defined(JSONC_NO_EXCEPTION)
+    failures += check(!nested.try_dump(-1, false, false, true, true, false), "block comment terminator must make try_dump fail");
+    failures += check(!array.try_dump(-1, false, false, true, false), "invalid array comment must make try_dump fail");
+    failures += check(!object.try_dump(-1, false, false, true, false), "invalid object comment must make try_dump fail");
+    failures += check(array.try_dump(-1).has_value(), "array try_dump must sanitize comments by default");
+#else
+try {
+    (void)nested.dump(-1, false, false, true, true, false);
+    failures += check(false, "block comment terminator must throw");
+} catch (const sculk::jsonc::serialization_error& error) {
+    failures += check(std::string_view(error.what()).find("*/") != std::string_view::npos, "comment error must identify terminator");
+}
+try {
+    (void)array.dump(-1, false, false, true, false);
+    failures += check(false, "invalid array comment must throw");
+} catch (const sculk::jsonc::serialization_error&) {}
+try {
+    (void)object.dump(-1, false, false, true, false);
+    failures += check(false, "invalid object comment must throw");
+} catch (const sculk::jsonc::serialization_error&) {}
+#endif
+    failures += check(dump_text(nested, -1, false, true) == "{\"key\":1}", "ignored comments must not prevent serialization");
+    value.set_before_comments({"one */ two", "three"});
+#ifdef JSONC_USE_EXPECTED
+    failures += check(!value.dump(2, false, false, true, true, false), "invalid global block comment must return an error");
+#elif defined(JSONC_NO_EXCEPTION)
+    failures += check(!value.try_dump(2, false, false, true, true, false), "invalid global block comment must fail try_dump");
+#else
+try {
+    (void)value.dump(2, false, false, true, true, false);
+    failures += check(false, "invalid global block comment must throw");
+} catch (const sculk::jsonc::serialization_error&) {}
+#endif
+    value.set_before_comments({std::string("bad\0comment", 11)});
+#ifdef JSONC_USE_EXPECTED
+    failures += check(!value.dump(2, false, false, false, true), "NUL in a global comment must be rejected");
+#elif defined(JSONC_NO_EXCEPTION)
+    failures += check(!value.try_dump(2, false, false, false, true), "NUL in a global comment must make try_dump fail");
+#else
+try {
+    (void)value.dump(2, false, false, false, true);
+    failures += check(false, "NUL in a global comment must throw");
+} catch (const sculk::jsonc::serialization_error&) {}
+#endif
+    return failures;
+}
+
+template <typename Json>
 int check_nested_comment_serialization() {
     typename Json::object_type object;
     object["a"]                         = Json::array({
@@ -931,14 +1083,14 @@ int check_nested_comment_serialization() {
     object.key_after_comments("a")      = {"suffix\nfirst", "second"};
     Json value                          = object;
     value.before_comments()             = {"global\none", "two"};
-    constexpr std::string_view expected = "// global\none\n// two\n"
+    constexpr std::string_view expected = "// global\n// one\n// two\n"
                                           "{\n"
-                                          "  // key\nfirst\n  // second\n"
-                                          "  \"a\" /*\n  * suffix\nfirst\n  * second\n  */  : "
-                                          "/*\n    * v\n  one\n    * two\n    */ [\n"
+                                          "  // key\n  // first\n  // second\n"
+                                          "  \"a\" /*\n  * suffix\n  * first\n  * second\n  */  : "
+                                          "/*\n    * v\n    * one\n    * two\n    */ [\n"
                                           "    1,\n"
                                           "    {\n      \"x\": \"line\\n\"\n    }\n"
-                                          "  ] // end\none\n  // two\n"
+                                          "  ] // end\n  // one\n  // two\n"
                                           "}";
     int                        failures = check(
         dump_text(value, 2, false, false, false) == expected,
@@ -1384,6 +1536,7 @@ int main(int argc, char** argv) {
     failures += check_serialization_errors<sculk::jsonc::sorted_node_json>();
     failures += check_serialization_errors<sculk::jsonc::sorted_node_jsonc>();
     failures += check_nested_comment_serialization<sculk::jsonc::sorted_node_jsonc>();
+    failures += check_comment_serialization_safety<sculk::jsonc::sorted_node_jsonc>();
     failures += check_block_comment_roundtrip<sculk::jsonc::sorted_node_jsonc>();
     failures += check_empty_comment_lines<sculk::jsonc::sorted_node_jsonc>();
     failures += check_scientific_number_parsing<sculk::jsonc::sorted_node_json>();
@@ -1426,6 +1579,8 @@ int main(int argc, char** argv) {
     failures += check_serialization_errors<sculk::jsonc::jsonc>();
     failures += check_nested_comment_serialization<sculk::jsonc::ordered_jsonc>();
     failures += check_nested_comment_serialization<sculk::jsonc::jsonc>();
+    failures += check_comment_serialization_safety<sculk::jsonc::ordered_jsonc>();
+    failures += check_comment_serialization_safety<sculk::jsonc::jsonc>();
     failures += check_block_comment_roundtrip<sculk::jsonc::ordered_jsonc>();
     failures += check_block_comment_roundtrip<sculk::jsonc::jsonc>();
     failures += check_empty_comment_lines<sculk::jsonc::ordered_jsonc>();

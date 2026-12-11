@@ -109,13 +109,14 @@ int main() {
     char buffer[]  = "unchanged";
     failures      += check_failure(
         [&] {
-            return jsonc_variant_dump(value, buffer, sizeof(buffer), -1, false, false, false) == SIZE_MAX && std::strcmp(buffer, "unchanged") == 0;
+            return jsonc_variant_dump(value, buffer, sizeof(buffer), -1, false, false, false, true) == SIZE_MAX
+                && std::strcmp(buffer, "unchanged") == 0;
         },
         "out of memory",
         "serialization failure must preserve the output buffer"
     );
     failures += check_failure(
-        [&] { return jsonc_variant_dump(value, buffer, sizeof(buffer), -1, false, false, false) == SIZE_MAX; },
+        [&] { return jsonc_variant_dump(value, buffer, sizeof(buffer), -1, false, false, false, true) == SIZE_MAX; },
         "unexpected C++ exception",
         "unexpected exceptions must be reported without crossing the C boundary",
         allocation_failure::unexpected
@@ -235,17 +236,19 @@ int main() {
 
     jsonc_variant_set_comments_before(value, nullptr);
     jsonc_free_type_variant(high_precision_value);
-    failures += check_dump_cache([&](char* out, size_t size) { return jsonc_variant_dump(value, out, size, -1, false, true, false); }, long_json);
+    failures +=
+        check_dump_cache([&](char* out, size_t size) { return jsonc_variant_dump(value, out, size, -1, false, true, false, true); }, long_json);
     jsonc_object_set_string(object, "cache", long_text);
     char expected_object[256]{};
     std::snprintf(expected_object, sizeof(expected_object), "{\"cache\":%s}", long_json);
     failures +=
-        check_dump_cache([&](char* out, size_t size) { return jsonc_object_dump(object, out, size, -1, false, true, false); }, expected_object);
+        check_dump_cache([&](char* out, size_t size) { return jsonc_object_dump(object, out, size, -1, false, true, false, true); }, expected_object);
     jsonc_array_clear(array);
     jsonc_array_add_string(array, long_text);
     char expected_array[256]{};
     std::snprintf(expected_array, sizeof(expected_array), "[%s]", long_json);
-    failures += check_dump_cache([&](char* out, size_t size) { return jsonc_array_dump(array, out, size, -1, false, true, false); }, expected_array);
+    failures +=
+        check_dump_cache([&](char* out, size_t size) { return jsonc_array_dump(array, out, size, -1, false, true, false, true); }, expected_array);
 
     jsonc_variant_t other_value = jsonc_parse_content(long_json, false);
     if (other_value == nullptr) {
@@ -253,80 +256,81 @@ int main() {
         return 1;
     }
     char output[512]{};
-    jsonc_variant_dump(value, nullptr, 0, -1, false, true, false);
+    jsonc_variant_dump(value, nullptr, 0, -1, false, true, false, true);
     failures += check_failure(
-        [&] { return jsonc_variant_dump(value, output, sizeof(output), 0, false, true, false) == SIZE_MAX; },
+        [&] { return jsonc_variant_dump(value, output, sizeof(output), 0, false, true, false, true) == SIZE_MAX; },
         "out of memory",
         "different formatting must invalidate the cache"
     );
-    jsonc_variant_dump(value, nullptr, 0, -1, false, true, false);
+    jsonc_variant_dump(value, nullptr, 0, -1, false, true, false, true);
     failures += check_failure(
-        [&] { return jsonc_variant_dump(value, output, sizeof(output), -1, true, true, false) == SIZE_MAX; },
+        [&] { return jsonc_variant_dump(value, output, sizeof(output), -1, true, true, false, true) == SIZE_MAX; },
         "out of memory",
         "different ASCII escaping must invalidate the cache"
     );
-    jsonc_variant_dump(value, nullptr, 0, -1, false, true, false);
+    jsonc_variant_dump(value, nullptr, 0, -1, false, true, false, true);
     failures += check_failure(
-        [&] { return jsonc_variant_dump(value, output, sizeof(output), -1, false, false, false) == SIZE_MAX; },
+        [&] { return jsonc_variant_dump(value, output, sizeof(output), -1, false, false, false, true) == SIZE_MAX; },
         "out of memory",
         "different comment handling must invalidate the cache"
     );
-    jsonc_variant_dump(value, nullptr, 0, -1, false, true, false);
+    jsonc_variant_dump(value, nullptr, 0, -1, false, true, false, true);
     failures += check_failure(
-        [&] { return jsonc_variant_dump(value, output, sizeof(output), -1, false, true, true) == SIZE_MAX; },
+        [&] { return jsonc_variant_dump(value, output, sizeof(output), -1, false, true, true, true) == SIZE_MAX; },
         "out of memory",
         "different comment formatting must invalidate the cache"
     );
-    jsonc_variant_dump(value, nullptr, 0, -1, false, true, false);
+    jsonc_variant_dump(value, nullptr, 0, -1, false, true, false, true);
     failures += check_failure(
-        [&] { return jsonc_array_dump(array, output, sizeof(output), -1, false, true, false) == SIZE_MAX; },
+        [&] { return jsonc_array_dump(array, output, sizeof(output), -1, false, true, false, true) == SIZE_MAX; },
         "out of memory",
         "different handles must invalidate the cache"
     );
     failures += check_failure(
-        [&] { return jsonc_variant_dump(value, output, sizeof(output), -1, false, true, false) == SIZE_MAX; },
+        [&] { return jsonc_variant_dump(value, output, sizeof(output), -1, false, true, false, true) == SIZE_MAX; },
         "out of memory",
         "failed replacement must not preserve the old cache"
     );
-    jsonc_variant_dump(value, nullptr, 0, -1, false, true, false);
+    jsonc_variant_dump(value, nullptr, 0, -1, false, true, false, true);
     failures += check_failure(
-        [&] { return jsonc_variant_dump(other_value, output, sizeof(output), -1, false, true, false) == SIZE_MAX; },
+        [&] { return jsonc_variant_dump(other_value, output, sizeof(output), -1, false, true, false, true) == SIZE_MAX; },
         "out of memory",
         "different handles of the same kind must invalidate the cache"
     );
-    jsonc_variant_dump(value, nullptr, 0, -1, false, true, false);
+    jsonc_variant_dump(value, nullptr, 0, -1, false, true, false, true);
     jsonc_free_type_variant(other_value);
     failures += check_failure(
-        [&] { return jsonc_variant_dump(value, output, sizeof(output), -1, false, true, false) == SIZE_MAX; },
+        [&] { return jsonc_variant_dump(value, output, sizeof(output), -1, false, true, false, true) == SIZE_MAX; },
         "out of memory",
         "freeing a handle must invalidate the cache"
     );
 
-    jsonc_variant_dump(value, nullptr, 0, -1, false, true, false);
+    jsonc_variant_dump(value, nullptr, 0, -1, false, true, false, true);
     bool        other_thread_ok = false;
     std::thread reader([&] {
         char other_output[512]{};
-        other_thread_ok = jsonc_array_dump(array, other_output, sizeof(other_output), -1, false, true, false) != SIZE_MAX;
+        other_thread_ok = jsonc_array_dump(array, other_output, sizeof(other_output), -1, false, true, false, true) != SIZE_MAX;
     });
     reader.join();
     failure                       = allocation_failure::bad_alloc;
-    const auto thread_local_size  = jsonc_variant_dump(value, output, sizeof(output), -1, false, true, false);
+    const auto thread_local_size  = jsonc_variant_dump(value, output, sizeof(output), -1, false, true, false, true);
     failure                       = allocation_failure::none;
     failures                     += check(
         other_thread_ok && thread_local_size == std::strlen(long_json) && std::strcmp(output, long_json) == 0,
         "another thread's dump must not replace this thread's cache"
     );
 
-    jsonc_object_dump(object, nullptr, 0, -1, false, true, false);
+    jsonc_object_dump(object, nullptr, 0, -1, false, true, false, true);
     std::thread updater([&] { jsonc_object_set_bool(object, "changed", true); });
     updater.join();
     failures += check_failure(
-        [&] { return jsonc_object_dump(object, output, sizeof(output), -1, false, true, false) == SIZE_MAX; },
+        [&] { return jsonc_object_dump(object, output, sizeof(output), -1, false, true, false, true) == SIZE_MAX; },
         "out of memory",
         "mutation on another thread must invalidate the cache"
     );
     failures += check(
-        jsonc_object_dump(object, output, sizeof(output), -1, false, true, false) != SIZE_MAX && std::strstr(output, "\"changed\":true") != nullptr,
+        jsonc_object_dump(object, output, sizeof(output), -1, false, true, false, true) != SIZE_MAX
+            && std::strstr(output, "\"changed\":true") != nullptr,
         "serialization after cross-thread mutation must use the current value"
     );
 

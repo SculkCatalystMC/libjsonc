@@ -72,15 +72,15 @@ typedef struct jsonc_array_iterator_state*  jsonc_array_iterator_t;
  * as much as fits and NUL-terminate; passing NULL/0 queries the required size.
  * On an exception, they return SIZE_MAX and leave the destination unchanged.
  * The dump functions also return SIZE_MAX without writing if ensure_ascii is
- * true and a string or object key is invalid UTF-8; the diagnostic is
- * "invalid UTF-8 during serialization". Comments are not ASCII-escaped.
+ * true and a string or object key is invalid UTF-8, or when a comment cannot
+ * be serialized safely. Comments are not ASCII-escaped.
  * Zero-length text can validly return zero; use each function's documented
  * return value to distinguish it from failure. Last-error state is per-thread
  * and sticky: documented failures replace it, successful calls leave it
  * unchanged, and jsonc_clear_last_error() clears it. Its pointer remains valid
  * until an API call changes that thread's diagnostic.
  *
- * The three dump functions retain one serialized result per thread when the
+ * The dump functions retain one serialized result per thread when the
  * destination is NULL or too small. A subsequent matching call can reuse it;
  * a full write releases it. Changing the handle, dump function, or formatting
  * arguments replaces it. Any C API operation that may modify or destroy data
@@ -360,7 +360,8 @@ JSONC_API void jsonc_variant_merge_comments(jsonc_variant_t lhs, jsonc_variant_t
  * @param ensure_ascii Whether non-ASCII characters in strings and keys are escaped; comments are unchanged.
  * @param ignore_comments Whether comments are omitted from serialized output.
  * @param multi_line_comments_format Whether the serializer uses its multi-line comment formatting.
- * @return Required output text size in bytes, excluding the terminating NUL, or SIZE_MAX on exception or invalid UTF-8.
+ * @param sanitize_block_comments Remove block comment terminators when true; otherwise report a serialization error.
+ * @return Required output text size in bytes, excluding the terminating NUL, or SIZE_MAX on serialization failure.
  * @note On success, with non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or
  * zero capacity performs no write; zero return can mean empty text.
  */
@@ -371,7 +372,8 @@ JSONC_API size_t jsonc_variant_dump(
     int             indent,
     bool            ensure_ascii,
     bool            ignore_comments,
-    bool            multi_line_comments_format
+    bool            multi_line_comments_format,
+    bool            sanitize_block_comments
 );
 
 /**
@@ -792,7 +794,8 @@ JSONC_API bool jsonc_object_remove_n(jsonc_object_t handle, const char* key, siz
  * @param ensure_ascii Whether non-ASCII characters in strings and keys are escaped; comments are unchanged.
  * @param ignore_comments Whether comments are omitted from serialized output.
  * @param multi_line_comments_format Whether the serializer uses its multi-line comment formatting.
- * @return Required output text size in bytes, excluding the terminating NUL, or SIZE_MAX on exception or invalid UTF-8.
+ * @param sanitize_block_comments Remove block comment terminators when true; otherwise report a serialization error.
+ * @return Required output text size in bytes, excluding the terminating NUL, or SIZE_MAX on serialization failure.
  * @note On success, with non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or
  * zero capacity performs no write; zero return can mean empty text.
  */
@@ -803,7 +806,8 @@ JSONC_API size_t jsonc_object_dump(
     int            indent,
     bool           ensure_ascii,
     bool           ignore_comments,
-    bool           multi_line_comments_format
+    bool           multi_line_comments_format,
+    bool           sanitize_block_comments
 );
 
 /**
@@ -1365,7 +1369,8 @@ JSONC_API bool jsonc_array_remove(jsonc_array_t handle, size_t index);
  * @param ensure_ascii Whether non-ASCII characters in strings and keys are escaped; comments are unchanged.
  * @param ignore_comments Whether comments are omitted from serialized output.
  * @param multi_line_comments_format Whether the serializer uses its multi-line comment formatting.
- * @return Required output text size in bytes, excluding the terminating NUL, or SIZE_MAX on exception or invalid UTF-8.
+ * @param sanitize_block_comments Remove block comment terminators when true; otherwise report a serialization error.
+ * @return Required output text size in bytes, excluding the terminating NUL, or SIZE_MAX on serialization failure.
  * @note On success, with non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or
  * zero capacity performs no write; zero return can mean empty text.
  */
@@ -1376,7 +1381,8 @@ JSONC_API size_t jsonc_array_dump(
     int           indent,
     bool          ensure_ascii,
     bool          ignore_comments,
-    bool          multi_line_comments_format
+    bool          multi_line_comments_format,
+    bool          sanitize_block_comments
 );
 
 /**

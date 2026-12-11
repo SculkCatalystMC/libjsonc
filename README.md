@@ -54,6 +54,16 @@ Use the JSONC variants when you need to preserve or edit comments.
 Empty comment lines are discarded at the edges and preserved between content lines.
 When adding comments incrementally, trailing empty lines remain in the comment list
 so later additions can make them interior; serialization omits trailing empty lines.
+Line breaks inside comment entries are split into comment lines during serialization.
+`*/` is preserved in line comments. By default, block comment output removes
+`*/` repeatedly, including any newly formed terminators; this is lossy but does
+not change the stored comments. Set the last `dump` or `try_dump` argument,
+`sanitize_block_comments`, to `false` to report a serialization error instead
+(`try_dump` returns an empty result). NUL and `0xFF` still cause serialization
+errors. Ignored comments are not checked.
+The C API's `jsonc_variant_dump`, `jsonc_object_dump`, and `jsonc_array_dump`
+require the final `sanitize_block_comments` argument: pass `true` to sanitize
+or `false` to report an error.
 When parsing a block comment, one ASCII space immediately before `*/` is
 treated as a formatting separator; additional trailing spaces are retained.
 Line-comment trailing whitespace is unaffected.
