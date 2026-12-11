@@ -3,6 +3,7 @@
 
 #include <sculk/jsonc/jsonc.hpp>
 
+#include <clocale>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -956,6 +957,79 @@ int check_nested_comment_serialization() {
 }
 
 template <typename Json>
+int check_empty_comment_lines() {
+    const std::vector<std::string> expected = {"111", "", "333"};
+    Json                           value    = 1;
+    value.add_before_comment("");
+    value.add_before_comment("111");
+    value.add_before_comment("");
+    value.add_before_comment("333");
+    value.add_before_comment("");
+    int failures =
+        check(value.before_comments() == std::vector<std::string>({"111", "", "333", ""}), "incremental blank comment lines must be retained");
+    for (const int indent : {-1, 2}) {
+        const auto text   = dump_text(value, indent);
+        auto       parsed = Json::parse_full(text);
+#ifdef JSONC_NO_EXCEPTION
+        failures += check(parsed.has_value(), "comments with blank lines must parse");
+        if (!parsed) { continue; }
+        const auto& result = *parsed;
+#else
+        const auto& result = parsed;
+#endif
+        failures += check(result.before_comments() == expected, "interior blank comment lines must survive serialization");
+    }
+    value.set_before_comments({"", "111", "", "333", ""});
+    failures += check(value.before_comments() == expected, "setter must trim edge blanks but retain interior blanks");
+    value.set_after_comments({"", ""});
+    failures += check(!value.has_after_comments(), "all-empty comment list must be discarded");
+    value.add_after_comment("111\n\n333");
+    failures += check(value.after_comments() == expected, "multiline additions must retain interior blanks");
+    for (const std::string_view input : {"//\n// 111\n//\n// 333\n//\n1", "/*\n *\n * 111\n *\n * 333\n *\n */1"}) {
+        auto parsed = Json::parse_full(input);
+#ifdef JSONC_NO_EXCEPTION
+        failures += check(parsed.has_value(), "comment with edge and interior blank lines must parse");
+        if (!parsed) { continue; }
+        const auto& result = *parsed;
+#else
+        const auto& result = parsed;
+#endif
+        failures += check(result.before_comments() == expected, "parser must discard edge blanks and retain interior blanks");
+    }
+    typename Json::object_type object;
+    object["k"] = 1;
+    object.add_key_before_comment("k", "111");
+    object.add_key_before_comment("k", "");
+    object.add_key_before_comment("k", "333");
+    object.set_key_after_comments("k", {"", "111", "", "333", ""});
+    failures += check(
+        object.key_before_comments("k") == expected && object.key_after_comments("k") == expected,
+        "key comments must retain interior blank lines"
+    );
+    auto parsed_object = Json::parse_full(dump_text(Json(object), 2));
+#ifdef JSONC_NO_EXCEPTION
+    failures += check(parsed_object.has_value(), "key comments with blank lines must parse");
+    if (parsed_object) {
+        const auto& result = *parsed_object;
+#else
+    {
+        const auto& result = parsed_object;
+#endif
+#ifdef JSONC_USE_EXPECTED
+        auto before  = result.get_key_before_comments("k");
+        auto after   = result.get_key_after_comments("k");
+        failures    += check(before && after && *before == expected && *after == expected, "key comment blank lines must round trip");
+#else
+        failures += check(
+            result.get_key_before_comments("k") == expected && result.get_key_after_comments("k") == expected,
+            "key comment blank lines must round trip"
+        );
+#endif
+    }
+    return failures;
+}
+
+template <typename Json>
 int check_block_comment_roundtrip() {
     struct comment_case {
         std::string_view input;
@@ -1238,6 +1312,34 @@ int main(int argc, char** argv) {
     failures += check(!sculk::jsonc::detail::parse_float_compat("", float_value), "empty floating-point input must fail");
     failures += check(!sculk::jsonc::detail::parse_float_compat("1.25x", float_value), "trailing floating-point input must fail");
     failures += check(!sculk::jsonc::detail::parse_float_compat("1e99999", float_value), "out-of-range floating-point input must fail");
+#ifdef __APPLE__
+    const auto* current_locale = std::setlocale(LC_NUMERIC, nullptr);
+    if (current_locale == nullptr) { return failures + check(false, "current numeric locale must be available"); }
+    const std::string saved_locale   = current_locale;
+    bool              changed_locale = false;
+    for (const char* locale : {"de_DE.UTF-8", "fr_FR.UTF-8"}) {
+        if (std::setlocale(LC_NUMERIC, locale) != nullptr) {
+            changed_locale = true;
+            break;
+        }
+    }
+    failures += check(changed_locale, "a non-C numeric locale must be available to test Apple fallback");
+    failures += check(
+        sculk::jsonc::detail::parse_float_c_locale("1.25e2", float_value) && float_value == 125.0L,
+        "Apple fallback must parse JSON decimals independently of the global numeric locale"
+    );
+    failures            += check(!sculk::jsonc::detail::parse_float_c_locale("", float_value), "Apple fallback must reject empty input");
+    failures            += check(!sculk::jsonc::detail::parse_float_c_locale("1.25x", float_value), "Apple fallback must reject trailing input");
+    failures            += check(!sculk::jsonc::detail::parse_float_c_locale("1e99999", float_value), "Apple fallback must reject overflow");
+    const auto decimal   = json::from_any_float("1.25", true);
+    const auto overflow  = json::from_any_float("1.25e99999", true);
+    const auto precise   = json::from_any_float("1.23456789012345678901234567890123456789", true);
+    failures += check(decimal && decimal->is_number_normal_float(), "locale-independent JSON float must retain its numeric representation");
+    failures += check(overflow && overflow->is_number_high_precision_float(), "overflow must retain its textual representation");
+    failures += check(precise && precise->is_number_high_precision_float(), "high-precision input must retain its textual representation");
+    failures += check(!json::from_any_float("1.25x").has_value(), "invalid floating-point input must be rejected");
+    failures += check(std::setlocale(LC_NUMERIC, saved_locale.c_str()) != nullptr, "numeric locale must be restored");
+#endif
     failures += check(!json::from_any_int("").has_value(), "empty integer text must not create an invalid numeric value");
     failures += check(!json::from_any_number("").has_value(), "empty number text must not create an invalid numeric value");
     failures += check(
@@ -1283,6 +1385,7 @@ int main(int argc, char** argv) {
     failures += check_serialization_errors<sculk::jsonc::sorted_node_jsonc>();
     failures += check_nested_comment_serialization<sculk::jsonc::sorted_node_jsonc>();
     failures += check_block_comment_roundtrip<sculk::jsonc::sorted_node_jsonc>();
+    failures += check_empty_comment_lines<sculk::jsonc::sorted_node_jsonc>();
     failures += check_scientific_number_parsing<sculk::jsonc::sorted_node_json>();
     failures += check_scientific_number_parsing<sculk::jsonc::sorted_node_jsonc>();
     failures += check_float_precision<sculk::jsonc::sorted_node_json>();
@@ -1325,6 +1428,8 @@ int main(int argc, char** argv) {
     failures += check_nested_comment_serialization<sculk::jsonc::jsonc>();
     failures += check_block_comment_roundtrip<sculk::jsonc::ordered_jsonc>();
     failures += check_block_comment_roundtrip<sculk::jsonc::jsonc>();
+    failures += check_empty_comment_lines<sculk::jsonc::ordered_jsonc>();
+    failures += check_empty_comment_lines<sculk::jsonc::jsonc>();
     failures += check_scientific_number_parsing<sculk::jsonc::ordered_json>();
     failures += check_scientific_number_parsing<sculk::jsonc::json>();
     failures += check_scientific_number_parsing<sculk::jsonc::ordered_jsonc>();

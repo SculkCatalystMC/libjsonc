@@ -545,7 +545,7 @@ public:
         /**
          * Replace the before-key comments for a member.
          * @param index Member key.
-         * @param comments Comment strings copied unchanged.
+         * @param comments Comment strings; empty entries at either end are discarded.
          * @return `true` if @p index is a member and its comment list was replaced; otherwise `false`.
          */
         bool set_key_before_comments(std::string_view index, const std::vector<std::string>& comments)
@@ -553,24 +553,24 @@ public:
         /**
          * Replace the after-key comments for a member.
          * @param index Member key.
-         * @param comments Comment strings copied unchanged.
+         * @param comments Comment strings; empty entries at either end are discarded.
          * @return `true` if @p index is a member and its comment list was replaced; otherwise `false`.
          */
         bool set_key_after_comments(std::string_view index, const std::vector<std::string>& comments)
             requires(JsoncAllowComments);
 
         /**
-         * Append nonempty comment lines before a member key.
+         * Append comment lines before a member key.
          * @param index Member key.
-         * @param comment Text split on newline characters; empty lines are discarded.
+         * @param comment Text split on newlines; leading empty lines are ignored, trailing ones remain pending.
          * @return `true` if @p index exists and comments were appended; otherwise `false`.
          */
         bool add_key_before_comment(std::string_view index, std::string_view comment)
             requires(JsoncAllowComments);
         /**
-         * Append nonempty comment lines after a member key.
+         * Append comment lines after a member key.
          * @param index Member key.
-         * @param comment Text split on newline characters; empty lines are discarded.
+         * @param comment Text split on newlines; leading empty lines are ignored, trailing ones remain pending.
          * @return `true` if @p index exists and comments were appended; otherwise `false`.
          */
         bool add_key_after_comment(std::string_view index, std::string_view comment)
@@ -2016,8 +2016,9 @@ public:
     /**
      * @name Value comments
      * These functions are available only when comments are enabled. References
-     * borrow this value; adding comments splits text on newlines and skips
-     * empty lines, whereas setters copy the supplied strings unchanged.
+     * borrow this value; adding comments splits text on newlines. Interior empty
+     * lines are retained. Trailing empty lines added incrementally remain in
+     * the list so a later addition can make them interior; serialization omits them.
      * @{
      */
     /**
@@ -2080,29 +2081,29 @@ public:
 
     /**
      * Replace the before-comment list.
-     * @param comments Comment strings to copy unchanged into the list.
+     * @param comments Comment strings; empty entries at either end are discarded.
      * @return No value.
      */
     void set_before_comments(const std::vector<std::string>& comments)
         requires(JsoncAllowComments);
     /**
      * Replace the after-comment list.
-     * @param comments Comment strings to copy unchanged into the list.
+     * @param comments Comment strings; empty entries at either end are discarded.
      * @return No value.
      */
     void set_after_comments(const std::vector<std::string>& comments)
         requires(JsoncAllowComments);
 
     /**
-     * Append nonempty lines from a text block to the before-comments.
-     * @param comment Text split on newline characters; empty lines are discarded.
+     * Append lines from a text block to the before-comments.
+     * @param comment Text split on newlines; leading empty lines are ignored, trailing ones remain pending.
      * @return No value.
      */
     void add_before_comment(std::string_view comment)
         requires(JsoncAllowComments);
     /**
-     * Append nonempty lines from a text block to the after-comments.
-     * @param comment Text split on newline characters; empty lines are discarded.
+     * Append lines from a text block to the after-comments.
+     * @param comment Text split on newlines; leading empty lines are ignored, trailing ones remain pending.
      * @return No value.
      */
     void add_after_comment(std::string_view comment)

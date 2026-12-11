@@ -37,7 +37,7 @@ jobs:
             runner: macos-15-intel
           - platform: macos
             arch: arm64
-            runner: macos-15
+            runner: macos-26
     steps:
       - uses: actions/checkout@v6
       - name: Set up MSVC
@@ -56,6 +56,12 @@ jobs:
         run: cmake --build build-builtin --config Release
       - name: Test built-in backend
         run: ctest --test-dir build-builtin -C Release --output-on-failure
+      - name: Test macOS 26 deployment target
+        if: matrix.platform == 'macos' && matrix.arch == 'arm64'
+        run: |
+          cmake -S . -B build-macos26 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DJSONC_ENABLE_TEST=ON
+          cmake --build build-macos26 --target libjsonc_error_modes_exceptions
+          ctest --test-dir build-macos26 --output-on-failure -R "^libjsonc_error_modes_exceptions$"
       - name: Configure tsl backend
         run: cmake -S . -B build-tsl -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=ON
       - name: Build tsl backend

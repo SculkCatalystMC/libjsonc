@@ -47,18 +47,22 @@ std::string diagnostic_conversion_error(std::string_view operation, std::string_
 
 inline std::vector<std::string> split_comments(std::string_view comment) {
     std::vector<std::string> result{};
-    if (!comment.empty()) {
-        std::size_t pos = 0;
-        while ((pos = comment.find('\n')) != std::string::npos) {
-            if (pos != 0) {
-                auto line = comment.substr(0, pos);
-                if (!line.empty()) { result.emplace_back(line); }
-            }
-            comment.remove_prefix(pos + 1);
-        }
-        if (!comment.empty()) { result.emplace_back(comment); }
+    for (;;) {
+        const auto pos = comment.find('\n');
+        result.emplace_back(comment.substr(0, pos));
+        if (pos == std::string_view::npos) { break; }
+        comment.remove_prefix(pos + 1);
     }
     return result;
+}
+
+inline void append_comment_lines(std::vector<std::string>& comments, std::string_view text) {
+    auto lines = split_comments(text);
+    if (comments.empty()) {
+        const auto first = std::find_if(lines.begin(), lines.end(), [](const auto& line) { return !line.empty(); });
+        lines.erase(lines.begin(), first);
+    }
+    comments.insert(comments.end(), lines.begin(), lines.end());
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
@@ -352,8 +356,11 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic
         auto res = key_comments_.find(index);
         if (res != key_comments_.end()) {
             res->second.before_comments_ = comments;
+            trim_comment_edges(res->second.before_comments_);
         } else {
-            key_comments_.try_emplace(std::string(index)).first->second.before_comments_ = comments;
+            auto& target = key_comments_.try_emplace(std::string(index)).first->second.before_comments_;
+            target       = comments;
+            trim_comment_edges(target);
         }
         return true;
     }
@@ -371,8 +378,11 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic
         auto res = key_comments_.find(index);
         if (res != key_comments_.end()) {
             res->second.after_comments_ = comments;
+            trim_comment_edges(res->second.after_comments_);
         } else {
-            key_comments_.try_emplace(std::string(index)).first->second.after_comments_ = comments;
+            auto& target = key_comments_.try_emplace(std::string(index)).first->second.after_comments_;
+            target       = comments;
+            trim_comment_edges(target);
         }
         return true;
     }
@@ -387,12 +397,10 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::add
     if (contains(index)) {
         auto res = key_comments_.find(index);
         if (res != key_comments_.end()) {
-            auto parsed = split_comments(comment);
-            res->second.before_comments_.insert(res->second.before_comments_.end(), parsed.begin(), parsed.end());
+            append_comment_lines(res->second.before_comments_, comment);
         } else {
-            auto  parsed   = split_comments(comment);
             auto& comments = key_comments_.try_emplace(std::string(index)).first->second.before_comments_;
-            comments.insert(comments.end(), parsed.begin(), parsed.end());
+            append_comment_lines(comments, comment);
         }
         return true;
     }
@@ -407,12 +415,10 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::add
     if (contains(index)) {
         auto res = key_comments_.find(index);
         if (res != key_comments_.end()) {
-            auto parsed = split_comments(comment);
-            res->second.after_comments_.insert(res->second.after_comments_.end(), parsed.begin(), parsed.end());
+            append_comment_lines(res->second.after_comments_, comment);
         } else {
-            auto  parsed   = split_comments(comment);
             auto& comments = key_comments_.try_emplace(std::string(index)).first->second.after_comments_;
-            comments.insert(comments.end(), parsed.begin(), parsed.end());
+            append_comment_lines(comments, comment);
         }
         return true;
     }
@@ -2073,6 +2079,7 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::set_b
     requires(JsoncAllowComments)
 {
     before_comments_ = comments;
+    trim_comment_edges(before_comments_);
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
@@ -2080,22 +2087,21 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::set_a
     requires(JsoncAllowComments)
 {
     after_comments_ = comments;
+    trim_comment_edges(after_comments_);
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::add_before_comment(std::string_view comment)
     requires(JsoncAllowComments)
 {
-    auto parsed = split_comments(comment);
-    before_comments_.insert(before_comments_.end(), parsed.begin(), parsed.end());
+    append_comment_lines(before_comments_, comment);
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::add_after_comment(std::string_view comment)
     requires(JsoncAllowComments)
 {
-    auto parsed = split_comments(comment);
-    after_comments_.insert(after_comments_.end(), parsed.begin(), parsed.end());
+    append_comment_lines(after_comments_, comment);
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>

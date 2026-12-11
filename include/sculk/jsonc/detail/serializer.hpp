@@ -8,6 +8,7 @@
 #pragma once
 #include "type.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <limits>
 
@@ -102,10 +103,12 @@ class serialization_writer {
         std::size_t                     prefix,
         bool                            omit_final_newline = false
     ) {
-        if (comments.empty()) { return; }
-        if (comments.size() == 1) {
+        const auto first = std::find_if(comments.begin(), comments.end(), [](const auto& comment) { return !comment.empty(); });
+        const auto last  = std::find_if(comments.rbegin(), comments.rend(), [](const auto& comment) { return !comment.empty(); }).base();
+        if (first == comments.end()) { return; }
+        if (last - first == 1) {
             append(nolinefeed ? "/* " : "// ", prefix);
-            append(comments.front(), prefix);
+            append(*first, prefix);
             if (nolinefeed) {
                 append(" */", prefix);
             } else if (!omit_final_newline) {
@@ -113,21 +116,21 @@ class serialization_writer {
             }
         } else if (nolinefeed || multi_line) {
             append("/*\n", prefix);
-            for (const auto& comment : comments) {
+            for (auto it = first; it != last; ++it) {
                 append(indent, prefix);
                 append("* ", prefix);
-                append(comment, prefix);
+                append(*it, prefix);
                 append_char('\n', prefix);
             }
             append(indent, prefix);
             append("*/", prefix);
             if (!nolinefeed && !omit_final_newline) { append_char('\n', prefix); }
         } else {
-            for (std::size_t i = 0; i < comments.size(); ++i) {
-                if (i != 0) { append(indent, prefix); }
+            for (auto it = first; it != last; ++it) {
+                if (it != first) { append(indent, prefix); }
                 append("// ", prefix);
-                append(comments[i], prefix);
-                if (i + 1 != comments.size() || !omit_final_newline) { append_char('\n', prefix); }
+                append(*it, prefix);
+                if (it + 1 != last || !omit_final_newline) { append_char('\n', prefix); }
             }
         }
     }

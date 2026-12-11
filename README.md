@@ -51,6 +51,9 @@ These types are in `sculk::jsonc`. `json` and `jsonc` alias the flat types;
 not store comments; JSONC types do. The C API continues to use insertion-ordered JSONC.
 
 Use the JSONC variants when you need to preserve or edit comments.
+Empty comment lines are discarded at the edges and preserved between content lines.
+When adding comments incrementally, trailing empty lines remain in the comment list
+so later additions can make them interior; serialization omits trailing empty lines.
 When parsing a block comment, one ASCII space immediately before `*/` is
 treated as a formatting separator; additional trailing spaces are retained.
 Line-comment trailing whitespace is unaffected.

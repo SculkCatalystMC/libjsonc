@@ -8,12 +8,15 @@
 #pragma once
 #include "exception.hpp"
 #include "type.hpp"
+#include <algorithm>
 #include <atomic>
 #include <charconv>
 #include <limits>
-#if defined(__APPLE__) && (!defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) || __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ < 260000)
+#if defined(__APPLE__)
 #include <cerrno>
 #include <cstdlib>
+#include <locale.h>
+#include <xlocale.h>
 #endif
 
 #ifndef JSONC_MAX_PARSE_DEPTH
@@ -127,6 +130,12 @@ JSONC_PARSE_RESULT(basic_jsonc<B, A, N>) parse_basic_jsonc(
     const parse_context& context
 );
 
+inline void trim_comment_edges(std::vector<std::string>& comments) {
+    while (!comments.empty() && comments.back().empty()) { comments.pop_back(); }
+    const auto first = std::find_if(comments.begin(), comments.end(), [](const auto& line) { return !line.empty(); });
+    comments.erase(comments.begin(), first);
+}
+
 namespace {
 
 /**
@@ -218,21 +227,24 @@ inline void skip_spaces_nolinefeed(std::string_view& s) noexcept {
     s.remove_prefix(i);
 }
 
-/// Append nonempty comment lines, trimming leading whitespace and block-style markers as implemented.
+/// Append comment lines, trimming leading whitespace and block-style markers.
 inline void parse_comments(std::string_view comment, std::vector<std::string>& result) {
-    std::size_t pos = 0;
-    while ((pos = comment.find('\n')) != std::string::npos) {
-        if (pos != 0) {
-            auto line = comment.substr(0, pos);
-            while (!line.empty() && std::isspace(line.front())) { line.remove_prefix(1); }
-            if (!line.empty() && line.starts_with('*')) { line.remove_prefix(1); }
-            if (!line.empty() && std::isspace(line.front())) { line.remove_prefix(1); }
-            if (!line.empty()) { result.emplace_back(line); }
+    for (;;) {
+        const auto pos  = comment.find('\n');
+        auto       line = comment.substr(0, pos);
+        while (!line.empty() && std::isspace(static_cast<unsigned char>(line.front()))) { line.remove_prefix(1); }
+        if (pos != std::string_view::npos && line.starts_with('*')) {
+            line.remove_prefix(1);
+            if (!line.empty() && std::isspace(static_cast<unsigned char>(line.front()))) { line.remove_prefix(1); }
         }
+        if (line.find_first_not_of(" \t\r\v\f") == std::string_view::npos) {
+            result.emplace_back();
+        } else {
+            result.emplace_back(line);
+        }
+        if (pos == std::string_view::npos) { break; }
         comment.remove_prefix(pos + 1);
     }
-    while (!comment.empty() && std::isspace(comment.front())) { comment.remove_prefix(1); }
-    if (!comment.empty()) { result.emplace_back(comment); }
 }
 
 /**
@@ -271,6 +283,7 @@ inline JSONC_PARSE_RESULT(
         }
         skip_spaces(s);
     }
+    if constexpr (A) { trim_comment_edges(comments); }
     return true;
 }
 
@@ -310,6 +323,7 @@ inline JSONC_PARSE_RESULT(
             }
         }
     }
+    if constexpr (A) { trim_comment_edges(comments); }
     return true;
 }
 
@@ -326,18 +340,33 @@ inline constexpr char get_current_char(std::string_view& s) {
  * @param out Destination for the parsed value.
  * @return True if conversion consumed the input and produced a finite value.
  */
-inline bool parse_float_compat(std::string_view num_str, long double& out) {
-#if !defined(__APPLE__) || (defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) && __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ >= 260000)
-    auto [ptr, ec] = std::from_chars(num_str.data(), num_str.data() + num_str.size(), out);
-    return ec == std::errc() && ptr == num_str.data() + num_str.size() && std::isfinite(out);
-#else
-    std::string buf{num_str};
-    char*       end    = nullptr;
-    errno              = 0;
-    long double parsed = std::strtold(buf.c_str(), &end);
+#if defined(__APPLE__)
+inline bool parse_float_c_locale(std::string_view num_str, long double& out) {
+    struct numeric_locale {
+        locale_t value = newlocale(LC_NUMERIC_MASK, "C", nullptr);
+        numeric_locale() {
+            if (value == nullptr) { std::abort(); }
+        }
+        ~numeric_locale() { freelocale(value); }
+    };
+    static const numeric_locale locale;
+    std::string                 buf{num_str};
+    char*                       end = nullptr;
+    errno                           = 0;
+    long double parsed              = strtold_l(buf.c_str(), &end, locale.value);
     if (end == buf.c_str() || end != buf.c_str() + buf.size() || errno == ERANGE || !std::isfinite(parsed)) { return false; }
     out = parsed;
     return true;
+}
+#endif
+
+inline bool parse_float_compat(std::string_view num_str, long double& out) {
+    if (num_str.empty()) { return false; }
+#if defined(__APPLE__)
+    return parse_float_c_locale(num_str, out);
+#else
+    auto [ptr, ec] = std::from_chars(num_str.data(), num_str.data() + num_str.size(), out);
+    return ec == std::errc() && ptr == num_str.data() + num_str.size() && std::isfinite(out);
 #endif
 }
 
