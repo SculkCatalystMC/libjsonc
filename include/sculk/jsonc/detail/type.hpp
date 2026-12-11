@@ -132,6 +132,7 @@ private:
  * JSON value with configurable object ordering and comment storage.
  * @tparam JsoncIsOrdered Preserve object insertion order rather than sorting keys.
  * @tparam JsoncAllowComments Store comments and enable comment APIs.
+ * @tparam JsoncNodeMap Use node-based sorted objects; must be false for insertion-ordered objects.
  *
  * JSONC_RESULT operations report errors by exception, std::expected, or abort,
  * depending on configuration. References and iterators borrow this value and
@@ -139,8 +140,8 @@ private:
  *
  * Error handling:
  * - With exceptions enabled, documented error conditions throw the corresponding
- *   detail::type_error, detail::key_error, detail::out_of_range, detail::parse_error,
- *   or detail::serialization_error.
+ *   type_error, key_error, out_of_range, parse_error,
+ *   or serialization_error.
  * - With JSONC_USE_EXPECTED, JSONC_RESULT operations report
  *   errors as std::unexpected with the matching error_code (directly when
  *   JSONC_EXPECTED_NO_DETAIL_INFO is set, otherwise inside ErrorInfo).
@@ -149,8 +150,10 @@ private:
  *   optional; type/key/range errors, failed conversion operators and ASCII
  *   serialization errors abort. Use validate_ascii before ASCII dump.
  */
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 class basic_jsonc {
+    static_assert(!JsoncIsOrdered || !JsoncNodeMap, "Insertion-ordered JSON cannot use the node map backend");
+
 public:
     /**
      * Object storage with the configured key-ordering policy.
@@ -158,14 +161,18 @@ public:
      * backends. Use basic_jsonc::items() for entries through a JSON value.
      * Entries are reference proxies: copying one retains references to the
      * object. Entry iterators return proxies by value, so use auto&&
-     * in range loops. Insertion, erasure, assignment and clearing may
-     * invalidate object iterators and entry references.
+     * in range loops. Node-backed objects preserve existing iterators and
+     * references on insertion and invalidate only erased entries on erasure.
+     * Other backends may invalidate them on insertion or erasure. Assignment,
+     * clearing, and destruction may invalidate them for all backends; reacquire
+     * them after mutations rather than relying on backend-specific stability.
      */
     class basic_object {
     public:
-        using map_type   = std::conditional_t<JsoncIsOrdered, ordered_string_map<basic_jsonc>, sorted_string_map<basic_jsonc>>; ///< Underlying map.
-        using jsonc_type = basic_jsonc; ///< Member value type.
-        using iterator   = typename map_type::iterator;
+        using map_type =
+            std::conditional_t<JsoncIsOrdered, ordered_string_map<basic_jsonc>, sorted_string_map<basic_jsonc, JsoncNodeMap>>; ///< Underlying map.
+        using jsonc_type             = basic_jsonc;                                                                            ///< Member value type.
+        using iterator               = typename map_type::iterator;
         using const_iterator         = typename map_type::const_iterator;
         using const_entry_iterator   = typename map_type::const_iterator;
         using entry_iterator         = iterator;
@@ -196,7 +203,7 @@ public:
          * Find a member without insertion.
          * @param index Key to find.
          * @return A borrowed const reference to the value.
-         * @throws detail::key_error if the key is absent and exceptions are enabled.
+         * @throws key_error if the key is absent and exceptions are enabled.
          */
         [[nodiscard]] JSONC_RESULT(const basic_jsonc&) operator[](std::string_view index) const;
 
@@ -204,7 +211,7 @@ public:
          * Find a member without insertion.
          * @param index Key to find.
          * @return A mutable borrowed reference to the value.
-         * @throws detail::key_error if the key is absent and exceptions are enabled.
+         * @throws key_error if the key is absent and exceptions are enabled.
          */
         [[nodiscard]] JSONC_RESULT(basic_jsonc&) at(std::string_view index);
         /**
@@ -218,7 +225,7 @@ public:
          * Find a member without insertion.
          * @param index Key to find.
          * @return A borrowed const reference to the value.
-         * @throws detail::key_error if the key is absent and exceptions are enabled.
+         * @throws key_error if the key is absent and exceptions are enabled.
          */
         [[nodiscard]] JSONC_RESULT(const basic_jsonc&) at(std::string_view index) const;
 
@@ -265,7 +272,7 @@ public:
         /**
          * Reserve space for object entries.
          * @param count Minimum entry capacity to prepare.
-         * @note May invalidate object iterators and entry references.
+         * @note Has no effect for the node backend; other backends may invalidate iterators and references.
          */
         void reserve(std::size_t count) { storage_.reserve(count); }
 
@@ -276,7 +283,7 @@ public:
          * @param ignore_comments Omit stored comments.
          * @param multi_line_comments_format Format multiple comments as a multiline block.
          * @return Serialized text, or an expected result when JSONC_USE_EXPECTED is set.
-         * @throws detail::serialization_error for invalid UTF-8 when ensure_ascii is enabled and exceptions are enabled.
+         * @throws serialization_error for invalid UTF-8 when ensure_ascii is enabled and exceptions are enabled.
          * @note With JSONC_NO_EXCEPTION alone, invalid UTF-8 aborts; call validate_ascii first.
          * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
          */
@@ -310,6 +317,7 @@ public:
          * @param index Zero-based position; must be less than size().
          * @return A borrowed reference to the key string.
          * @pre @p index is less than size().
+         * @note Linear time for node-backed objects; constant time for other backends.
          * @note The reference may be invalidated by object mutation.
          */
         [[nodiscard]] const std::string& key_index(std::size_t index) const noexcept;
@@ -474,7 +482,7 @@ public:
          * Access an existing key's before-comment list.
          * @param index Key whose comment list is accessed.
          * @return A borrowed const reference to the stored list.
-         * @throws detail::key_error if no comment record exists and exceptions are enabled.
+         * @throws key_error if no comment record exists and exceptions are enabled.
          */
         [[nodiscard]] JSONC_RESULT(const std::vector<std::string>&) key_before_comments(std::string_view index) const
             requires(JsoncAllowComments);
@@ -491,7 +499,7 @@ public:
          * Access an existing key's after-comment list.
          * @param index Key whose comment list is accessed.
          * @return A borrowed const reference to the stored list.
-         * @throws detail::key_error if no comment record exists and exceptions are enabled.
+         * @throws key_error if no comment record exists and exceptions are enabled.
          */
         [[nodiscard]] JSONC_RESULT(const std::vector<std::string>&) key_after_comments(std::string_view index) const
             requires(JsoncAllowComments);
@@ -500,7 +508,7 @@ public:
          * Copy a key's before-comments.
          * @param index Key whose comment list is copied.
          * @return An owned copy of the comment list.
-         * @throws detail::key_error if no comment record exists and exceptions are enabled.
+         * @throws key_error if no comment record exists and exceptions are enabled.
          */
         [[nodiscard]] JSONC_RESULT(std::vector<std::string>) get_key_before_comments(std::string_view index) const
             requires(JsoncAllowComments);
@@ -508,7 +516,7 @@ public:
          * Copy a key's after-comments.
          * @param index Key whose comment list is copied.
          * @return An owned copy of the comment list.
-         * @throws detail::key_error if no comment record exists and exceptions are enabled.
+         * @throws key_error if no comment record exists and exceptions are enabled.
          */
         [[nodiscard]] JSONC_RESULT(std::vector<std::string>) get_key_after_comments(std::string_view index) const
             requires(JsoncAllowComments);
@@ -518,8 +526,8 @@ public:
          * @param index Key whose comment list is queried.
          * @param comment_index Zero-based comment position.
          * @return An owned copy of the selected comment.
-         * @throws detail::key_error if the comment record is absent and exceptions are enabled.
-         * @throws detail::out_of_range if @p comment_index is invalid and exceptions are enabled.
+         * @throws key_error if the comment record is absent and exceptions are enabled.
+         * @throws out_of_range if @p comment_index is invalid and exceptions are enabled.
          */
         [[nodiscard]] JSONC_RESULT(std::string) get_key_before_comment(std::string_view index, std::size_t comment_index) const
             requires(JsoncAllowComments);
@@ -528,8 +536,8 @@ public:
          * @param index Key whose comment list is queried.
          * @param comment_index Zero-based comment position.
          * @return An owned copy of the selected comment.
-         * @throws detail::key_error if the comment record is absent and exceptions are enabled.
-         * @throws detail::out_of_range if @p comment_index is invalid and exceptions are enabled.
+         * @throws key_error if the comment record is absent and exceptions are enabled.
+         * @throws out_of_range if @p comment_index is invalid and exceptions are enabled.
          */
         [[nodiscard]] JSONC_RESULT(std::string) get_key_after_comment(std::string_view index, std::size_t comment_index) const
             requires(JsoncAllowComments);
@@ -623,7 +631,7 @@ public:
             std::vector<std::string> after_comments_{};
         };
         using key_comments_map_type = std::conditional_t<JsoncAllowComments, string_hash_map<key_comments>, std::monostate>;
-        template <bool O, bool A>
+        template <bool O, bool A, bool N>
         friend class basic_jsonc;
         friend class serialization_writer;
         friend class object_parser_access;
@@ -674,14 +682,14 @@ public:
          * Access an element with bounds checking.
          * @param index Zero-based element position.
          * @return A mutable borrowed reference to the selected element.
-         * @throws detail::out_of_range if @p index is not less than size() and exceptions are enabled.
+         * @throws out_of_range if @p index is not less than size() and exceptions are enabled.
          */
         [[nodiscard]] constexpr JSONC_RESULT(basic_jsonc&) at(std::size_t index);
         /**
          * Access an element with bounds checking.
          * @param index Zero-based element position.
          * @return A const borrowed reference to the selected element.
-         * @throws detail::out_of_range if @p index is not less than size() and exceptions are enabled.
+         * @throws out_of_range if @p index is not less than size() and exceptions are enabled.
          */
         [[nodiscard]] constexpr JSONC_RESULT(const basic_jsonc&) at(std::size_t index) const;
 
@@ -787,7 +795,7 @@ public:
          * @param ignore_comments Omit stored comments.
          * @param multi_line_comments_format Format multiple comments as a multiline block.
          * @return Serialized text, or an expected result when JSONC_USE_EXPECTED is set.
-         * @throws detail::serialization_error for invalid UTF-8 when ensure_ascii is enabled and exceptions are enabled.
+         * @throws serialization_error for invalid UTF-8 when ensure_ascii is enabled and exceptions are enabled.
          * @note With JSONC_NO_EXCEPTION alone, invalid UTF-8 aborts; call validate_ascii first.
          * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
          */
@@ -924,7 +932,7 @@ public:
         [[nodiscard]] bool operator==(const basic_jsonc& other) const;
 
     private:
-        template <bool O, bool A>
+        template <bool O, bool A, bool N>
         friend class basic_jsonc;
         std::vector<basic_jsonc> storage_{};
     };
@@ -1299,8 +1307,8 @@ public:
      * @param other Source value; nested objects and arrays are converted to this specialization's configuration.
      * @return A converted copy, preserving value data and comments supported by this configuration.
      */
-    template <bool IsOrdered, bool AllowComments>
-    [[nodiscard]] constexpr basic_jsonc(const basic_jsonc<IsOrdered, AllowComments>& other);
+    template <bool IsOrdered, bool AllowComments, bool NodeMap>
+    [[nodiscard]] constexpr basic_jsonc(const basic_jsonc<IsOrdered, AllowComments, NodeMap>& other);
 
     /**
      * Move-construct from another ordering/comment configuration.
@@ -1309,8 +1317,8 @@ public:
      * @param other Source value to convert and move from.
      * @return A value converted to this specialization's configuration.
      */
-    template <bool IsOrdered, bool AllowComments>
-    [[nodiscard]] constexpr basic_jsonc(basic_jsonc<IsOrdered, AllowComments>&& other);
+    template <bool IsOrdered, bool AllowComments, bool NodeMap>
+    [[nodiscard]] constexpr basic_jsonc(basic_jsonc<IsOrdered, AllowComments, NodeMap>&& other);
     // NOLINTEND(google-explicit-constructor)
 
     /**
@@ -1320,8 +1328,8 @@ public:
      * @param other Source value to convert and copy.
      * @return A reference to this value after assignment.
      */
-    template <bool IsOrdered, bool AllowComments>
-    constexpr basic_jsonc& operator=(const basic_jsonc<IsOrdered, AllowComments>& other);
+    template <bool IsOrdered, bool AllowComments, bool NodeMap>
+    constexpr basic_jsonc& operator=(const basic_jsonc<IsOrdered, AllowComments, NodeMap>& other);
 
     /**
      * Move-assign from another ordering/comment configuration.
@@ -1330,8 +1338,8 @@ public:
      * @param other Source value to convert and move from.
      * @return A reference to this value after assignment.
      */
-    template <bool IsOrdered, bool AllowComments>
-    constexpr basic_jsonc& operator=(basic_jsonc<IsOrdered, AllowComments>&& other);
+    template <bool IsOrdered, bool AllowComments, bool NodeMap>
+    constexpr basic_jsonc& operator=(basic_jsonc<IsOrdered, AllowComments, NodeMap>&& other);
 
     /**
      * Replace the stored value with a default-constructed alternative.
@@ -1464,7 +1472,7 @@ public:
      * @param multi_line_comments_format Format multiple comments as a multiline block.
      * @param global_comments Include this value's own before/after comments.
      * @return Serialized text, or an expected result when JSONC_USE_EXPECTED is set.
-     * @throws detail::serialization_error for invalid UTF-8 when ensure_ascii is enabled and exceptions are enabled.
+     * @throws serialization_error for invalid UTF-8 when ensure_ascii is enabled and exceptions are enabled.
      * @note With JSONC_NO_EXCEPTION alone, invalid UTF-8 aborts; call validate_ascii first.
      * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
      */
@@ -1507,7 +1515,7 @@ public:
      * Access the stored value as its exact internal type.
      * @tparam T Requested internal alternative type.
      * @return A mutable reference to the stored object.
-     * @throws detail::type_error when exceptions are enabled and the active alternative is not exactly T.
+     * @throws type_error when exceptions are enabled and the active alternative is not exactly T.
      * @note T must be an internal type_variant alternative; any other T causes a compile-time assertion.
      * @note The reference is borrowed and may be invalidated when this value is reassigned or emplaced.
      */
@@ -1518,7 +1526,7 @@ public:
      * Access the stored value as its exact internal type.
      * @tparam T Requested internal alternative type.
      * @return A const reference to the stored object.
-     * @throws detail::type_error when exceptions are enabled and the active alternative is not exactly T.
+     * @throws type_error when exceptions are enabled and the active alternative is not exactly T.
      * @note T must be an internal type_variant alternative; any other T causes a compile-time assertion.
      * @note The reference is borrowed and may be invalidated when this value is reassigned or emplaced.
      */
@@ -1533,7 +1541,7 @@ public:
      * @return A value converted to T. Stored bool values are accepted when bool is convertible to T, as are other
      * built-in alternatives convertible to T. Textual integer/float alternatives are parsed for conversion; for T=bool,
      * the result is true unless the stored text is exactly `"0"`.
-     * @throws detail::type_error when exceptions are enabled and the active alternative cannot be converted to T.
+     * @throws type_error when exceptions are enabled and the active alternative cannot be converted to T.
      * @note With JSONC_USE_EXPECTED, an incompatible active alternative is returned as unexpected with
      * error_code::type_error (or an ErrorInfo carrying that code);
      * with JSONC_NO_EXCEPTION and no expected mode, it aborts.
@@ -1547,7 +1555,7 @@ public:
      * @tparam T Must satisfy the declared std::is_convertible_v<T, std::string> constraint. The implementation also
      * requires the return expression to implicitly convert the stored std::string to T.
      * @return The stored string converted to T.
-     * @throws detail::type_error when exceptions are enabled and this value is not a string.
+     * @throws type_error when exceptions are enabled and this value is not a string.
      * @note With JSONC_USE_EXPECTED, a type mismatch is returned as unexpected with error_code::type_error
      * (or an ErrorInfo carrying that code); with JSONC_NO_EXCEPTION
      * and no expected mode, it aborts.
@@ -1560,7 +1568,7 @@ public:
      * Construct an array-like container from this array's elements.
      * @tparam T Range type accepted by is_array_like.
      * @return A T constructed from this value's array iterators.
-     * @throws detail::type_error when exceptions are enabled and this value is not an array.
+     * @throws type_error when exceptions are enabled and this value is not an array.
      * @note In JSONC_USE_EXPECTED mode, a type mismatch is returned as unexpected with error_code::type_error
      * (or an ErrorInfo carrying that code); with
      * JSONC_NO_EXCEPTION and no expected mode, it aborts.
@@ -1572,7 +1580,7 @@ public:
      * Construct an object-like container from this object's members.
      * @tparam T Range type accepted by is_object_like.
      * @return A T constructed from this value's object iterators.
-     * @throws detail::type_error when exceptions are enabled and this value is not an object.
+     * @throws type_error when exceptions are enabled and this value is not an object.
      * @note In JSONC_USE_EXPECTED mode, a type mismatch is returned as unexpected with error_code::type_error
      * (or an ErrorInfo carrying that code); with
      * JSONC_NO_EXCEPTION and no expected mode, it aborts.
@@ -1583,35 +1591,35 @@ public:
     /**
      * Get the textual big-integer representation.
      * @return A view of the stored integer text.
-     * @throws detail::type_error when exceptions are enabled unless this value stores a big integer.
+     * @throws type_error when exceptions are enabled unless this value stores a big integer.
      * @note The view is invalidated when this value is modified or destroyed.
      */
     [[nodiscard]] JSONC_RESULT(std::string_view) get_big_int_view() const;
     /**
      * Get an owned string containing integer text for any integer representation.
      * @return The stored big-integer text or a formatted built-in integer.
-     * @throws detail::type_error when exceptions are enabled if this value is not an integer.
+     * @throws type_error when exceptions are enabled if this value is not an integer.
      */
     [[nodiscard]] JSONC_RESULT(std::string) get_any_int_string() const;
 
     /**
      * Get the textual high-precision floating-point representation.
      * @return A view of the stored float text.
-     * @throws detail::type_error when exceptions are enabled unless this value stores a high-precision float.
+     * @throws type_error when exceptions are enabled unless this value stores a high-precision float.
      * @note The view is invalidated when this value is modified or destroyed.
      */
     [[nodiscard]] JSONC_RESULT(std::string_view) get_high_precision_float_view() const;
     /**
      * Get an owned string containing any floating-point representation.
      * @return The stored high-precision float text or a formatted long double.
-     * @throws detail::type_error when exceptions are enabled if this value is not a float.
+     * @throws type_error when exceptions are enabled if this value is not a float.
      */
     [[nodiscard]] JSONC_RESULT(std::string) get_any_float_string() const;
 
     /**
      * Get an owned string containing any numeric representation.
      * @return The stored textual representation or a formatted built-in number.
-     * @throws detail::type_error when exceptions are enabled if this value is not numeric.
+     * @throws type_error when exceptions are enabled if this value is not numeric.
      */
     [[nodiscard]] JSONC_RESULT(std::string) get_any_number_string() const;
 
@@ -1619,7 +1627,7 @@ public:
      * Find or insert an object member.
      * @param index Key to find or insert.
      * @return A mutable borrowed reference to the member value.
-     * @throws detail::type_error when exceptions are enabled if the value is neither null nor an object.
+     * @throws type_error when exceptions are enabled if the value is neither null nor an object.
      * @note A null value is converted to an empty object before insertion. The reference may be invalidated by mutation.
      */
     [[nodiscard]] JSONC_RESULT(basic_jsonc&) operator[](std::string_view index);
@@ -1627,8 +1635,8 @@ public:
      * Find an object member without insertion.
      * @param index Key to find.
      * @return A const borrowed reference to the member value.
-     * @throws detail::type_error if the value is not an object and exceptions are enabled.
-     * @throws detail::out_of_range if the key is absent and exceptions are enabled.
+     * @throws type_error if the value is not an object and exceptions are enabled.
+     * @throws out_of_range if the key is absent and exceptions are enabled.
      */
     [[nodiscard]] JSONC_RESULT(const basic_jsonc&) operator[](std::string_view index) const;
 
@@ -1637,7 +1645,7 @@ public:
      * @tparam N Extent of the character array, including its presumed terminator.
      * @param index Key whose final array character is excluded from lookup.
      * @return A mutable borrowed reference to the member value.
-     * @throws detail::type_error when exceptions are enabled if the value is neither null nor an object.
+     * @throws type_error when exceptions are enabled if the value is neither null nor an object.
      */
     template <std::size_t N>
     [[nodiscard]] JSONC_RESULT(basic_jsonc&) operator[](char const (&index)[N]) {
@@ -1648,8 +1656,8 @@ public:
      * @tparam N Extent of the character array, including its presumed terminator.
      * @param index Key whose final array character is excluded from lookup.
      * @return A const borrowed reference to the member value.
-     * @throws detail::type_error if the value is not an object and exceptions are enabled.
-     * @throws detail::out_of_range if the key is absent and exceptions are enabled.
+     * @throws type_error if the value is not an object and exceptions are enabled.
+     * @throws out_of_range if the key is absent and exceptions are enabled.
      */
     template <std::size_t N>
     [[nodiscard]] JSONC_RESULT(const basic_jsonc&) operator[](char const (&index)[N]) const {
@@ -1661,7 +1669,7 @@ public:
      * @param index Zero-based element position.
      * @return A mutable borrowed reference to the element.
      * @pre This value is an array and @p index is less than its size.
-     * @throws detail::type_error when exceptions are enabled if this value is not an array.
+     * @throws type_error when exceptions are enabled if this value is not an array.
      */
     [[nodiscard]] JSONC_RESULT(basic_jsonc&) operator[](std::size_t index);
     /**
@@ -1669,7 +1677,7 @@ public:
      * @param index Zero-based element position.
      * @return A const borrowed reference to the element.
      * @pre This value is an array and @p index is less than its size.
-     * @throws detail::type_error when exceptions are enabled if this value is not an array.
+     * @throws type_error when exceptions are enabled if this value is not an array.
      */
     [[nodiscard]] JSONC_RESULT(const basic_jsonc&) operator[](std::size_t index) const;
 
@@ -1677,8 +1685,8 @@ public:
      * Access an object member without insertion.
      * @param index Key to find.
      * @return A mutable borrowed reference to the member value.
-     * @throws detail::type_error if this value is not an object and exceptions are enabled.
-     * @throws detail::key_error if the key is absent and exceptions are enabled.
+     * @throws type_error if this value is not an object and exceptions are enabled.
+     * @throws key_error if the key is absent and exceptions are enabled.
      */
     [[nodiscard]] JSONC_RESULT(basic_jsonc&) at(std::string_view index);
     /**
@@ -1686,15 +1694,15 @@ public:
      * @param index Key to find or insert.
      * @param default_value Value copied into the object if the key is absent.
      * @return A mutable borrowed reference to the existing or inserted value.
-     * @throws detail::type_error when exceptions are enabled unless this value is an object.
+     * @throws type_error when exceptions are enabled unless this value is an object.
      */
     [[nodiscard]] JSONC_RESULT(basic_jsonc&) at(std::string_view index, const basic_jsonc& default_value);
     /**
      * Access an object member without insertion.
      * @param index Key to find.
      * @return A const borrowed reference to the member value.
-     * @throws detail::type_error if this value is not an object and exceptions are enabled.
-     * @throws detail::key_error if the key is absent and exceptions are enabled.
+     * @throws type_error if this value is not an object and exceptions are enabled.
+     * @throws key_error if the key is absent and exceptions are enabled.
      */
     [[nodiscard]] JSONC_RESULT(const basic_jsonc&) at(std::string_view index) const;
 
@@ -1702,16 +1710,16 @@ public:
      * Access an array element with bounds checking.
      * @param index Zero-based element position.
      * @return A mutable borrowed reference to the element.
-     * @throws detail::type_error if this value is not an array and exceptions are enabled.
-     * @throws detail::out_of_range if @p index is invalid and exceptions are enabled.
+     * @throws type_error if this value is not an array and exceptions are enabled.
+     * @throws out_of_range if @p index is invalid and exceptions are enabled.
      */
     [[nodiscard]] JSONC_RESULT(basic_jsonc&) at(std::size_t index);
     /**
      * Access an array element with bounds checking.
      * @param index Zero-based element position.
      * @return A const borrowed reference to the element.
-     * @throws detail::type_error if this value is not an array and exceptions are enabled.
-     * @throws detail::out_of_range if @p index is invalid and exceptions are enabled.
+     * @throws type_error if this value is not an array and exceptions are enabled.
+     * @throws out_of_range if @p index is invalid and exceptions are enabled.
      */
     [[nodiscard]] JSONC_RESULT(const basic_jsonc&) at(std::size_t index) const;
 
@@ -1719,7 +1727,7 @@ public:
      * Test whether an object key exists.
      * @param index Key to test.
      * @return `true` if the key exists.
-     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @throws type_error when exceptions are enabled if this value is not an object.
      */
     [[nodiscard]] JSONC_RESULT(bool) contains(std::string_view index) const;
     /**
@@ -1727,21 +1735,21 @@ public:
      * @param index Key to test.
      * @param type Required discriminator.
      * @return `true` if the key exists and its value has @p type.
-     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @throws type_error when exceptions are enabled if this value is not an object.
      */
     [[nodiscard]] JSONC_RESULT(bool) contains(std::string_view index, value_type type) const;
 
     /**
      * Remove every member or element from a structured value.
      * @return Success when this value is an object or array.
-     * @throws detail::type_error when exceptions are enabled for other JSON types.
+     * @throws type_error when exceptions are enabled for other JSON types.
      */
     JSONC_RESULT(void) clear();
 
     /**
      * Test whether a structured value is empty.
      * @return Whether this object or array has no entries.
-     * @throws detail::type_error when exceptions are enabled for other JSON types.
+     * @throws type_error when exceptions are enabled for other JSON types.
      */
     [[nodiscard]] JSONC_RESULT(bool) empty() const;
 
@@ -1749,14 +1757,14 @@ public:
      * Erase an object member by key.
      * @param index Key to erase.
      * @return `true` if a member was erased; otherwise `false`.
-     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @throws type_error when exceptions are enabled if this value is not an object.
      */
     JSONC_RESULT(bool) erase(std::string_view index);
     /**
      * Erase an array element by position.
      * @param where Zero-based position to erase.
      * @return `true` if an element was erased; otherwise `false` for an invalid position.
-     * @throws detail::type_error when exceptions are enabled if this value is not an array.
+     * @throws type_error when exceptions are enabled if this value is not an array.
      */
     JSONC_RESULT(bool) erase(std::size_t where);
     /**
@@ -1764,7 +1772,7 @@ public:
      * @param first Inclusive first position.
      * @param last Exclusive end position.
      * @return `true` if `first < last < size()` and the range was erased; otherwise `false`.
-     * @throws detail::type_error when exceptions are enabled if this value is not an array.
+     * @throws type_error when exceptions are enabled if this value is not an array.
      * @note The implementation rejects empty ranges and requires @p last to be strictly less than size().
      */
     JSONC_RESULT(bool) erase(std::size_t first, std::size_t last);
@@ -1773,7 +1781,7 @@ public:
      * Append a copy of a value to an array.
      * @param val Value to append.
      * @return Success after appending the value.
-     * @throws detail::type_error when exceptions are enabled unless this value is null or an array.
+     * @throws type_error when exceptions are enabled unless this value is null or an array.
      * @note A null value is converted to an empty array before insertion.
      */
     JSONC_RESULT(void) push_back(const basic_jsonc& val);
@@ -1781,7 +1789,7 @@ public:
      * Append a value to an array by move.
      * @param val Value to move into the array.
      * @return Success after appending the value.
-     * @throws detail::type_error when exceptions are enabled unless this value is null or an array.
+     * @throws type_error when exceptions are enabled unless this value is null or an array.
      * @note A null value is converted to an empty array before insertion.
      */
     JSONC_RESULT(void) push_back(basic_jsonc&& val);
@@ -1789,14 +1797,14 @@ public:
     /**
      * Access the first array element.
      * @return A const borrowed reference to the first element.
-     * @throws detail::type_error when exceptions are enabled if this value is not an array.
+     * @throws type_error when exceptions are enabled if this value is not an array.
      * @pre This value is a nonempty array.
      */
     [[nodiscard]] JSONC_RESULT(const basic_jsonc&) front() const;
     /**
      * Access the first array element.
      * @return A mutable borrowed reference to the first element.
-     * @throws detail::type_error when exceptions are enabled if this value is not an array.
+     * @throws type_error when exceptions are enabled if this value is not an array.
      * @pre This value is a nonempty array.
      */
     [[nodiscard]] JSONC_RESULT(basic_jsonc&) front();
@@ -1804,14 +1812,14 @@ public:
     /**
      * Access the last array element.
      * @return A const borrowed reference to the last element.
-     * @throws detail::type_error when exceptions are enabled if this value is not an array.
+     * @throws type_error when exceptions are enabled if this value is not an array.
      * @pre This value is a nonempty array.
      */
     [[nodiscard]] JSONC_RESULT(const basic_jsonc&) back() const;
     /**
      * Access the last array element.
      * @return A mutable borrowed reference to the last element.
-     * @throws detail::type_error when exceptions are enabled if this value is not an array.
+     * @throws type_error when exceptions are enabled if this value is not an array.
      * @pre This value is a nonempty array.
      */
     [[nodiscard]] JSONC_RESULT(basic_jsonc&) back();
@@ -1819,7 +1827,7 @@ public:
     /**
      * Get a borrowed range exposing this object's underlying map iterators.
      * @return A proxy whose begin()/end() are basic_object::iterator values.
-     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @throws type_error when exceptions are enabled if this value is not an object.
      * @note The proxy and its iterators borrow this value. Mutations may invalidate iterators.
      * Entry keys are const; entry values are mutable references in either backend.
      */
@@ -1831,7 +1839,7 @@ public:
     /**
      * Get a borrowed const range exposing this object's underlying map iterators.
      * @return A proxy whose begin()/end() are basic_object::const_iterator values.
-     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @throws type_error when exceptions are enabled if this value is not an object.
      * @note The proxy and its iterators borrow this value; entry keys and values are const in either backend.
      */
     [[nodiscard]] JSONC_RESULT(const_iterator_proxy) items() const {
@@ -1952,7 +1960,7 @@ public:
      * @return The converted value. Stored bool is accepted when bool is convertible to T, as are other built-in
      * alternatives convertible to T. Textual numeric alternatives are converted as for get<T>(); for T=bool, text is
      * true unless the stored text is exactly `"0"`.
-     * @throws detail::type_error when exceptions are enabled and the stored value cannot be converted to T.
+     * @throws type_error when exceptions are enabled and the stored value cannot be converted to T.
      * @note This conversion operator has no expected-result channel; with JSONC_NO_EXCEPTION (including
      * JSONC_USE_EXPECTED) a failed conversion aborts.
      */
@@ -1965,7 +1973,7 @@ public:
      * @tparam T Must satisfy std::is_convertible_v<T, std::string>; the implementation also requires the return
      * expression to implicitly convert the stored std::string to T.
      * @return A value converted from the stored string.
-     * @throws detail::type_error when exceptions are enabled and the stored value is not a string.
+     * @throws type_error when exceptions are enabled and the stored value is not a string.
      * @note This conversion operator has no expected-result channel; with JSONC_NO_EXCEPTION (including
      * JSONC_USE_EXPECTED) a failed conversion aborts.
      */
@@ -1977,7 +1985,7 @@ public:
      * Construct an array-like destination from this array's elements.
      * @tparam T Array-like destination type.
      * @return A T initialized from this value's array range.
-     * @throws detail::type_error when exceptions are enabled and this value is not an array.
+     * @throws type_error when exceptions are enabled and this value is not an array.
      * @note This conversion operator has no expected-result channel; with JSONC_NO_EXCEPTION (including
      * JSONC_USE_EXPECTED) a failed conversion aborts.
      */
@@ -1988,7 +1996,7 @@ public:
      * Construct an object-like destination from this object's members.
      * @tparam T Object-like destination type.
      * @return A T initialized from this value's object range.
-     * @throws detail::type_error when exceptions are enabled and this value is not an object.
+     * @throws type_error when exceptions are enabled and this value is not an object.
      * @note This conversion operator has no expected-result channel; with JSONC_NO_EXCEPTION (including
      * JSONC_USE_EXPECTED) a failed conversion aborts.
      */
@@ -2001,8 +2009,8 @@ public:
      * @tparam AllowComments Whether destination values store comments.
      * @return A value converted to the requested configuration.
      */
-    template <bool IsOrdered, bool AllowComments>
-    [[nodiscard]] constexpr operator basic_jsonc<IsOrdered, AllowComments>();
+    template <bool IsOrdered, bool AllowComments, bool NodeMap>
+    [[nodiscard]] constexpr operator basic_jsonc<IsOrdered, AllowComments, NodeMap>();
     // NOLINTEND(google-explicit-constructor)
 
     /**
@@ -2152,7 +2160,7 @@ public:
      * Test whether an object's key has before-key comments.
      * @param index Key whose comments are queried.
      * @return `true` if the key-comment record exists and has before-comments.
-     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @throws type_error when exceptions are enabled if this value is not an object.
      */
     [[nodiscard]] JSONC_RESULT(bool) has_key_before_comments(std::string_view index) const
         requires(JsoncAllowComments);
@@ -2160,7 +2168,7 @@ public:
      * Test whether an object's key has after-key comments.
      * @param index Key whose comments are queried.
      * @return `true` if the key-comment record exists and has after-comments.
-     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @throws type_error when exceptions are enabled if this value is not an object.
      */
     [[nodiscard]] JSONC_RESULT(bool) has_key_after_comments(std::string_view index) const
         requires(JsoncAllowComments);
@@ -2169,7 +2177,7 @@ public:
      * Access or create an object's before-key comment list.
      * @param index Key whose comment list is accessed.
      * @return A mutable borrowed reference to the list; a record is created if absent, even if the key is not a member.
-     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @throws type_error when exceptions are enabled if this value is not an object.
      * @note The reference is invalidated if its comment record is erased or this object is destroyed.
      */
     [[nodiscard]] JSONC_RESULT(std::vector<std::string>&) key_before_comments(std::string_view index)
@@ -2178,8 +2186,8 @@ public:
      * Access an existing object's before-key comment list.
      * @param index Key whose comment list is accessed.
      * @return A borrowed const reference to the list.
-     * @throws detail::type_error if this value is not an object and exceptions are enabled.
-     * @throws detail::key_error if no comment record exists and exceptions are enabled.
+     * @throws type_error if this value is not an object and exceptions are enabled.
+     * @throws key_error if no comment record exists and exceptions are enabled.
      */
     [[nodiscard]] JSONC_RESULT(const std::vector<std::string>&) key_before_comments(std::string_view index) const
         requires(JsoncAllowComments);
@@ -2188,7 +2196,7 @@ public:
      * Access or create an object's after-key comment list.
      * @param index Key whose comment list is accessed.
      * @return A mutable borrowed reference to the list; a record is created if absent, even if the key is not a member.
-     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @throws type_error when exceptions are enabled if this value is not an object.
      * @note The reference is invalidated if its comment record is erased or this object is destroyed.
      */
     [[nodiscard]] JSONC_RESULT(std::vector<std::string>&) key_after_comments(std::string_view index)
@@ -2197,8 +2205,8 @@ public:
      * Access an existing object's after-key comment list.
      * @param index Key whose comment list is accessed.
      * @return A borrowed const reference to the list.
-     * @throws detail::type_error if this value is not an object and exceptions are enabled.
-     * @throws detail::key_error if no comment record exists and exceptions are enabled.
+     * @throws type_error if this value is not an object and exceptions are enabled.
+     * @throws key_error if no comment record exists and exceptions are enabled.
      */
     [[nodiscard]] JSONC_RESULT(const std::vector<std::string>&) key_after_comments(std::string_view index) const
         requires(JsoncAllowComments);
@@ -2207,8 +2215,8 @@ public:
      * Copy an object's before-key comments.
      * @param index Key whose comments are copied.
      * @return An owned vector containing the stored comments.
-     * @throws detail::type_error if this value is not an object and exceptions are enabled.
-     * @throws detail::key_error if no comment record exists and exceptions are enabled.
+     * @throws type_error if this value is not an object and exceptions are enabled.
+     * @throws key_error if no comment record exists and exceptions are enabled.
      */
     [[nodiscard]] JSONC_RESULT(std::vector<std::string>) get_key_before_comments(std::string_view index) const
         requires(JsoncAllowComments);
@@ -2216,8 +2224,8 @@ public:
      * Copy an object's after-key comments.
      * @param index Key whose comments are copied.
      * @return An owned vector containing the stored comments.
-     * @throws detail::type_error if this value is not an object and exceptions are enabled.
-     * @throws detail::key_error if no comment record exists and exceptions are enabled.
+     * @throws type_error if this value is not an object and exceptions are enabled.
+     * @throws key_error if no comment record exists and exceptions are enabled.
      */
     [[nodiscard]] JSONC_RESULT(std::vector<std::string>) get_key_after_comments(std::string_view index) const
         requires(JsoncAllowComments);
@@ -2227,9 +2235,9 @@ public:
      * @param index Key whose comment is copied.
      * @param comment_index Zero-based comment position.
      * @return An owned copy of the selected comment.
-     * @throws detail::type_error if this value is not an object and exceptions are enabled.
-     * @throws detail::key_error if the comment record is absent and exceptions are enabled.
-     * @throws detail::out_of_range if @p comment_index is invalid and exceptions are enabled.
+     * @throws type_error if this value is not an object and exceptions are enabled.
+     * @throws key_error if the comment record is absent and exceptions are enabled.
+     * @throws out_of_range if @p comment_index is invalid and exceptions are enabled.
      */
     [[nodiscard]] JSONC_RESULT(std::string) get_key_before_comment(std::string_view index, std::size_t comment_index) const
         requires(JsoncAllowComments);
@@ -2238,9 +2246,9 @@ public:
      * @param index Key whose comment is copied.
      * @param comment_index Zero-based comment position.
      * @return An owned copy of the selected comment.
-     * @throws detail::type_error if this value is not an object and exceptions are enabled.
-     * @throws detail::key_error if the comment record is absent and exceptions are enabled.
-     * @throws detail::out_of_range if @p comment_index is invalid and exceptions are enabled.
+     * @throws type_error if this value is not an object and exceptions are enabled.
+     * @throws key_error if the comment record is absent and exceptions are enabled.
+     * @throws out_of_range if @p comment_index is invalid and exceptions are enabled.
      */
     [[nodiscard]] JSONC_RESULT(std::string) get_key_after_comment(std::string_view index, std::size_t comment_index) const
         requires(JsoncAllowComments);
@@ -2250,7 +2258,7 @@ public:
      * @param index Member key.
      * @param comments Comment strings copied unchanged.
      * @return `true` if the member exists and the list was replaced; otherwise `false`.
-     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @throws type_error when exceptions are enabled if this value is not an object.
      */
     JSONC_RESULT(bool) set_key_before_comments(std::string_view index, const std::vector<std::string>& comments)  requires(JsoncAllowComments);
     /**
@@ -2258,7 +2266,7 @@ public:
      * @param index Member key.
      * @param comments Comment strings copied unchanged.
      * @return `true` if the member exists and the list was replaced; otherwise `false`.
-     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @throws type_error when exceptions are enabled if this value is not an object.
      */
     JSONC_RESULT(bool) set_key_after_comments(std::string_view index, const std::vector<std::string>& comments)  requires(JsoncAllowComments);
 
@@ -2267,7 +2275,7 @@ public:
      * @param index Member key.
      * @param comment Text split on newlines; empty lines are skipped.
      * @return `true` if the member exists and the lines were appended; otherwise `false`.
-     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @throws type_error when exceptions are enabled if this value is not an object.
      */
     JSONC_RESULT(bool) add_key_before_comment(std::string_view index, std::string_view comment)  requires(JsoncAllowComments);
     /**
@@ -2275,21 +2283,21 @@ public:
      * @param index Member key.
      * @param comment Text split on newlines; empty lines are skipped.
      * @return `true` if the member exists and the lines were appended; otherwise `false`.
-     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @throws type_error when exceptions are enabled if this value is not an object.
      */
     JSONC_RESULT(bool) add_key_after_comment(std::string_view index, std::string_view comment)  requires(JsoncAllowComments);
     /**
      * Clear an object's before-key comments.
      * @param index Key whose comment list is cleared.
      * @return Success; a missing comment record is ignored.
-     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @throws type_error when exceptions are enabled if this value is not an object.
      */
     JSONC_RESULT(void) clear_key_before_comments(std::string_view index)  requires(JsoncAllowComments);
     /**
      * Clear an object's after-key comments.
      * @param index Key whose comment list is cleared.
      * @return Success; a missing comment record is ignored.
-     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @throws type_error when exceptions are enabled if this value is not an object.
      */
     JSONC_RESULT(void) clear_key_after_comments(std::string_view index)  requires(JsoncAllowComments);
 
@@ -2298,7 +2306,7 @@ public:
      * @param index Key whose comment is removed.
      * @param comment_index Zero-based comment position.
      * @return Whether the requested comment could be removed.
-     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @throws type_error when exceptions are enabled if this value is not an object.
      * @warning See basic_object::remove_key_before_comment() for the current implementation caveat.
      */
     JSONC_RESULT(bool) remove_key_before_comment(std::string_view index, std::size_t comment_index)  requires(JsoncAllowComments);
@@ -2307,7 +2315,7 @@ public:
      * @param index Key whose comment is removed.
      * @param comment_index Zero-based comment position.
      * @return `true` if removed; otherwise `false` when the record or comment is unavailable.
-     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @throws type_error when exceptions are enabled if this value is not an object.
      */
     JSONC_RESULT(bool) remove_key_after_comment(std::string_view index, std::size_t comment_index)  requires(JsoncAllowComments);
 
@@ -2315,7 +2323,7 @@ public:
      * Get an object's before-key comment count.
      * @param index Key whose comments are counted.
      * @return Number of comments, or zero when no record exists.
-     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @throws type_error when exceptions are enabled if this value is not an object.
      */
     [[nodiscard]] JSONC_RESULT(std::size_t) key_before_comments_size(std::string_view index) const
         requires(JsoncAllowComments);
@@ -2323,7 +2331,7 @@ public:
      * Get an object's after-key comment count.
      * @param index Key whose comments are counted.
      * @return Number of comments, or zero when no record exists.
-     * @throws detail::type_error when exceptions are enabled if this value is not an object.
+     * @throws type_error when exceptions are enabled if this value is not an object.
      */
     [[nodiscard]] JSONC_RESULT(std::size_t) key_after_comments_size(std::string_view index) const
         requires(JsoncAllowComments);
@@ -2337,7 +2345,7 @@ public:
      * @param ignore_comments Discard comments rather than preserving them.
      * @param float_keep_precision Preserve float text when conversion and formatting change its decimal value.
      * @return The parsed value, an expected result, or an optional according to the error mode.
-     * @throws detail::parse_error when exceptions are enabled and parsing fails.
+     * @throws parse_error when exceptions are enabled and parsing fails.
      * @note Parses one value without requiring the entire input to be consumed.
      * @note Detailed parse errors include a zero-based byte offset and one-based line and byte column in the original input.
      * @note The runtime maximum nesting depth is snapshotted at the start of each parse; it is initially JSONC_MAX_PARSE_DEPTH (default 128).
@@ -2355,7 +2363,7 @@ public:
      * @param ignore_comments Discard comments rather than preserving them.
      * @param float_keep_precision Preserve float text when conversion and formatting change its decimal value.
      * @return The parsed value, an expected result, or an optional according to the error mode.
-     * @throws detail::parse_error when exceptions are enabled and parsing fails or input remains.
+     * @throws parse_error when exceptions are enabled and parsing fails or input remains.
      * @note With JSONC_USE_EXPECTED, failures return unexpected with error_code::parse_error (or an ErrorInfo
      * carrying that code). With JSONC_NO_EXCEPTION alone, failures return std::nullopt.
      * @note The runtime maximum nesting depth is snapshotted at the start of each parse.
@@ -2428,7 +2436,7 @@ private:
     friend class basic_object;
     friend class basic_array;
     friend class serialization_writer;
-    template <bool O, bool A>
+    template <bool O, bool A, bool N>
     friend class basic_jsonc;
     template <typename SourceObject>
     static void transfer_key_comments(basic_object& destination, SourceObject&& source) {

@@ -71,7 +71,7 @@ inline std::string diagnostic_token(std::string_view input) { return input.empty
 
 
 #ifndef JSONC_NO_EXCEPTION
-namespace sculk::jsonc::inline abi_v2_0_0::detail {
+namespace sculk::jsonc::inline abi_v2_0_0 {
 
 /**
  * Exception reported for an out-of-range index when exceptions are enabled.
@@ -121,10 +121,10 @@ public:
 #define JSONC_DETAIL_MAKE_RESULT(...) __VA_ARGS__
 #define JSONC_DETAIL_MAKE_VOID_RESULT()
 
-} // namespace sculk::jsonc::inline abi_v2_0_0::detail
+} // namespace sculk::jsonc::inline abi_v2_0_0
 #else
 #ifdef JSONC_USE_EXPECTED
-namespace sculk::jsonc::inline abi_v2_0_0::detail {
+namespace sculk::jsonc::inline abi_v2_0_0 {
 
 /** Error categories returned by expected-mode operations. */
 enum class error_code : std::uint8_t {
@@ -165,6 +165,8 @@ using ErrorInfo = error_code;
 #define JSONC_DETAIL_THROW_EXCEPTION(TYPE, EXCEPTION) return std::unexpected(error_code::TYPE)
 #endif
 
+namespace detail {
+
 /**
  * Result type used when JSONC_USE_EXPECTED is enabled.
  * @tparam T Success value type; references are represented by reference_wrapper
@@ -204,7 +206,8 @@ template <typename T = void>
 #define JSONC_DETAIL_MAKE_VOID_RESULT() make_result()
 #define JSONC_RESULT(...)               detail::Result<__VA_ARGS__>
 
-} // namespace sculk::jsonc::inline abi_v2_0_0::detail
+} // namespace detail
+} // namespace sculk::jsonc::inline abi_v2_0_0
 
 #else
 #define JSONC_DETAIL_THROW_EXCEPTION(TYPE, EXCEPTION) std::abort()

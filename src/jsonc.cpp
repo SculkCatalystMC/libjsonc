@@ -119,7 +119,7 @@ size_t copy_comments(char* data, size_t length, const std::vector<std::string>& 
 }
 
 template <typename T>
-T result_or(std::expected<T, sculk::jsonc::detail::ErrorInfo> result, T fallback) {
+T result_or(std::expected<T, sculk::jsonc::ErrorInfo> result, T fallback) {
     if (!result) {
         ErrorManager::instance().setLastError(result.error().message());
         return fallback;
@@ -128,7 +128,7 @@ T result_or(std::expected<T, sculk::jsonc::detail::ErrorInfo> result, T fallback
 }
 
 template <typename T>
-T* result_pointer(std::expected<std::reference_wrapper<T>, sculk::jsonc::detail::ErrorInfo> result) {
+T* result_pointer(std::expected<std::reference_wrapper<T>, sculk::jsonc::ErrorInfo> result) {
     if (!result) {
         ErrorManager::instance().setLastError(result.error().message());
         return nullptr;
@@ -324,7 +324,7 @@ JSONC_CATCH(nullptr)
 
 jsonc_variant_t parse_content_strict_impl(std::string_view content, bool allow_trailing_comma) JSONC_TRY {
     auto remaining = content;
-    auto result    = sculk::jsonc::detail::parse_basic_jsonc<true, true>(
+    auto result    = sculk::jsonc::detail::parse_basic_jsonc<true, true, false>(
         remaining,
         allow_trailing_comma,
         false,

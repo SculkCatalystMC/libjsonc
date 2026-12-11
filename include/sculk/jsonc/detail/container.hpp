@@ -208,7 +208,109 @@ template <typename T>
 using string_hash_map = std::unordered_map<std::string, T, string_hash, string_equal>;
 
 template <typename T>
-using sorted_string_map = flat_string_map<T>;
+class node_string_map {
+    using storage_type = std::map<std::string, T, std::less<>>;
+    storage_type storage_;
+
+public:
+    template <bool Const>
+    class entry_iterator {
+        friend class node_string_map;
+        template <bool>
+        friend class entry_iterator;
+        using base_iterator = std::conditional_t<Const, typename storage_type::const_iterator, typename storage_type::iterator>;
+        base_iterator iterator_{};
+        explicit entry_iterator(base_iterator iterator) : iterator_(iterator) {}
+
+    public:
+        using iterator_category = std::bidirectional_iterator_tag;
+        using difference_type   = std::ptrdiff_t;
+        using value_type        = std::pair<std::string, T>;
+        using reference         = std::pair<const std::string&, std::conditional_t<Const, const T&, T&>>;
+        struct pointer {
+            reference                      entry;
+            [[nodiscard]] const reference* operator->() const noexcept { return &entry; }
+        };
+
+        entry_iterator() = default;
+        template <bool OtherConst>
+            requires(Const && !OtherConst)
+        // NOLINTNEXTLINE(google-explicit-constructor): mutable iterators must implicitly convert to const iterators.
+        entry_iterator(const entry_iterator<OtherConst>& other) : iterator_(other.iterator_) {}
+        [[nodiscard]] reference operator*() const noexcept { return {iterator_->first, iterator_->second}; }
+        [[nodiscard]] pointer   operator->() const noexcept { return {**this}; }
+        entry_iterator&         operator++() noexcept {
+            ++iterator_;
+            return *this;
+        }
+        entry_iterator operator++(int) noexcept {
+            auto copy = *this;
+            ++*this;
+            return copy;
+        }
+        entry_iterator& operator--() noexcept {
+            --iterator_;
+            return *this;
+        }
+        entry_iterator operator--(int) noexcept {
+            auto copy = *this;
+            --*this;
+            return copy;
+        }
+        [[nodiscard]] bool operator==(const entry_iterator& other) const noexcept { return iterator_ == other.iterator_; }
+    };
+
+    using iterator               = entry_iterator<false>;
+    using const_iterator         = entry_iterator<true>;
+    using reverse_iterator       = std::reverse_iterator<iterator>;
+    using const_reverse_iterator = std::reverse_iterator<const_iterator>;
+
+    [[nodiscard]] std::size_t            size() const noexcept { return storage_.size(); }
+    [[nodiscard]] bool                   empty() const noexcept { return storage_.empty(); }
+    void                                 reserve(std::size_t) noexcept {}
+    [[nodiscard]] iterator               begin() noexcept { return iterator(storage_.begin()); }
+    [[nodiscard]] iterator               end() noexcept { return iterator(storage_.end()); }
+    [[nodiscard]] const_iterator         begin() const noexcept { return const_iterator(storage_.begin()); }
+    [[nodiscard]] const_iterator         end() const noexcept { return const_iterator(storage_.end()); }
+    [[nodiscard]] const_iterator         cbegin() const noexcept { return begin(); }
+    [[nodiscard]] const_iterator         cend() const noexcept { return end(); }
+    [[nodiscard]] reverse_iterator       rbegin() noexcept { return reverse_iterator(end()); }
+    [[nodiscard]] reverse_iterator       rend() noexcept { return reverse_iterator(begin()); }
+    [[nodiscard]] const_reverse_iterator rbegin() const noexcept { return const_reverse_iterator(end()); }
+    [[nodiscard]] const_reverse_iterator rend() const noexcept { return const_reverse_iterator(begin()); }
+    [[nodiscard]] const_reverse_iterator crbegin() const noexcept { return rbegin(); }
+    [[nodiscard]] const_reverse_iterator crend() const noexcept { return rend(); }
+    [[nodiscard]] iterator               find(std::string_view key) noexcept { return iterator(storage_.find(key)); }
+    [[nodiscard]] const_iterator         find(std::string_view key) const noexcept { return const_iterator(storage_.find(key)); }
+    [[nodiscard]] bool                   contains(std::string_view key) const noexcept { return storage_.contains(key); }
+
+    template <typename... Args>
+    std::pair<iterator, bool> try_emplace(std::string_view key, Args&&... args) {
+        auto it = storage_.lower_bound(key);
+        if (it != storage_.end() && it->first == key) { return {iterator(it), false}; }
+        it = storage_.try_emplace(it, std::string(key), std::forward<Args>(args)...);
+        return {iterator(it), true};
+    }
+
+    template <typename... Args>
+    std::pair<iterator, bool> try_emplace_owned(std::string&& key, Args&&... args) {
+        auto [it, inserted] = storage_.try_emplace(std::move(key), std::forward<Args>(args)...);
+        return {iterator(it), inserted};
+    }
+
+    void                             erase(iterator it) { storage_.erase(it.iterator_); }
+    void                             clear() noexcept { storage_.clear(); }
+    [[nodiscard]] const std::string& key_index(std::size_t index) const noexcept {
+        if (index >= size()) { std::abort(); }
+        auto it = storage_.begin();
+        std::advance(it, static_cast<std::ptrdiff_t>(index));
+        return it->first;
+    }
+    [[nodiscard]] bool operator==(const node_string_map& other) const { return storage_ == other.storage_; }
+};
+
+template <typename T, bool Node>
+using sorted_string_map = std::conditional_t<Node, node_string_map<T>, flat_string_map<T>>;
 
 template <typename T>
 class ordered_string_map {

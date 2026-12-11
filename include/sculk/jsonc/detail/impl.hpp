@@ -61,80 +61,81 @@ inline std::vector<std::string> split_comments(std::string_view comment) {
     return result;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::basic_object(
-    std::initializer_list<std::pair<std::string, basic_jsonc<JsoncIsOrdered, JsoncAllowComments>>> val
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::basic_object(
+    std::initializer_list<std::pair<std::string, basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>>> val
 ) {
     for (const auto& [k, v] : val) { storage_.try_emplace(k, v); }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::operator[](std::string_view index) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::operator[](std::string_view index) {
     return storage_.try_emplace(index).first->second;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::operator[](
-    std::string_view index
-) const {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::operator[](std::string_view index) const {
     auto res = storage_.find(index);
     if (res != storage_.end()) { return JSONC_DETAIL_MAKE_RESULT(res->second); }
     JSONC_DETAIL_KEY_ERROR(std::format("object key {} was not found", diagnostic_quote(index)));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::at(
-    std::string_view index
-) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(
+    basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::at(std::string_view index) {
     auto res = storage_.find(index);
     if (res != storage_.end()) { return JSONC_DETAIL_MAKE_RESULT(res->second); }
     JSONC_DETAIL_KEY_ERROR(std::format("object key {} was not found", diagnostic_quote(index)));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::at(
-    std::string_view index
-) const {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::at(std::string_view index) const {
     auto res = storage_.find(index);
     if (res != storage_.end()) { return JSONC_DETAIL_MAKE_RESULT(res->second); }
     JSONC_DETAIL_KEY_ERROR(std::format("object key {} was not found", diagnostic_quote(index)));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::at(
-    std::string_view                                       index,
-    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& default_value
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>& basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::at(
+    std::string_view                                                     index,
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>& default_value
 ) {
     auto res = storage_.find(index);
     if (res != storage_.end()) { return res->second; }
     return storage_.try_emplace(index, default_value).first->second;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::contains(std::string_view index) const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::contains(std::string_view index) const noexcept {
     return storage_.contains(index);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::contains(std::string_view index, value_type type) const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::contains(std::string_view index, value_type type) const noexcept {
     auto result = storage_.find(index);
     if (result != storage_.end()) { return result->second.type() == type; }
     return false;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline std::size_t basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::size() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline std::size_t basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::size() const noexcept {
     return storage_.size();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::empty() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::empty() const noexcept {
     return storage_.empty();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::erase(std::string_view index) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::erase(std::string_view index) {
     if constexpr (JsoncAllowComments) {
         auto comment_it = key_comments_.find(index);
         if (comment_it != key_comments_.end()) { key_comments_.erase(comment_it); }
@@ -162,46 +163,53 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::erase
     }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::clear() noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::clear() noexcept {
     storage_.clear();
     if constexpr (JsoncAllowComments) { key_comments_.clear(); }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::dump(
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::dump(
     int  indent,
     bool ensure_ascii,
     bool ignore_comments,
     bool multi_line_comments_format
 ) const {
-    return dump_typed<JsoncIsOrdered, JsoncAllowComments>(*this, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
+    return dump_typed<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>(*this, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
 }
 
 #if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline std::optional<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::try_dump(
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline std::optional<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::try_dump(
     int  indent,
     bool ensure_ascii,
     bool ignore_comments,
     bool multi_line_comments_format
 ) const {
-    return dump_typed<JsoncIsOrdered, JsoncAllowComments, true>(*this, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
+    return dump_typed<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap, true>(
+        *this,
+        ensure_ascii,
+        indent,
+        ignore_comments,
+        multi_line_comments_format
+    );
 }
 #endif
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::validate_ascii() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::validate_ascii() const noexcept {
     return std::all_of(begin(), end(), [](const auto& entry) { return valid_utf8(entry.first) && entry.second.validate_ascii(); });
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline const std::string& basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::key_index(std::size_t index) const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline const std::string& basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::key_index(std::size_t index) const noexcept {
     return storage_.key_index(index);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::has_key_before_comments(std::string_view index) const noexcept
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::has_key_before_comments(std::string_view index) const noexcept
     requires(JsoncAllowComments)
 {
     auto res = key_comments_.find(index);
@@ -209,8 +217,8 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::has_k
     return false;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::has_key_after_comments(std::string_view index) const noexcept
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::has_key_after_comments(std::string_view index) const noexcept
     requires(JsoncAllowComments)
 {
     auto res = key_comments_.find(index);
@@ -218,8 +226,9 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::has_k
     return false;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline std::vector<std::string>& basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::key_before_comments(std::string_view index)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline std::vector<std::string>&
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::key_before_comments(std::string_view index)
     requires(JsoncAllowComments)
 {
     auto res = key_comments_.find(index);
@@ -230,8 +239,8 @@ inline std::vector<std::string>& basic_jsonc<JsoncIsOrdered, JsoncAllowComments>
     }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(const std::vector<std::string>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::key_before_comments(
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(const std::vector<std::string>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::key_before_comments(
     std::string_view index
 ) const
     requires(JsoncAllowComments)
@@ -241,8 +250,9 @@ inline JSONC_RESULT(const std::vector<std::string>&) basic_jsonc<JsoncIsOrdered,
     JSONC_DETAIL_KEY_ERROR(std::format("no before-comment record exists for object key {}", diagnostic_quote(index)));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline std::vector<std::string>& basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::key_after_comments(std::string_view index)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline std::vector<std::string>&
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::key_after_comments(std::string_view index)
     requires(JsoncAllowComments)
 {
     auto res = key_comments_.find(index);
@@ -253,8 +263,8 @@ inline std::vector<std::string>& basic_jsonc<JsoncIsOrdered, JsoncAllowComments>
     }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(const std::vector<std::string>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::key_after_comments(
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(const std::vector<std::string>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::key_after_comments(
     std::string_view index
 ) const
     requires(JsoncAllowComments)
@@ -264,8 +274,8 @@ inline JSONC_RESULT(const std::vector<std::string>&) basic_jsonc<JsoncIsOrdered,
     JSONC_DETAIL_KEY_ERROR(std::format("no after-comment record exists for object key {}", diagnostic_quote(index)));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::vector<std::string>) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::get_key_before_comments(
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(std::vector<std::string>) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::get_key_before_comments(
     std::string_view index
 ) const
     requires(JsoncAllowComments)
@@ -275,8 +285,8 @@ inline JSONC_RESULT(std::vector<std::string>) basic_jsonc<JsoncIsOrdered, JsoncA
     JSONC_DETAIL_KEY_ERROR(std::format("no before-comment record exists for object key {}", diagnostic_quote(index)));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::vector<std::string>) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::get_key_after_comments(
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(std::vector<std::string>) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::get_key_after_comments(
     std::string_view index
 ) const
     requires(JsoncAllowComments)
@@ -286,10 +296,11 @@ inline JSONC_RESULT(std::vector<std::string>) basic_jsonc<JsoncIsOrdered, JsoncA
     JSONC_DETAIL_KEY_ERROR(std::format("no after-comment record exists for object key {}", diagnostic_quote(index)));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(
-    std::string
-) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::get_key_before_comment(std::string_view index, std::size_t comment_index) const
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::get_key_before_comment(
+    std::string_view index,
+    std::size_t      comment_index
+) const
     requires(JsoncAllowComments)
 {
     auto res = key_comments_.find(index);
@@ -307,10 +318,11 @@ inline JSONC_RESULT(
     JSONC_DETAIL_KEY_ERROR(std::format("no before-comment record exists for object key {}", diagnostic_quote(index)));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(
-    std::string
-) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::get_key_after_comment(std::string_view index, std::size_t comment_index) const
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::get_key_after_comment(
+    std::string_view index,
+    std::size_t      comment_index
+) const
     requires(JsoncAllowComments)
 {
     auto res = key_comments_.find(index);
@@ -329,8 +341,8 @@ inline JSONC_RESULT(
 }
 
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::set_key_before_comments(
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::set_key_before_comments(
     std::string_view                index,
     const std::vector<std::string>& comments
 )
@@ -348,8 +360,8 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::set_k
     return false;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::set_key_after_comments(
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::set_key_after_comments(
     std::string_view                index,
     const std::vector<std::string>& comments
 )
@@ -367,8 +379,9 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::set_k
     return false;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::add_key_before_comment(std::string_view index, std::string_view comment)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::add_key_before_comment(std::string_view index, std::string_view comment)
     requires(JsoncAllowComments)
 {
     if (contains(index)) {
@@ -386,8 +399,9 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::add_k
     return false;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::add_key_after_comment(std::string_view index, std::string_view comment)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::add_key_after_comment(std::string_view index, std::string_view comment)
     requires(JsoncAllowComments)
 {
     if (contains(index)) {
@@ -405,25 +419,27 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::add_k
     return false;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::clear_key_before_comments(std::string_view index)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::clear_key_before_comments(std::string_view index)
     requires(JsoncAllowComments)
 {
     auto res = key_comments_.find(index);
     if (res != key_comments_.end()) { res->second.before_comments_.clear(); }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::clear_key_after_comments(std::string_view index)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::clear_key_after_comments(std::string_view index)
     requires(JsoncAllowComments)
 {
     auto res = key_comments_.find(index);
     if (res != key_comments_.end()) { res->second.after_comments_.clear(); }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::remove_key_before_comment(std::string_view index, std::size_t comment_index)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::remove_key_before_comment(
+    std::string_view index,
+    std::size_t      comment_index
+)
     requires(JsoncAllowComments)
 {
     auto res = key_comments_.find(index);
@@ -438,8 +454,11 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::remove_key_before
     return false;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::remove_key_after_comment(std::string_view index, std::size_t comment_index)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::remove_key_after_comment(
+    std::string_view index,
+    std::size_t      comment_index
+)
     requires(JsoncAllowComments)
 {
     auto res = key_comments_.find(index);
@@ -454,8 +473,9 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::remov
     return false;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline std::size_t basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::key_before_comments_size(std::string_view index) const noexcept
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline std::size_t
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::key_before_comments_size(std::string_view index) const noexcept
     requires(JsoncAllowComments)
 {
     auto res = key_comments_.find(index);
@@ -463,8 +483,9 @@ inline std::size_t basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object
     return 0;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline std::size_t basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::key_after_comments_size(std::string_view index) const noexcept
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline std::size_t
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::key_after_comments_size(std::string_view index) const noexcept
     requires(JsoncAllowComments)
 {
     auto res = key_comments_.find(index);
@@ -472,113 +493,113 @@ inline std::size_t basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object
     return 0;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::begin() noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::begin() noexcept {
     return storage_.begin();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::end() noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::end() noexcept {
     return storage_.end();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::const_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::begin() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::const_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::begin() const noexcept {
     return storage_.begin();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::const_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::end() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::const_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::end() const noexcept {
     return storage_.end();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::const_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::cbegin() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::const_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::cbegin() const noexcept {
     return storage_.cbegin();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::const_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::cend() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::const_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::cend() const noexcept {
     return storage_.cend();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::entry_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::entry_begin() noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::entry_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::entry_begin() noexcept {
     return storage_.begin();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::entry_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::entry_end() noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::entry_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::entry_end() noexcept {
     return storage_.end();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::const_entry_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::entry_begin() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::const_entry_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::entry_begin() const noexcept {
     return storage_.begin();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::const_entry_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::entry_end() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::const_entry_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::entry_end() const noexcept {
     return storage_.end();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::reverse_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::rbegin() noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::reverse_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::rbegin() noexcept {
     return storage_.rbegin();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::reverse_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::rend() noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::reverse_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::rend() noexcept {
     return storage_.rend();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::const_reverse_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::rbegin() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::const_reverse_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::rbegin() const noexcept {
     return storage_.rbegin();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::const_reverse_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::rend() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::const_reverse_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::rend() const noexcept {
     return storage_.rend();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::const_reverse_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::crbegin() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::const_reverse_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::crbegin() const noexcept {
     return storage_.crbegin();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::const_reverse_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::crend() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::const_reverse_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::crend() const noexcept {
     return storage_.crend();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::deep_merge(const basic_object& other, bool merge_list) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::deep_merge(const basic_object& other, bool merge_list) {
     // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): the source may alias the destination.
     const basic_object source(other);
     for (const auto& [key, val] : source) { operator[](key).deep_merge_impl(val, merge_list); }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::deep_merge(
-    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& other,
-    bool                                                   merge_list
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::deep_merge(
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>& other,
+    bool                                                                 merge_list
 ) {
     if (auto* rhs = std::get_if<basic_object>(&other.storage_)) {
         deep_merge(*rhs, merge_list);
@@ -587,8 +608,8 @@ inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", other.type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::merge_patch(const basic_object& patch) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::merge_patch(const basic_object& patch) {
     // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): the patch may alias the destination.
     const basic_object source(patch);
     for (const auto& [key, value] : source) {
@@ -600,9 +621,9 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::merge
     }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::merge_patch(
-    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& patch
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::merge_patch(
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>& patch
 ) {
     if (auto* rhs = std::get_if<basic_object>(&patch.storage_)) {
         merge_patch(*rhs);
@@ -611,8 +632,8 @@ inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", patch.type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::merge_comments(const basic_object& other)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::merge_comments(const basic_object& other)
     requires(JsoncAllowComments)
 {
     for (const auto& [key, val] : other) {
@@ -631,8 +652,8 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::merge
     }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::move_comments_to_before()
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::move_comments_to_before()
     requires(JsoncAllowComments)
 {
     for (const auto& [key, val] : *this) {
@@ -651,8 +672,8 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::move_
     }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::operator==(const basic_object& other) const {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::operator==(const basic_object& other) const {
     if constexpr (JsoncIsOrdered) {
         if (storage_.size() != other.storage_.size()) { return false; }
         return std::ranges::all_of(storage_, [&other](const auto& entry) {
@@ -664,66 +685,67 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::opera
     }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_object::operator==(const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& other) const {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::operator==(
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>& other
+) const {
     if (auto* rhs = std::get_if<basic_object>(&other.storage_)) { return *this == *rhs; }
     return false;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::basic_array(
-    std::initializer_list<basic_jsonc<JsoncIsOrdered, JsoncAllowComments>> val
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::basic_array(
+    std::initializer_list<basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>> val
 )
 : storage_(val) {}
 
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::operator[](std::size_t index) noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::operator[](std::size_t index) noexcept {
     return storage_[index];
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 inline constexpr JSONC_RESULT(
-    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&
-) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::operator[](std::size_t index) const noexcept {
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::operator[](std::size_t index) const noexcept {
     return JSONC_DETAIL_MAKE_RESULT(storage_[index]);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr JSONC_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::at(
-    std::size_t index
-) {
-    if (index < storage_.size()) { return JSONC_DETAIL_MAKE_RESULT(storage_[index]); }
-    JSONC_DETAIL_OUT_OF_RANGE(std::format("array index {} is out of range (size: {})", index, storage_.size()));
-}
-
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 inline constexpr JSONC_RESULT(
-    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&
-) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::at(std::size_t index) const {
+    basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::at(std::size_t index) {
     if (index < storage_.size()) { return JSONC_DETAIL_MAKE_RESULT(storage_[index]); }
     JSONC_DETAIL_OUT_OF_RANGE(std::format("array index {} is out of range (size: {})", index, storage_.size()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr std::size_t basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::size() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr JSONC_RESULT(
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::at(std::size_t index) const {
+    if (index < storage_.size()) { return JSONC_DETAIL_MAKE_RESULT(storage_[index]); }
+    JSONC_DETAIL_OUT_OF_RANGE(std::format("array index {} is out of range (size: {})", index, storage_.size()));
+}
+
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr std::size_t basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::size() const noexcept {
     return storage_.size();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::empty() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::empty() const noexcept {
     return storage_.empty();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::clear() noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::clear() noexcept {
     storage_.clear();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::erase(std::size_t where) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::erase(std::size_t where) {
     if (where < storage_.size()) {
         storage_.erase(storage_.begin() + static_cast<decltype(storage_)::difference_type>(where));
         return true;
@@ -731,8 +753,8 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::erase(
     return false;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::erase(std::size_t first, std::size_t last) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::erase(std::size_t first, std::size_t last) {
     if (first < last && last < storage_.size()) {
         storage_.erase(
             storage_.begin() + static_cast<decltype(storage_)::difference_type>(first),
@@ -743,149 +765,163 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::erase(
     return false;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::erase(const_iterator where) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::erase(const_iterator where) {
     return storage_.erase(where);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::erase(const_iterator first, const_iterator last) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::erase(const_iterator first, const_iterator last) {
     return storage_.erase(first, last);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::push_back(const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& val) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::push_back(
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>& val
+) {
     storage_.push_back(val);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::push_back(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&& val) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::push_back(
+    basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&& val
+) {
     storage_.push_back(std::move(val));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::front() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::front() const noexcept {
     return storage_.front();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::front() noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::front() noexcept {
     return storage_.front();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::back() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::back() const noexcept {
     return storage_.back();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::back() noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::back() noexcept {
     return storage_.back();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::dump(
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::dump(
     int  indent,
     bool ensure_ascii,
     bool ignore_comments,
     bool multi_line_comments_format
 ) const {
-    return dump_typed<JsoncIsOrdered, JsoncAllowComments>(*this, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
+    return dump_typed<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>(*this, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
 }
 
 #if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline std::optional<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::try_dump(
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline std::optional<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::try_dump(
     int  indent,
     bool ensure_ascii,
     bool ignore_comments,
     bool multi_line_comments_format
 ) const {
-    return dump_typed<JsoncIsOrdered, JsoncAllowComments, true>(*this, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
+    return dump_typed<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap, true>(
+        *this,
+        ensure_ascii,
+        indent,
+        ignore_comments,
+        multi_line_comments_format
+    );
 }
 #endif
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::validate_ascii() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::validate_ascii() const noexcept {
     return std::all_of(begin(), end(), [](const auto& value) { return value.validate_ascii(); });
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::begin() noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::begin() noexcept {
     return storage_.begin();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::end() noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::end() noexcept {
     return storage_.end();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::const_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::begin() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::const_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::begin() const noexcept {
     return storage_.begin();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::const_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::end() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::const_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::end() const noexcept {
     return storage_.end();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::const_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::cbegin() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::const_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::cbegin() const noexcept {
     return storage_.cbegin();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::const_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::cend() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::const_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::cend() const noexcept {
     return storage_.cend();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::reverse_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::rbegin() noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::reverse_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::rbegin() noexcept {
     return storage_.rbegin();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::reverse_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::rend() noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::reverse_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::rend() noexcept {
     return storage_.rend();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::const_reverse_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::rbegin() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::const_reverse_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::rbegin() const noexcept {
     return storage_.rbegin();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::const_reverse_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::rend() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::const_reverse_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::rend() const noexcept {
     return storage_.rend();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::const_reverse_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::crbegin() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::const_reverse_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::crbegin() const noexcept {
     return storage_.crbegin();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::const_reverse_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::crend() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::const_reverse_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::crend() const noexcept {
     return storage_.crend();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::deep_merge(const basic_array& other) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::deep_merge(const basic_array& other) {
     if (other.empty()) { return; }
     // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): appending can invalidate an aliased source.
     const basic_array source(other);
@@ -901,9 +937,9 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::deep_m
     }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::deep_merge(
-    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& other
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::deep_merge(
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>& other
 ) {
     if (auto* rhs = std::get_if<basic_array>(&other.storage_)) {
         deep_merge(*rhs);
@@ -912,8 +948,8 @@ inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an array, but is {}", other.type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::merge_comments(const basic_array& other)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::merge_comments(const basic_array& other)
     requires(JsoncAllowComments)
 {
     if (other.empty()) { return; }
@@ -928,8 +964,8 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::merge_
     }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::move_comments_to_before()
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::move_comments_to_before()
     requires(JsoncAllowComments)
 {
     for (auto& val : *this) {
@@ -938,22 +974,25 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::move_c
     }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::operator==(const basic_array& other) const {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::operator==(const basic_array& other) const {
     return storage_ == other.storage_;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_array::operator==(const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& other) const {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::operator==(
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>& other
+) const {
     if (auto* rhs = std::get_if<basic_array>(&other.storage_)) { return storage_ == rhs->storage_; }
     return false;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-template <bool IsOrdered, bool AllowComments>
-inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_jsonc(const basic_jsonc<IsOrdered, AllowComments>& other) {
-    if constexpr (JsoncIsOrdered == IsOrdered && JsoncAllowComments == AllowComments) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+template <bool IsOrdered, bool AllowComments, bool NodeMap>
+inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_jsonc(
+    const basic_jsonc<IsOrdered, AllowComments, NodeMap>& other
+) {
+    if constexpr (JsoncIsOrdered == IsOrdered && JsoncAllowComments == AllowComments && JsoncNodeMap == NodeMap) {
         storage_ = other.storage_;
         if constexpr (JsoncAllowComments && AllowComments) {
             before_comments_ = other.before_comments_;
@@ -963,12 +1002,12 @@ inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_jsonc(co
         std::visit(
             [&](const auto& val) {
                 using VT = std::remove_cvref_t<decltype(val)>;
-                if constexpr (std::same_as<VT, typename basic_jsonc<IsOrdered, AllowComments>::object_type>) {
+                if constexpr (std::same_as<VT, typename basic_jsonc<IsOrdered, AllowComments, NodeMap>::object_type>) {
                     auto value = object_type();
                     for (const auto& [k, v] : val.storage_) { value[k] = basic_jsonc(v); }
                     if constexpr (JsoncAllowComments && AllowComments) { transfer_key_comments(value, val); }
                     storage_ = std::move(value);
-                } else if constexpr (std::same_as<VT, typename basic_jsonc<IsOrdered, AllowComments>::array_type>) {
+                } else if constexpr (std::same_as<VT, typename basic_jsonc<IsOrdered, AllowComments, NodeMap>::array_type>) {
                     auto value = array_type();
                     for (const auto& ele : val.storage_) { value.push_back(basic_jsonc(ele)); }
                     storage_ = std::move(value);
@@ -985,10 +1024,10 @@ inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_jsonc(co
     }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-template <bool IsOrdered, bool AllowComments>
-inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_jsonc(basic_jsonc<IsOrdered, AllowComments>&& other) {
-    if constexpr (JsoncIsOrdered == IsOrdered && JsoncAllowComments == AllowComments) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+template <bool IsOrdered, bool AllowComments, bool NodeMap>
+inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_jsonc(basic_jsonc<IsOrdered, AllowComments, NodeMap>&& other) {
+    if constexpr (JsoncIsOrdered == IsOrdered && JsoncAllowComments == AllowComments && JsoncNodeMap == NodeMap) {
         storage_ = std::move(other.storage_);
         if constexpr (JsoncAllowComments && AllowComments) {
             before_comments_ = std::move(other.before_comments_);
@@ -998,12 +1037,12 @@ inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_jsonc(ba
         std::visit(
             [&](auto& val) {
                 using VT = std::remove_cvref_t<decltype(val)>;
-                if constexpr (std::same_as<VT, typename basic_jsonc<IsOrdered, AllowComments>::object_type>) {
+                if constexpr (std::same_as<VT, typename basic_jsonc<IsOrdered, AllowComments, NodeMap>::object_type>) {
                     auto value = object_type();
                     for (auto&& [k, v] : val.storage_) { value[k] = basic_jsonc(std::move(v)); }
                     if constexpr (JsoncAllowComments && AllowComments) { transfer_key_comments(value, std::move(val)); }
                     storage_ = std::move(value);
-                } else if constexpr (std::same_as<VT, typename basic_jsonc<IsOrdered, AllowComments>::array_type>) {
+                } else if constexpr (std::same_as<VT, typename basic_jsonc<IsOrdered, AllowComments, NodeMap>::array_type>) {
                     auto value = array_type();
                     for (auto&& ele : val.storage_) { value.push_back(basic_jsonc(std::move(ele))); }
                     storage_ = std::move(value);
@@ -1020,11 +1059,11 @@ inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::basic_jsonc(ba
     }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-template <bool IsOrdered, bool AllowComments>
-inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator=(const basic_jsonc<IsOrdered, AllowComments>& other) {
-    if constexpr (JsoncIsOrdered == IsOrdered && JsoncAllowComments == AllowComments) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+template <bool IsOrdered, bool AllowComments, bool NodeMap>
+inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::operator=(const basic_jsonc<IsOrdered, AllowComments, NodeMap>& other) {
+    if constexpr (JsoncIsOrdered == IsOrdered && JsoncAllowComments == AllowComments && JsoncNodeMap == NodeMap) {
         storage_ = other.storage_;
         if constexpr (JsoncAllowComments && AllowComments) {
             before_comments_ = other.before_comments_;
@@ -1034,12 +1073,12 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator=(const basic_jsonc<IsO
         std::visit(
             [&](const auto& val) {
                 using VT = std::remove_cvref_t<decltype(val)>;
-                if constexpr (std::same_as<VT, typename basic_jsonc<IsOrdered, AllowComments>::object_type>) {
+                if constexpr (std::same_as<VT, typename basic_jsonc<IsOrdered, AllowComments, NodeMap>::object_type>) {
                     auto value = object_type();
                     for (const auto& [k, v] : val.storage_) { value[k] = basic_jsonc(v); }
                     if constexpr (JsoncAllowComments && AllowComments) { transfer_key_comments(value, val); }
                     storage_ = std::move(value);
-                } else if constexpr (std::same_as<VT, typename basic_jsonc<IsOrdered, AllowComments>::array_type>) {
+                } else if constexpr (std::same_as<VT, typename basic_jsonc<IsOrdered, AllowComments, NodeMap>::array_type>) {
                     auto value = array_type();
                     for (const auto& ele : val.storage_) { value.push_back(basic_jsonc(ele)); }
                     storage_ = std::move(value);
@@ -1057,11 +1096,11 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator=(const basic_jsonc<IsO
     return *this;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-template <bool IsOrdered, bool AllowComments>
-inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator=(basic_jsonc<IsOrdered, AllowComments>&& other) {
-    if constexpr (JsoncIsOrdered == IsOrdered && JsoncAllowComments == AllowComments) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+template <bool IsOrdered, bool AllowComments, bool NodeMap>
+inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::operator=(basic_jsonc<IsOrdered, AllowComments, NodeMap>&& other) {
+    if constexpr (JsoncIsOrdered == IsOrdered && JsoncAllowComments == AllowComments && JsoncNodeMap == NodeMap) {
         storage_ = std::move(other.storage_);
         if constexpr (JsoncAllowComments && AllowComments) {
             before_comments_ = std::move(other.before_comments_);
@@ -1071,12 +1110,12 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator=(basic_jsonc<IsOrdered
         std::visit(
             [&](auto& val) {
                 using VT = std::remove_cvref_t<decltype(val)>;
-                if constexpr (std::same_as<VT, typename basic_jsonc<IsOrdered, AllowComments>::object_type>) {
+                if constexpr (std::same_as<VT, typename basic_jsonc<IsOrdered, AllowComments, NodeMap>::object_type>) {
                     auto value = object_type();
                     for (auto&& [k, v] : val.storage_) { value[k] = basic_jsonc(std::move(v)); }
                     if constexpr (JsoncAllowComments && AllowComments) { transfer_key_comments(value, std::move(val)); }
                     storage_ = std::move(value);
-                } else if constexpr (std::same_as<VT, typename basic_jsonc<IsOrdered, AllowComments>::array_type>) {
+                } else if constexpr (std::same_as<VT, typename basic_jsonc<IsOrdered, AllowComments, NodeMap>::array_type>) {
                     auto value = array_type();
                     for (auto&& ele : val.storage_) { value.push_back(basic_jsonc(std::move(ele))); }
                     storage_ = std::move(value);
@@ -1094,13 +1133,13 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator=(basic_jsonc<IsOrdered
     return *this;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr value_type basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::type() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr value_type basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::type() const noexcept {
     return static_cast<value_type>(storage_.index());
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr std::string_view basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::type_name() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr std::string_view basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::type_name() const noexcept {
     switch (type()) {
     case value_type::null:
         return "null";
@@ -1126,103 +1165,103 @@ inline constexpr std::string_view basic_jsonc<JsoncIsOrdered, JsoncAllowComments
     std::unreachable();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::hold(value_type value_type) const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::hold(value_type value_type) const noexcept {
     return type() == value_type;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::is_null() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::is_null() const noexcept {
     return hold(value_type::null);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::is_boolean() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::is_boolean() const noexcept {
     return hold(value_type::boolean);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::is_number_signed() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::is_number_signed() const noexcept {
     return hold(value_type::number_integer_signed);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::is_number_unsigned() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::is_number_unsigned() const noexcept {
     return hold(value_type::number_integer_unsigned);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::is_number_normal_integer() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::is_number_normal_integer() const noexcept {
     return is_number_signed() || is_number_unsigned();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::is_number_big_inteager() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::is_number_big_inteager() const noexcept {
     return hold(value_type::number_big_integer);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::is_number_integer() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::is_number_integer() const noexcept {
     return is_number_normal_integer() || is_number_big_inteager();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::is_number_normal_float() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::is_number_normal_float() const noexcept {
     return hold(value_type::number_floating_point);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::is_number_high_precision_float() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::is_number_high_precision_float() const noexcept {
     return hold(value_type::number_high_precision_float);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::is_number_float() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::is_number_float() const noexcept {
     return is_number_normal_float() || is_number_high_precision_float();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::is_normal_number() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::is_normal_number() const noexcept {
     return is_number_normal_float() || is_number_normal_integer();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::is_high_precision_number() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::is_high_precision_number() const noexcept {
     return is_number_high_precision_float() || is_number_big_inteager();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::is_number() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::is_number() const noexcept {
     return is_normal_number() || is_high_precision_number();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::is_string() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::is_string() const noexcept {
     return hold(value_type::string);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::is_object() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::is_object() const noexcept {
     return hold(value_type::object);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::is_array() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::is_array() const noexcept {
     return hold(value_type::array);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::is_primitive() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::is_primitive() const noexcept {
     return is_null() || is_string() || is_number();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::is_structured() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::is_structured() const noexcept {
     return is_array() || is_object();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr std::size_t basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::size() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr std::size_t basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::size() const noexcept {
     return std::visit(
         [](const auto& val) -> std::size_t {
             using T = std::decay_t<decltype(val)>;
@@ -1238,20 +1277,20 @@ inline constexpr std::size_t basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::si
     );
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::contains(std::string_view index) const {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::contains(std::string_view index) const {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->contains(index); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::contains(std::string_view index, value_type type) const {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::contains(std::string_view index, value_type type) const {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->contains(index, type); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::empty() const {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::empty() const {
     return std::visit(
         [&](const auto& val) -> JSONC_RESULT(bool) {
             using T = std::decay_t<decltype(val)>;
@@ -1265,20 +1304,20 @@ inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::empty
     );
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::erase(std::string_view index) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::erase(std::string_view index) {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->erase(index); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::erase(std::size_t where) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::erase(std::size_t where) {
     if (auto* storage = std::get_if<basic_array>(&storage_)) { return storage->erase(where); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an array, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::erase(std::size_t first, std::size_t last) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::erase(std::size_t first, std::size_t last) {
     if (auto* storage = std::get_if<basic_array>(&storage_)) { return storage->erase(first, last); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an array, but is {}", type_name()));
 }
@@ -1297,10 +1336,10 @@ constexpr T truncate_high_precision_number(std::string_view num_str) {
     return num_str.starts_with('-') ? std::numeric_limits<T>::lowest() : std::numeric_limits<T>::max();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 template <typename T>
     requires std::is_arithmetic_v<T>
-inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator T() const {
+inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::operator T() const {
     return std::visit(
         [](const auto& val) -> T {
             using Type = std::decay_t<decltype(val)>;
@@ -1332,10 +1371,10 @@ inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator T() c
     );
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 template <typename T>
     requires std::is_convertible_v<T, std::string>
-inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator T() const {
+inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::operator T() const {
     if (auto* storage = std::get_if<std::string>(&storage_)) { return *storage; }
 #ifdef JSONC_NO_EXCEPTION
     std::abort();
@@ -1344,9 +1383,9 @@ inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator T() c
 #endif
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 template <is_array_like T>
-inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator T() const {
+inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::operator T() const {
     if (auto* storage = std::get_if<basic_array>(&storage_)) { return T(storage->begin(), storage->end()); }
 #ifdef JSONC_NO_EXCEPTION
     std::abort();
@@ -1355,9 +1394,9 @@ inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator T() c
 #endif
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 template <is_object_like T>
-inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator T() const {
+inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::operator T() const {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return T(storage->begin(), storage->end()); }
 #ifdef JSONC_NO_EXCEPTION
     std::abort();
@@ -1366,14 +1405,15 @@ inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator T() c
 #endif
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-template <bool IsOrdered, bool AllowComments>
-[[nodiscard]] inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator basic_jsonc<IsOrdered, AllowComments>() {
-    return basic_jsonc<IsOrdered, AllowComments>(std::as_const(*this));
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+template <bool IsOrdered, bool AllowComments, bool NodeMap>
+[[nodiscard]] inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::
+operator basic_jsonc<IsOrdered, AllowComments, NodeMap>() {
+    return basic_jsonc<IsOrdered, AllowComments, NodeMap>(std::as_const(*this));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::dump(
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::dump(
     int  indent,
     bool ensure_ascii,
     bool ignore_comments,
@@ -1383,7 +1423,13 @@ inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>
     if constexpr (JsoncAllowComments) {
         auto result = std::visit(
             [&](const auto& val) {
-                return dump_typed<JsoncIsOrdered, JsoncAllowComments>(val, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
+                return dump_typed<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>(
+                    val,
+                    ensure_ascii,
+                    indent,
+                    ignore_comments,
+                    multi_line_comments_format
+                );
             },
             storage_
         );
@@ -1406,7 +1452,13 @@ inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>
     } else {
         return std::visit(
             [&](const auto& val) {
-                return dump_typed<JsoncIsOrdered, JsoncAllowComments>(val, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
+                return dump_typed<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>(
+                    val,
+                    ensure_ascii,
+                    indent,
+                    ignore_comments,
+                    multi_line_comments_format
+                );
             },
             storage_
         );
@@ -1414,8 +1466,8 @@ inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>
 }
 
 #if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline std::optional<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::try_dump(
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline std::optional<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::try_dump(
     int  indent,
     bool ensure_ascii,
     bool ignore_comments,
@@ -1424,7 +1476,13 @@ inline std::optional<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments
 ) const {
     auto result = std::visit(
         [&](const auto& val) {
-            return dump_typed<JsoncIsOrdered, JsoncAllowComments, true>(val, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
+            return dump_typed<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap, true>(
+                val,
+                ensure_ascii,
+                indent,
+                ignore_comments,
+                multi_line_comments_format
+            );
         },
         storage_
     );
@@ -1446,8 +1504,8 @@ inline std::optional<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments
 }
 #endif
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::validate_ascii() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::validate_ascii() const noexcept {
     if (storage_.valueless_by_exception()) { return false; }
     return std::visit(
         [](const auto& value) {
@@ -1467,17 +1525,20 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::validate_ascii() co
 template <typename T>
 constexpr bool always_false_v = false;
 
-template <typename T, bool JsoncIsOrdered, bool JsoncAllowComments>
+template <typename T, bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 constexpr bool is_jsonc_type_convertible_v = [] {
     return []<std::size_t... I>(std::index_sequence<I...>) {
-        return (std::same_as<std::variant_alternative_t<I, typename basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::type_variant>, T> || ...);
-    }(std::make_index_sequence<std::variant_size_v<typename basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::type_variant>>{});
+        return (
+            std::same_as<std::variant_alternative_t<I, typename basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::type_variant>, T>
+            || ...
+        );
+    }(std::make_index_sequence<std::variant_size_v<typename basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::type_variant>>{});
 }();
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 template <typename T>
-inline JSONC_RESULT(T&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::as() {
-    if constexpr (is_jsonc_type_convertible_v<T, JsoncIsOrdered, JsoncAllowComments>) {
+inline JSONC_RESULT(T&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::as() {
+    if constexpr (is_jsonc_type_convertible_v<T, JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>) {
         return std::visit(
             [](auto& val) -> JSONC_RESULT(T&) {
                 using Type = std::decay_t<decltype(val)>;
@@ -1496,10 +1557,10 @@ inline JSONC_RESULT(T&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::as() {
     }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 template <typename T>
-inline JSONC_RESULT(const T&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::as() const {
-    if constexpr (is_jsonc_type_convertible_v<T, JsoncIsOrdered, JsoncAllowComments>) {
+inline JSONC_RESULT(const T&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::as() const {
+    if constexpr (is_jsonc_type_convertible_v<T, JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>) {
         return std::visit(
             [](const auto& val) -> JSONC_RESULT(const T&) {
                 using Type = std::decay_t<decltype(val)>;
@@ -1518,10 +1579,10 @@ inline JSONC_RESULT(const T&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::a
     }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 template <typename T>
     requires std::is_arithmetic_v<T>
-inline JSONC_RESULT(T) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get() const {
+inline JSONC_RESULT(T) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::get() const {
     return std::visit(
         [](const auto& val) -> JSONC_RESULT(T) {
             using Type = std::decay_t<decltype(val)>;
@@ -1549,36 +1610,36 @@ inline JSONC_RESULT(T) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get() co
     );
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 template <typename T>
     requires std::is_convertible_v<T, std::string>
-inline JSONC_RESULT(T) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get() const {
+inline JSONC_RESULT(T) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::get() const {
     if (auto* storage = std::get_if<std::string>(&storage_)) { return *storage; }
     JSONC_DETAIL_TYPE_ERROR((diagnostic_conversion_error<T, basic_jsonc>("get<T>() conversion", type_name())));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 template <is_array_like T>
-inline JSONC_RESULT(T) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get() const {
+inline JSONC_RESULT(T) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::get() const {
     if (auto* storage = std::get_if<basic_array>(&storage_)) { return T(storage->begin(), storage->end()); }
     JSONC_DETAIL_TYPE_ERROR((diagnostic_conversion_error<T, basic_jsonc>("get<T>() conversion", type_name())));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 template <is_object_like T>
-inline JSONC_RESULT(T) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get() const {
+inline JSONC_RESULT(T) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::get() const {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return T(storage->begin(), storage->end()); }
     JSONC_DETAIL_TYPE_ERROR((diagnostic_conversion_error<T, basic_jsonc>("get<T>() conversion", type_name())));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::string_view) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_big_int_view() const {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(std::string_view) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::get_big_int_view() const {
     if (auto* storage = std::get_if<basic_big_integer>(&storage_)) { return storage->text(); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be a big integer, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_any_int_string() const {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::get_any_int_string() const {
     return std::visit(
         [&](const auto& val) -> JSONC_RESULT(std::string) {
             using Type = std::decay_t<decltype(val)>;
@@ -1594,14 +1655,14 @@ inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>
     );
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::string_view) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_high_precision_float_view() const {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(std::string_view) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::get_high_precision_float_view() const {
     if (auto* storage = std::get_if<basic_high_precision_float>(&storage_)) { return storage->text(); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be a high-precision float, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_any_float_string() const {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::get_any_float_string() const {
     return std::visit(
         [&](const auto& val) -> JSONC_RESULT(std::string) {
             using Type = std::decay_t<decltype(val)>;
@@ -1617,8 +1678,8 @@ inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>
     );
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_any_number_string() const {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::get_any_number_string() const {
     return std::visit(
         [&](const auto& val) -> JSONC_RESULT(std::string) {
             using Type = std::decay_t<decltype(val)>;
@@ -1634,19 +1695,19 @@ inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>
     );
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator[](
-    std::string_view index
-) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(
+    basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::operator[](std::string_view index) {
     if (hold(value_type::null)) { storage_.template emplace<6>(); }
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return (*storage)[index]; }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator[](
-    std::string_view index
-) const {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::operator[](std::string_view index) const {
     if (auto* storage = std::get_if<basic_object>(&storage_)) {
         auto res = storage->storage_.find(index);
         if (res != storage->storage_.end()) { return JSONC_DETAIL_MAKE_RESULT(res->second); }
@@ -1655,58 +1716,67 @@ inline JSONC_RESULT(const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basi
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator[](std::size_t index) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(
+    basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::operator[](std::size_t index) {
     if (auto* storage = std::get_if<basic_array>(&storage_)) { return (*storage)[index]; }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an array, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator[](
-    std::size_t index
-) const {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::operator[](std::size_t index) const {
     if (auto* storage = std::get_if<basic_array>(&storage_)) { return (*storage)[index]; }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an array, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::at(std::string_view index) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::at(
+    std::string_view index
+) {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->at(index); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(
-    basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&
-) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::at(std::string_view index, const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& default_value) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::at(
+    std::string_view                                                     index,
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>& default_value
+) {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->at(index, default_value); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::at(
-    std::string_view index
-) const {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::at(std::string_view index) const {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->at(index); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::at(std::size_t index) {
-    if (auto* storage = std::get_if<basic_array>(&storage_)) { return storage->at(index); }
-    JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an array, but is {}", type_name()));
-}
-
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::at(
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::at(
     std::size_t index
-) const {
+) {
     if (auto* storage = std::get_if<basic_array>(&storage_)) { return storage->at(index); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an array, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::push_back(const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& val) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::at(std::size_t index) const {
+    if (auto* storage = std::get_if<basic_array>(&storage_)) { return storage->at(index); }
+    JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an array, but is {}", type_name()));
+}
+
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::push_back(
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>& val
+) {
     if (hold(value_type::null)) { storage_.template emplace<7>(); }
     if (auto* storage = std::get_if<basic_array>(&storage_)) {
         storage->push_back(std::move(val));
@@ -1715,8 +1785,10 @@ inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::push_
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an array, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::push_back(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&& val) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::push_back(
+    basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&& val
+) {
     if (hold(value_type::null)) { storage_.template emplace<7>(); }
     if (auto* storage = std::get_if<basic_array>(&storage_)) {
         storage->push_back(std::move(val));
@@ -1725,32 +1797,40 @@ inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::push_
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an array, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::front() const {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::front() const {
     if (auto* storage = std::get_if<basic_array>(&storage_)) { return storage->front(); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an array, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::front() {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(
+    basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::front() {
     if (auto* storage = std::get_if<basic_array>(&storage_)) { return storage->front(); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an array, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::back() const {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::back() const {
     if (auto* storage = std::get_if<basic_array>(&storage_)) { return storage->back(); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an array, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::back() {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(
+    basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::back() {
     if (auto* storage = std::get_if<basic_array>(&storage_)) { return storage->back(); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an array, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::clear() {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::clear() {
     return std::visit(
         [&](auto& val) -> JSONC_RESULT(void) {
             using T = std::decay_t<decltype(val)>;
@@ -1765,79 +1845,87 @@ inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::clear
     );
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::iterator basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::begin() noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::begin() noexcept {
     return iterator::template make_begin<false>(*this);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::iterator basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::end() noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::end() noexcept {
     return iterator::template make_end<false>(*this);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::const_iterator basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::begin() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::const_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::begin() const noexcept {
     return const_iterator::template make_begin<false>(*this);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::const_iterator basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::end() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::const_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::end() const noexcept {
     return const_iterator::template make_end<false>(*this);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::const_iterator basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::cbegin() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::const_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::cbegin() const noexcept {
     return const_iterator::template make_begin<false>(*this);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::const_iterator basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::cend() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::const_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::cend() const noexcept {
     return const_iterator::template make_end<false>(*this);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::reverse_iterator basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::rbegin() noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::reverse_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::rbegin() noexcept {
     return reverse_iterator::template make_begin<true>(*this);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::reverse_iterator basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::rend() noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::reverse_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::rend() noexcept {
     return reverse_iterator::template make_end<true>(*this);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::const_reverse_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::rbegin() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::const_reverse_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::rbegin() const noexcept {
     return const_reverse_iterator::template make_begin<true>(*this);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::const_reverse_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::rend() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::const_reverse_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::rend() const noexcept {
     return const_reverse_iterator::template make_end<true>(*this);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::const_reverse_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::crbegin() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::const_reverse_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::crbegin() const noexcept {
     return const_reverse_iterator::template make_begin<true>(*this);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::const_reverse_iterator
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::crend() const noexcept {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::const_reverse_iterator
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::crend() const noexcept {
     return const_reverse_iterator::template make_end<true>(*this);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::deep_merge(const basic_jsonc& other, bool merge_list) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::deep_merge(const basic_jsonc& other, bool merge_list) {
     // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): the source may alias the destination.
     const basic_jsonc source(other);
     deep_merge_impl(source, merge_list);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::deep_merge_impl(const basic_jsonc& other, bool merge_list) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::deep_merge_impl(const basic_jsonc& other, bool merge_list) {
     if (auto* target = std::get_if<basic_object>(&storage_); target && other.is_object()) {
         const auto& source = std::get<basic_object>(other.storage_);
         for (const auto& [key, value] : source) { (*target)[key].deep_merge_impl(value, merge_list); }
@@ -1848,15 +1936,15 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::deep_merge_impl(con
     }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::merge_patch(const basic_jsonc& patch) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::merge_patch(const basic_jsonc& patch) {
     // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): the patch may alias the destination.
     const basic_jsonc source(patch);
     merge_patch_impl(source);
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::merge_patch_impl(const basic_jsonc& patch) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::merge_patch_impl(const basic_jsonc& patch) {
     const auto* source = std::get_if<basic_object>(&patch.storage_);
     if (!source) {
         operator=(patch);
@@ -1873,8 +1961,10 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::merge_patch_impl(co
     }
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::merge_comments(const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& other)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::merge_comments(
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>& other
+)
     requires(JsoncAllowComments)
 {
     if (is_object() && other.is_object()) {
@@ -1894,8 +1984,8 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::merge_comments(cons
     set_after_comments(other.get_after_comments());
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::move_comments_to_before()
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::move_comments_to_before()
     requires(JsoncAllowComments)
 {
     if (is_object()) {
@@ -1915,114 +2005,115 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::move_comments_to_be
     after_comments_.clear();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::operator==(const basic_jsonc<JsoncIsOrdered, JsoncAllowComments>& other) const {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::operator==(
+    const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>& other
+) const {
     return storage_ == other.storage_;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::has_before_comments() const noexcept
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::has_before_comments() const noexcept
     requires(JsoncAllowComments)
 {
     return before_comments_.size() != 0;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::has_after_comments() const noexcept
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::has_after_comments() const noexcept
     requires(JsoncAllowComments)
 {
     return after_comments_.size() != 0;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline std::vector<std::string>& basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::before_comments() noexcept
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline std::vector<std::string>& basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::before_comments() noexcept
     requires(JsoncAllowComments)
 {
     return before_comments_;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline const std::vector<std::string>& basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::before_comments() const noexcept
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline const std::vector<std::string>& basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::before_comments() const noexcept
     requires(JsoncAllowComments)
 {
     return before_comments_;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline std::vector<std::string>& basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::after_comments() noexcept
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline std::vector<std::string>& basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::after_comments() noexcept
     requires(JsoncAllowComments)
 {
     return after_comments_;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline const std::vector<std::string>& basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::after_comments() const noexcept
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline const std::vector<std::string>& basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::after_comments() const noexcept
     requires(JsoncAllowComments)
 {
     return after_comments_;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline std::vector<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_before_comments() const
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline std::vector<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::get_before_comments() const
     requires(JsoncAllowComments)
 {
     return before_comments_;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline std::vector<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_after_comments() const
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline std::vector<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::get_after_comments() const
     requires(JsoncAllowComments)
 {
     return after_comments_;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::set_before_comments(const std::vector<std::string>& comments)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::set_before_comments(const std::vector<std::string>& comments)
     requires(JsoncAllowComments)
 {
     before_comments_ = comments;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::set_after_comments(const std::vector<std::string>& comments)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::set_after_comments(const std::vector<std::string>& comments)
     requires(JsoncAllowComments)
 {
     after_comments_ = comments;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::add_before_comment(std::string_view comment)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::add_before_comment(std::string_view comment)
     requires(JsoncAllowComments)
 {
     auto parsed = split_comments(comment);
     before_comments_.insert(before_comments_.end(), parsed.begin(), parsed.end());
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::add_after_comment(std::string_view comment)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::add_after_comment(std::string_view comment)
     requires(JsoncAllowComments)
 {
     auto parsed = split_comments(comment);
     after_comments_.insert(after_comments_.end(), parsed.begin(), parsed.end());
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::clear_before_comments()
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::clear_before_comments()
     requires(JsoncAllowComments)
 {
     before_comments_.clear();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::clear_after_comments()
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::clear_after_comments()
     requires(JsoncAllowComments)
 {
     after_comments_.clear();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::remove_before_comment(std::size_t comment_index)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::remove_before_comment(std::size_t comment_index)
     requires(JsoncAllowComments)
 {
     if (comment_index < before_comments_.size()) {
@@ -2032,8 +2123,8 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::remove_before_comme
     return false;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::remove_after_comment(std::size_t comment_index)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::remove_after_comment(std::size_t comment_index)
     requires(JsoncAllowComments)
 {
     if (comment_index < after_comments_.size()) {
@@ -2043,46 +2134,48 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::remove_after_commen
     return false;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr std::size_t basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::before_comments_size() const noexcept
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr std::size_t basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::before_comments_size() const noexcept
     requires(JsoncAllowComments)
 {
     return before_comments_.size();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline constexpr std::size_t basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::after_comments_size() const noexcept
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline constexpr std::size_t basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::after_comments_size() const noexcept
     requires(JsoncAllowComments)
 {
     return after_comments_.size();
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::has_key_before_comments(std::string_view index) const
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::has_key_before_comments(std::string_view index) const
     requires(JsoncAllowComments)
 {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->has_key_before_comments(index); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::has_key_after_comments(std::string_view index) const
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::has_key_after_comments(std::string_view index) const
     requires(JsoncAllowComments)
 {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->has_key_after_comments(index); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::vector<std::string>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::key_before_comments(std::string_view index)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(std::vector<std::string>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::key_before_comments(
+    std::string_view index
+)
     requires(JsoncAllowComments)
 {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->key_before_comments(index); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(const std::vector<std::string>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::key_before_comments(
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(const std::vector<std::string>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::key_before_comments(
     std::string_view index
 ) const
     requires(JsoncAllowComments)
@@ -2091,96 +2184,110 @@ inline JSONC_RESULT(const std::vector<std::string>&) basic_jsonc<JsoncIsOrdered,
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::vector<std::string>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::key_after_comments(std::string_view index)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(std::vector<std::string>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::key_after_comments(
+    std::string_view index
+)
     requires(JsoncAllowComments)
 {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->key_after_comments(index); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(const std::vector<std::string>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::key_after_comments(std::string_view index) const
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(const std::vector<std::string>&) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::key_after_comments(
+    std::string_view index
+) const
     requires(JsoncAllowComments)
 {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->key_after_comments(index); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::vector<std::string>) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_key_before_comments(std::string_view index) const
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(std::vector<std::string>) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::get_key_before_comments(
+    std::string_view index
+) const
     requires(JsoncAllowComments)
 {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->get_key_before_comments(index); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::vector<std::string>) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_key_after_comments(std::string_view index) const
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(std::vector<std::string>) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::get_key_after_comments(
+    std::string_view index
+) const
     requires(JsoncAllowComments)
 {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->get_key_after_comments(index); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 inline JSONC_RESULT(
     std::string
-) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_key_before_comment(std::string_view index, std::size_t comment_index) const
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::get_key_before_comment(std::string_view index, std::size_t comment_index) const
     requires(JsoncAllowComments)
 {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->get_key_before_comment(index, comment_index); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 inline JSONC_RESULT(
     std::string
-) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::get_key_after_comment(std::string_view index, std::size_t comment_index) const
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::get_key_after_comment(std::string_view index, std::size_t comment_index) const
     requires(JsoncAllowComments)
 {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->get_key_after_comment(index, comment_index); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(
-    bool
-) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::set_key_before_comments(std::string_view index, const std::vector<std::string>& comments)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::set_key_before_comments(
+    std::string_view                index,
+    const std::vector<std::string>& comments
+)
     requires(JsoncAllowComments)
 {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->set_key_before_comments(index, comments); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(
-    bool
-) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::set_key_after_comments(std::string_view index, const std::vector<std::string>& comments)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::set_key_after_comments(
+    std::string_view                index,
+    const std::vector<std::string>& comments
+)
     requires(JsoncAllowComments)
 {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->set_key_after_comments(index, comments); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::add_key_before_comment(std::string_view index, std::string_view comment)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(
+    bool
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::add_key_before_comment(std::string_view index, std::string_view comment)
     requires(JsoncAllowComments)
 {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->add_key_before_comment(index, comment); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::add_key_after_comment(std::string_view index, std::string_view comment)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(
+    bool
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::add_key_after_comment(std::string_view index, std::string_view comment)
     requires(JsoncAllowComments)
 {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->add_key_after_comment(index, comment); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::clear_key_before_comments(std::string_view index)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::clear_key_before_comments(std::string_view index)
     requires(JsoncAllowComments)
 {
     if (auto* storage = std::get_if<basic_object>(&storage_)) {
@@ -2190,8 +2297,8 @@ inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::clear
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::clear_key_after_comments(std::string_view index)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::clear_key_after_comments(std::string_view index)
     requires(JsoncAllowComments)
 {
     if (auto* storage = std::get_if<basic_object>(&storage_)) {
@@ -2201,34 +2308,36 @@ inline JSONC_RESULT(void) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::clear
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 inline JSONC_RESULT(
     bool
-) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::remove_key_before_comment(std::string_view index, std::size_t comment_index)
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::remove_key_before_comment(std::string_view index, std::size_t comment_index)
     requires(JsoncAllowComments)
 {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->remove_key_before_comment(index, comment_index); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::remove_key_after_comment(std::string_view index, std::size_t comment_index)
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(
+    bool
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::remove_key_after_comment(std::string_view index, std::size_t comment_index)
     requires(JsoncAllowComments)
 {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->remove_key_after_comment(index, comment_index); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::size_t) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::key_before_comments_size(std::string_view index) const
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(std::size_t) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::key_before_comments_size(std::string_view index) const
     requires(JsoncAllowComments)
 {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->key_before_comments_size(index); }
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_RESULT(std::size_t) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::key_after_comments_size(std::string_view index) const
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_RESULT(std::size_t) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::key_after_comments_size(std::string_view index) const
     requires(JsoncAllowComments)
 {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return storage->key_after_comments_size(index); }
@@ -2260,9 +2369,9 @@ inline bool is_int(std::string_view view) {
     return std::ranges::all_of(view, [](char c) { return std::isdigit(static_cast<unsigned char>(c)); });
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline std::optional<basic_jsonc<JsoncIsOrdered, JsoncAllowComments>>
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::from_any_int(std::string_view view) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline std::optional<basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>>
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::from_any_int(std::string_view view) {
     if (view.empty()) { return std::nullopt; }
     bool is_int{true};
     bool is_negative{false};
@@ -2292,9 +2401,9 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::from_any_int(std::string_view v
     return std::nullopt;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline std::optional<basic_jsonc<JsoncIsOrdered, JsoncAllowComments>>
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::from_any_float(std::string_view view, bool float_keep_precision) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline std::optional<basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>>
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::from_any_float(std::string_view view, bool float_keep_precision) {
     bool is_int{true};
     bool is_negative{false};
     bool is_scientific{false};
@@ -2311,9 +2420,9 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::from_any_float(std::string_view
     return std::nullopt;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline std::optional<basic_jsonc<JsoncIsOrdered, JsoncAllowComments>>
-basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::from_any_number(std::string_view view, bool float_keep_precision) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline std::optional<basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>>
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::from_any_number(std::string_view view, bool float_keep_precision) {
     if (view.empty()) { return std::nullopt; }
     bool is_int{true};
     bool is_negative{false};
@@ -2353,15 +2462,13 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::from_any_number(std::string_vie
     return std::nullopt;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_PARSE_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::parse(
-    std::string_view content,
-    bool             allow_trailing_comma,
-    bool             ignore_comments,
-    bool             float_keep_precision
-) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_PARSE_RESULT(
+    basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::
+    parse(std::string_view content, bool allow_trailing_comma, bool ignore_comments, bool float_keep_precision) {
     const detail::parse_context context{content, get_max_parse_depth()};
-    return detail::parse_basic_jsonc<JsoncIsOrdered, JsoncAllowComments>(
+    return detail::parse_basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>(
         content,
         allow_trailing_comma,
         ignore_comments,
@@ -2371,15 +2478,13 @@ inline JSONC_PARSE_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>) basic
     );
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline JSONC_PARSE_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>) basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::parse_full(
-    std::string_view content,
-    bool             allow_trailing_comma,
-    bool             ignore_comments,
-    bool             float_keep_precision
-) {
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline JSONC_PARSE_RESULT(
+    basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>
+) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::
+    parse_full(std::string_view content, bool allow_trailing_comma, bool ignore_comments, bool float_keep_precision) {
     const detail::parse_context context{content, get_max_parse_depth()};
-    auto                        result = detail::parse_basic_jsonc<JsoncIsOrdered, JsoncAllowComments>(
+    auto                        result = detail::parse_basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>(
         content,
         allow_trailing_comma,
         ignore_comments,
@@ -2400,8 +2505,8 @@ inline JSONC_PARSE_RESULT(basic_jsonc<JsoncIsOrdered, JsoncAllowComments>) basic
     return result;
 }
 
-template <bool JsoncIsOrdered, bool JsoncAllowComments>
-inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::validate(
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::validate(
     std::string_view content,
     bool             allow_trailing_comma,
     bool             ignore_comments,
@@ -2411,7 +2516,7 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments>::validate(
     try {
         (void)parse_full(content, allow_trailing_comma, ignore_comments, float_keep_precision);
         return true;
-    } catch (const detail::parse_error&) { return false; }
+    } catch (const parse_error&) { return false; }
 #else
     return parse_full(content, allow_trailing_comma, ignore_comments, float_keep_precision).has_value();
 #endif

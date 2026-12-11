@@ -31,15 +31,19 @@ namespace sculk::jsonc {
  * @see detail::basic_jsonc
  * @{
  */
-/// JSON value with key-sorted objects and no comment storage.
-using json = detail::basic_jsonc<false, false>;
-/// JSON value with insertion-ordered objects and no comment storage.
-using ordered_json = detail::basic_jsonc<true, false>;
+/// JSON values with insertion-ordered, flat-sorted, and node-sorted objects.
+using ordered_hash_json = detail::basic_jsonc<true, false, false>;
+using sorted_flat_json  = detail::basic_jsonc<false, false, false>;
+using sorted_node_json  = detail::basic_jsonc<false, false, true>;
+using json              = sorted_flat_json;
+using ordered_json      = ordered_hash_json;
 
-/// JSONC value with key-sorted objects and comment storage.
-using jsonc = detail::basic_jsonc<false, true>;
-/// JSONC value with insertion-ordered objects and comment storage.
-using ordered_jsonc = detail::basic_jsonc<true, true>;
+/// JSONC values with insertion-ordered, flat-sorted, and node-sorted objects.
+using ordered_hash_jsonc = detail::basic_jsonc<true, true, false>;
+using sorted_flat_jsonc  = detail::basic_jsonc<false, true, false>;
+using sorted_node_jsonc  = detail::basic_jsonc<false, true, true>;
+using jsonc              = sorted_flat_jsonc;
+using ordered_jsonc      = ordered_hash_jsonc;
 /// @}
 
 } // namespace sculk::jsonc

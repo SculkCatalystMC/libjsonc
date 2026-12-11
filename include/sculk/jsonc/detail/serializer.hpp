@@ -197,13 +197,13 @@ class serialization_writer {
         return true;
     }
 
-    template <bool B, bool A>
-    bool write_value(const basic_jsonc<B, A>& value, std::size_t prefix) {
-        return std::visit([&](const auto& stored) { return write_typed<B, A>(stored, prefix); }, value.storage_);
+    template <bool B, bool A, bool N>
+    bool write_value(const basic_jsonc<B, A, N>& value, std::size_t prefix) {
+        return std::visit([&](const auto& stored) { return write_typed<B, A, N>(stored, prefix); }, value.storage_);
     }
 
-    template <bool B, bool A>
-    bool write_array(const typename basic_jsonc<B, A>::array_type& array, std::size_t prefix) {
+    template <bool B, bool A, bool N>
+    bool write_array(const typename basic_jsonc<B, A, N>::array_type& array, std::size_t prefix) {
         if (indent_ > 0 && indent_space_.empty()) { indent_space_.resize(static_cast<std::size_t>(indent_), ' '); }
         append_char('[', prefix);
         if (line_feed_ && !array.empty()) { append_char('\n', prefix); }
@@ -231,8 +231,8 @@ class serialization_writer {
         return true;
     }
 
-    template <bool B, bool A>
-    bool write_object(const typename basic_jsonc<B, A>::object_type& object, std::size_t prefix) {
+    template <bool B, bool A, bool N>
+    bool write_object(const typename basic_jsonc<B, A, N>::object_type& object, std::size_t prefix) {
         if (indent_ > 0 && indent_space_.empty()) { indent_space_.resize(static_cast<std::size_t>(indent_), ' '); }
         append_char('{', prefix);
         if (line_feed_ && !object.empty()) { append_char('\n', prefix); }
@@ -240,7 +240,7 @@ class serialization_writer {
         for (auto&& [key, value] : object) {
             --remaining;
             if (line_feed_) { append(indent_space_, prefix); }
-            const typename basic_jsonc<B, A>::object_type::key_comments* comments = nullptr;
+            const typename basic_jsonc<B, A, N>::object_type::key_comments* comments = nullptr;
             if constexpr (A) {
                 if (!ignore_comments_) {
                     const auto it = object.key_comments_.find(key);
@@ -299,17 +299,17 @@ public:
       ignore_comments_(ignore_comments),
       multi_line_comments_format_(multi_line_comments_format) {}
 
-    template <bool B, bool A, typename T>
+    template <bool B, bool A, bool N, typename T>
     bool write_typed(const T& value, std::size_t prefix = 0) {
         if constexpr (std::same_as<T, std::monostate>) {
             output_.append("null");
             return true;
         } else if constexpr (std::same_as<T, std::string>) {
             return write_string(value);
-        } else if constexpr (std::same_as<T, typename basic_jsonc<B, A>::array_type>) {
-            return write_array<B, A>(value, prefix);
-        } else if constexpr (std::same_as<T, typename basic_jsonc<B, A>::object_type>) {
-            return write_object<B, A>(value, prefix);
+        } else if constexpr (std::same_as<T, typename basic_jsonc<B, A, N>::array_type>) {
+            return write_array<B, A, N>(value, prefix);
+        } else if constexpr (std::same_as<T, typename basic_jsonc<B, A, N>::object_type>) {
+            return write_object<B, A, N>(value, prefix);
         } else if constexpr (std::is_integral_v<T> && !std::same_as<T, bool>) {
             char buffer[std::numeric_limits<T>::digits10 + 3];
             const auto [end, error] = std::to_chars(std::begin(buffer), std::end(buffer), value);
@@ -337,11 +337,11 @@ inline std::string format_comments(const std::vector<std::string>& comments, std
     return serialization_writer::format_comments(comments, indent, nolinefeed, multi_line);
 }
 
-template <bool B, bool A, bool TryDump = false, typename T>
+template <bool B, bool A, bool N, bool TryDump = false, typename T>
 inline dump_result_t<TryDump> dump_typed(const T& value, bool ensure_ascii, int indent, bool ignore_comments, bool multi_line_comments_format) {
     std::string          result;
     serialization_writer writer(result, ensure_ascii, indent, ignore_comments, multi_line_comments_format);
-    if (!writer.template write_typed<B, A>(value)) {
+    if (!writer.template write_typed<B, A, N>(value)) {
         if constexpr (TryDump) {
             return std::nullopt;
         } else {
