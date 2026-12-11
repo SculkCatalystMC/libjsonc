@@ -257,7 +257,7 @@ if(JSONC_ENABLE_TEST)
 	target_link_libraries(libjsonc_example PRIVATE libjsonc::libjsonc)
 	target_compile_definitions(libjsonc_example PRIVATE JSONC_USE_EXPECTED)
 
-	foreach(jsonc_mode IN ITEMS exceptions no_exceptions expected expected_no_detail)
+	foreach(jsonc_mode IN ITEMS exceptions no_exceptions auto_no_exceptions explicit_no_exceptions expected expected_exceptions expected_no_detail)
 		add_executable(libjsonc_error_modes_${jsonc_mode} tests/error_modes.cpp)
 		target_include_directories(libjsonc_error_modes_${jsonc_mode} PRIVATE "${JSONC_PUBLIC_INCLUDE_DIR}")
 		target_compile_features(libjsonc_error_modes_${jsonc_mode} PRIVATE cxx_std_23)
@@ -271,9 +271,13 @@ if(JSONC_ENABLE_TEST)
 			target_compile_definitions(libjsonc_error_modes_${jsonc_mode} PRIVATE JSONC_USE_TSL_ORDERED_MAP)
 		endif()
 
-		if(jsonc_mode STREQUAL "no_exceptions")
+		if(jsonc_mode STREQUAL "no_exceptions" OR jsonc_mode STREQUAL "explicit_no_exceptions")
 			target_compile_definitions(libjsonc_error_modes_${jsonc_mode} PRIVATE JSONC_NO_EXCEPTION)
-		elseif(jsonc_mode STREQUAL "expected" OR jsonc_mode STREQUAL "expected_no_detail")
+		elseif(jsonc_mode STREQUAL "auto_no_exceptions")
+			target_compile_definitions(libjsonc_error_modes_${jsonc_mode} PRIVATE JSONC_TEST_AUTO_NO_EXCEPTIONS)
+		elseif(jsonc_mode STREQUAL "exceptions")
+			target_compile_definitions(libjsonc_error_modes_${jsonc_mode} PRIVATE JSONC_TEST_DEFAULT_EXCEPTIONS)
+		elseif(jsonc_mode STREQUAL "expected" OR jsonc_mode STREQUAL "expected_exceptions" OR jsonc_mode STREQUAL "expected_no_detail")
 			target_compile_definitions(libjsonc_error_modes_${jsonc_mode} PRIVATE JSONC_USE_EXPECTED)
 
 			if(jsonc_mode STREQUAL "expected_no_detail")
@@ -281,7 +285,7 @@ if(JSONC_ENABLE_TEST)
 			endif()
 		endif()
 
-		if(NOT jsonc_mode STREQUAL "exceptions")
+		if(NOT jsonc_mode STREQUAL "exceptions" AND NOT jsonc_mode STREQUAL "explicit_no_exceptions" AND NOT jsonc_mode STREQUAL "expected_exceptions")
 			if(MSVC)
 				target_compile_options(libjsonc_error_modes_${jsonc_mode} PRIVATE /EHs-c-)
 				target_compile_definitions(libjsonc_error_modes_${jsonc_mode} PRIVATE _HAS_EXCEPTIONS=0)
@@ -344,6 +348,12 @@ if(JSONC_ENABLE_TEST)
 				-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/error_abort.cmake")
 		endforeach()
 	endforeach()
+
+	add_test(NAME libjsonc_abort_auto_no_exceptions
+		COMMAND ${CMAKE_COMMAND}
+		-DTEST_EXECUTABLE=$<TARGET_FILE:libjsonc_error_modes_auto_no_exceptions>
+		-DTEST_CASE=json-key
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/error_abort.cmake")
 
 	if(JSONC_BUILD_C_API)
 		enable_language(C)

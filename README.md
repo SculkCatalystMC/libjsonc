@@ -89,11 +89,16 @@ when comment transfer is desired. C callers use `jsonc_variant_merge_patch` and
 
 The library supports three error-handling styles:
 
-- Default exception-based behavior.
+- Exception-based behavior by default; automatically enables `JSONC_NO_EXCEPTION` when compiler exceptions are disabled on GCC, Clang, or MSVC.
 - `JSONC_USE_EXPECTED`: returns `std::expected`-based results.
 - `JSONC_NO_EXCEPTION` alone: `parse` returns `std::optional`; `dump` returns a string and reported serialization errors abort, while `try_dump` returns `std::optional<std::string>`.
 
-If `JSONC_USE_EXPECTED` is enabled, `JSONC_NO_EXCEPTION` is enabled automatically.
+`JSONC_USE_EXPECTED` is always explicit and also enables `JSONC_NO_EXCEPTION`.
+Explicitly defining `JSONC_NO_EXCEPTION` always takes effect. Unknown compilers
+do not switch modes automatically; define `JSONC_NO_EXCEPTION` manually when
+exceptions are disabled. Automatic switching changes some API return types and
+error behavior. All translation units using the library must use consistent
+error-handling configuration and compiler exception settings to avoid ODR violations.
 
 Exception messages (`what()`) and detailed expected errors (`error().message()`)
 include the reason for failure. Use `error().code()` to obtain the error category.

@@ -82,11 +82,14 @@ JSON 不保留注释，JSONC 支持注释。C API 继续使用插入顺序 JSONC
 
 库支持三种错误处理方式：
 
-- 默认基于异常。
+- 默认基于异常；在 GCC、Clang 和 MSVC 禁用编译器异常时，自动启用 `JSONC_NO_EXCEPTION`。
 - `JSONC_USE_EXPECTED`：返回基于 `std::expected` 的结果。
 - 仅启用 `JSONC_NO_EXCEPTION`：`parse` 返回 `std::optional`；`dump` 返回字符串，序列化错误会终止进程，`try_dump` 则返回 `std::optional<std::string>`。
 
-如果启用了 `JSONC_USE_EXPECTED`，则会自动启用 `JSONC_NO_EXCEPTION`。
+`JSONC_USE_EXPECTED` 必须显式启用，同时会自动启用 `JSONC_NO_EXCEPTION`；显式启用
+`JSONC_NO_EXCEPTION` 始终有效。无法识别的编译器不会自动切换，禁用异常时应手动定义
+`JSONC_NO_EXCEPTION`。自动切换会改变部分 API 的返回类型和错误行为，所有使用该库的翻译单元
+必须使用一致的错误处理配置和编译器异常设置，以避免违反 ODR。
 
 异常信息（`what()`）和详细 expected 错误（`error().message()`）会说明失败原因，
 `error().code()` 返回错误类别。错误对象存活且未被修改时，返回的信息引用保持有效。

@@ -13,6 +13,11 @@
 #include <type_traits>
 #include <utility>
 
+#if !defined(JSONC_NO_EXCEPTION) && !defined(__cpp_exceptions) && !defined(__EXCEPTIONS) && !defined(_CPPUNWIND)                                     \
+    && (defined(__clang__) || defined(__GNUC__) || defined(_MSC_VER))
+#define JSONC_NO_EXCEPTION
+#endif
+
 #if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
 #include <optional>
 #endif

@@ -17,7 +17,9 @@ namespace sculk::jsonc {
  * and comment policy. The ordered variants preserve insertion order; the
  * non-ordered variants iterate over keys in sorted order.
  *
- * By default, failing operations throw exceptions. Define JSONC_USE_EXPECTED
+ * By default, failing operations throw exceptions when compiler exceptions
+ * are enabled. GCC, Clang and MSVC automatically enable JSONC_NO_EXCEPTION
+ * when compiler exceptions are disabled. Define JSONC_USE_EXPECTED explicitly
  * before including this header to return std::expected-based results instead;
  * it also enables JSONC_NO_EXCEPTION. With JSONC_NO_EXCEPTION alone, parse
  * returns std::optional; other reported errors terminate the process.
@@ -26,8 +28,8 @@ namespace sculk::jsonc {
  * the error category rather than an owned diagnostic message.
  * JSONC_USE_TSL_ORDERED_MAP selects the optional ordered-object backend and
  * requires the tsl::ordered_map headers to be available.
- * Use the same configuration macros in all translation units that exchange
- * these types.
+ * Use the same configuration macros and compiler exception settings in all
+ * translation units that use these types.
  * @see detail::basic_jsonc
  * @{
  */

@@ -14,6 +14,13 @@
 #include <type_traits>
 #include <utility>
 
+#if defined(JSONC_TEST_AUTO_NO_EXCEPTIONS) && (!defined(JSONC_NO_EXCEPTION) || defined(JSONC_USE_EXPECTED))
+#error Automatic exception detection must select the optional mode.
+#endif
+#if defined(JSONC_TEST_DEFAULT_EXCEPTIONS) && (defined(JSONC_NO_EXCEPTION) || defined(JSONC_USE_EXPECTED))
+#error Exceptions-enabled builds must default to exception mode.
+#endif
+
 #ifndef JSONC_NO_EXCEPTION
 namespace {
 bool fail_next_allocation = false;
