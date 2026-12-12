@@ -135,9 +135,9 @@ int main(void) {
     jsonc_clear_last_error();
     CHECK(jsonc_parse_content("[1,]", false) == NULL);
     CHECK(strstr(jsonc_get_last_error(), "trailing comma") != NULL);
-    CHECK(strstr(jsonc_get_last_error(), "near \"[1,]\"") != NULL);
+    CHECK(strstr(jsonc_get_last_error(), "near \"[1,>>]<<\"") != NULL);
     CHECK(jsonc_parse_content_strict("{\"a\"=1}", false) == NULL);
-    CHECK(strstr(jsonc_get_last_error(), "near \"{\\\"a\\\"=1}\"") != NULL);
+    CHECK(strstr(jsonc_get_last_error(), "near \"{\\\"a\\\">>=<<1}\"") != NULL);
     CHECK(jsonc_parse_content("[1,]", false) == NULL);
     jsonc_variant_t trailing = jsonc_parse_content("[1,]", true);
     CHECK(trailing != NULL);

@@ -171,15 +171,15 @@ int check_parse_diagnostics() {
     for (const auto& test : cases) {
         failures += check_diagnostic([&] { return Json::parse_full(test.input, false, true); }, {test.location, test.reason});
     }
-    failures += check_diagnostic([] { return Json::parse_full(""); }, {R"(near "")"});
-    failures += check_diagnostic([] { return Json::parse_full("@abc"); }, {R"(near "@abc")"});
-    failures += check_diagnostic([] { return Json::parse_full("[1"); }, {R"(near "[1")"});
-    failures += check_diagnostic([] { return Json::parse_full(std::string_view{"[1\0]", 4}); }, {R"(near "[1\x00]")"});
-    failures += check_diagnostic([] { return Json::parse_full("{\r\n \"a\" =1}"); }, {R"(near "{\r\n \"a\" =1}")"});
-    failures += check_diagnostic([] { return Json::parse_full("{\"\xc3\xa9\"=0}"); }, {R"(near "{\"\xC3\xA9\"=0}")"});
+    failures += check_diagnostic([] { return Json::parse_full(""); }, {R"(near ">>EOF<<")"});
+    failures += check_diagnostic([] { return Json::parse_full("@abc"); }, {R"(near ">>@<<abc")"});
+    failures += check_diagnostic([] { return Json::parse_full("[1"); }, {R"(near "[1>>EOF<<")"});
+    failures += check_diagnostic([] { return Json::parse_full(std::string_view{"[1\0]", 4}); }, {R"(near "[1>>\x00<<]")"});
+    failures += check_diagnostic([] { return Json::parse_full("{\r\n \"a\" =1}"); }, {R"(near "{\r\n \"a\" >>=<<1}")"});
+    failures += check_diagnostic([] { return Json::parse_full("{\"\xc3\xa9\"=0}"); }, {R"(near "{\"\xC3\xA9\">>=<<0}")"});
     failures += check_diagnostic(
         [] { return Json::parse_full(std::string(40, ' ') + "@tail" + std::string(40, 'z')); },
-        {R"(near "                @tailzzzzzzzzzzz")"}
+        {R"(near "                >>@<<tailzzzzzzzzzzz")"}
     );
 #ifdef JSONC_NO_EXCEPTION
     failures += check(Json::parse("{} trailing").has_value(), "parse must continue accepting a value prefix");

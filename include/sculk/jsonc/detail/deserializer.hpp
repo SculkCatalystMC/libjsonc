@@ -65,8 +65,13 @@ struct parse_context {
                 ++column;
             }
         }
-        const auto start   = offset > 16 ? offset - 16 : 0;
-        const auto excerpt = diagnostic_quote(input.substr(start, 32));
+        const auto start     = offset > 16 ? offset - 16 : 0;
+        auto       before    = diagnostic_quote(input.substr(start, offset - start));
+        auto       offending = remaining.empty() ? std::string{"EOF"} : diagnostic_quote(remaining.substr(0, 1));
+        auto       after     = diagnostic_quote(remaining.empty() ? std::string_view{} : remaining.substr(1, 31 - (offset - start)));
+        before.pop_back();
+        if (!remaining.empty()) { offending = offending.substr(1, offending.size() - 2); }
+        const auto excerpt = before + ">>" + offending + "<<" + after.substr(1);
         return std::format("at line {}, column {} (byte offset {}): {}; near {}", line, column, offset, reason, excerpt);
     }
 

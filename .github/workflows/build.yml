@@ -3,6 +3,17 @@ name: Build libjsonc
 on:
   push:
     branches: [main]
+    paths:
+      - ".clang-format"
+      - ".clang-tidy"
+      - ".github/workflows/build.yml"
+      - ".gitignore"
+      - "CMakeLists.txt"
+      - "benchmarks/**"
+      - "cmake/**"
+      - "include/**"
+      - "src/**"
+      - "tests/**"
   pull_request:
     branches: [main]
   workflow_call:

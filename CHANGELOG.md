@@ -2,20 +2,24 @@
 
 ## [Unreleased]
 
-- Add precise byte/line/column parse diagnostics, preserve nested comment and Unicode errors, and report types, keys, bounds, and invalid UTF-8 locations in C++ errors.
-- Make detailed expected error fields private; use `code()` and `message()` to access them.
-- Rewrite the C API and add access to parsing errors.
-- Add exception-control options and use `long double` for floating-point values.
+### Features
+
+- Preserve floating-point input text when conversion would change its decimal value.
+- Limit parser nesting to 128 containers by default, with compile-time and runtime configuration.
+- Improve parse and serialization diagnostics with byte/line/column locations, nested error causes, and details about types, keys, bounds, and invalid UTF-8.
+- Add configurable exception handling and `std::expected` results.
+- Rewrite the C API and expose parsing errors.
+
+### Fixes and improvements
+
+- Fix iterator and comment handling, and align ordered-object traversal and conversions across backends.
+- Store ordered-object entries contiguously and retain key comments when converting between ordering policies.
 - Add a macOS `charconv` fallback.
-- Fix iterator and comment handling, and expand tests across both ordered-map backends.
-- Build and test Windows, Linux, and macOS on x64 and ARM64, and publish shared C API packages with SHA256 checksums.
-- Fix Windows CI configuration and eliminate build warnings from the example and third-party headers.
-- Restore exception unwinding in MSVC tests and configure no-exception tests consistently with the MSVC standard library.
-- Remove Linux shared-library dependencies on libc++ and libc++abi, validate dynamic dependencies, and include the required glibc symbol version in package names.
-- Limit parser nesting to 128 containers by default; configure the initial limit with `JSONC_MAX_PARSE_DEPTH` or change it at runtime through the C and C++ APIs.
-- Align ordered-object entry traversal and map conversion across backends, consolidate tests, and run clang-tidy in CI.
-- Store ordered entries contiguously in both backends, using `tsl::ordered_map` directly when enabled. Ordered entry proxies borrow their keys and values; object mutations may invalidate iterators and references. Retain key comments when converting between ordering policies.
-- Compare backend behavior with a deterministic operation trace and benchmark multiple object sizes, key lengths and allocation footprints. Add an optional pure-JSON comparison with nlohmann/json.
+
+### Build and distribution
+
+- Build and test on Windows, Linux, and macOS for x64 and ARM64.
+- Publish shared C API packages with SHA256 checksums and Linux glibc requirements in package names.
 
 ## [1.4.1]
 
