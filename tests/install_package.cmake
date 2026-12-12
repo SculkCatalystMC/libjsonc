@@ -111,7 +111,12 @@ if(JSONC_TEST_ALL_VARIANTS)
 			set(capi_component capi_static)
 		endif()
 
-		string(REGEX REPLACE "^[^-]*-?" "" error_mode "${variant}")
+		if(variant STREQUAL "builtin" OR variant STREQUAL "tsl")
+			set(error_mode "")
+		else()
+			string(REPLACE "builtin-" "" error_mode "${variant}")
+		endif()
+
 		execute_process(COMMAND ${configure_command}
 			-S "${JSONC_SOURCE_DIR}/tests/package_consumer" -B "${test_dir}/mixed-${variant}"
 			"-DJSONC_TEST_COMPONENT=${backend}" "-DJSONC_TEST_CAPI_COMPONENT=${capi_component}"
