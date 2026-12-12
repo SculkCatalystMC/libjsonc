@@ -1,3 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+
 set(test_dir "${JSONC_BINARY_DIR}/install-package-test")
 set(prefix "${test_dir}/prefix")
 set(relocated "${test_dir}/relocated")
