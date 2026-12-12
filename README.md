@@ -9,8 +9,9 @@
 (JSONC). Its C++ API is header-only; an optional compiled C API is available
 for C and mixed-language projects.
 
-The library focuses on configuration files and applications that need to read,
-edit, and save JSONC. It balances features and ease of use with competitive
+The library is designed for configuration files and applications that need to
+read, edit, and save JSONC without losing the comments that explain the data.
+It balances comprehensive comment support, ease of use, and competitive
 performance, and is a high-performance choice for specific workloads. See the
 [benchmark results and analysis](BENCHMARKS.md).
 
@@ -19,13 +20,24 @@ performance, and is a high-performance choice for specific workloads. See the
 - Header-only C++ API.
 - Support for JSON and JSONC documents.
 - Ordered and key-sorted object models.
-- Optional preservation and editing of JSONC comments.
+- Full JSONC comment parsing and preservation, with comments treated as
+  first-class document data that can be inspected, edited, and serialized.
 - Text preservation for large integers and some high-precision floating-point values.
 - Optional compiled C API for C and mixed-language projects.
 - Configurable error handling: exceptions, `std::expected`, or no-exception parsing.
 - CMake build support.
 - Optional static and shared C API libraries.
 - Built-in ordered-object backend, with optional `tsl::ordered_map` integration.
+
+## JSONC with first-class comments
+
+Many JSON libraries accept comments as input extensions and then discard them.
+libjsonc is designed to preserve comments as part of the document: JSONC
+parsing retains them, edits can operate on comment data, and serialization
+writes them back out. This makes the library suitable for configuration files
+where comments carry documentation or user-authored context, not just syntax.
+Use the JSONC types when comments matter; the JSON types intentionally do not
+store comments.
 
 In the pure JSON benchmark, parsing an ordered object with 512 entries and
 8-byte keys took 101.94 µs with the built-in backend and 110.34 µs with TSL.
