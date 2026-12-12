@@ -62,7 +62,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build g++ binutils
       - name: Configure built-in backend
-        run: cmake -S . -B build-builtin -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
+        run: cmake -S . -B build-builtin -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DJSONC_BUILD_ALL_VARIANTS=OFF -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
       - name: Build built-in backend
         run: cmake --build build-builtin --config Release
       - name: Test built-in backend
@@ -70,15 +70,26 @@ jobs:
       - name: Test macOS 26 deployment target
         if: matrix.platform == 'macos' && matrix.arch == 'arm64'
         run: |
-          cmake -S . -B build-macos26 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DJSONC_ENABLE_TEST=ON
+          cmake -S . -B build-macos26 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DJSONC_BUILD_ALL_VARIANTS=OFF -DJSONC_ENABLE_TEST=ON
           cmake --build build-macos26 --target libjsonc_error_modes_exceptions
           ctest --test-dir build-macos26 --output-on-failure -R "^libjsonc_error_modes_exceptions$"
       - name: Configure tsl backend
-        run: cmake -S . -B build-tsl -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=ON
+        run: cmake -S . -B build-tsl -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DJSONC_BUILD_ALL_VARIANTS=OFF -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=ON
       - name: Build tsl backend
         run: cmake --build build-tsl --config Release
       - name: Test tsl backend
         run: ctest --test-dir build-tsl -C Release --output-on-failure
+      - name: Test complete installed package
+        if: matrix.platform == 'linux' && matrix.arch == 'x64'
+        run: |
+          tsl_args=()
+          if [ -f "$GITHUB_WORKSPACE/build-tsl/_deps/tsl_ordered_map-src/CMakeLists.txt" ]; then
+            tsl_args+=("-DFETCHCONTENT_SOURCE_DIR_TSL_ORDERED_MAP=$GITHUB_WORKSPACE/build-tsl/_deps/tsl_ordered_map-src")
+          fi
+          cmake -S . -B build-tsl-shared -G Ninja -DCMAKE_BUILD_TYPE=Debug -DJSONC_BUILD_ALL_VARIANTS=ON -DJSONC_ENABLE_TEST=ON \
+            "${tsl_args[@]}"
+          cmake --build build-tsl-shared --target libjsonc_capi_static libjsonc_capi_shared libjsonc_capi_static_tsl libjsonc_capi_shared_tsl
+          ctest --test-dir build-tsl-shared --output-on-failure -R "^libjsonc_install_package$"
       - name: Compare backend behavior
         run: cmake -DBUILTIN_DIR=build-builtin -DTSL_DIR=build-tsl -P tests/compare_backends.cmake
       - name: Install clang-tidy 21
@@ -91,11 +102,11 @@ jobs:
       - name: Build with clang-tidy
         if: matrix.platform == 'linux' && matrix.arch == 'x64'
         run: |
-          cmake -S . -B build-tidy -G Ninja -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON \
+          cmake -S . -B build-tidy -G Ninja -DJSONC_BUILD_ALL_VARIANTS=OFF -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON \
             '-DCMAKE_CXX_CLANG_TIDY=clang-tidy-21;--header-filter=.*include/sculk/.*;--system-headers=false;--warnings-as-errors=*' \
             '-DCMAKE_C_CLANG_TIDY=clang-tidy-21;--header-filter=.*include/sculk/.*;--system-headers=false;--warnings-as-errors=*'
           cmake --build build-tidy
-          cmake -S . -B build-tidy-tsl -G Ninja -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=ON \
+          cmake -S . -B build-tidy-tsl -G Ninja -DJSONC_BUILD_ALL_VARIANTS=OFF -DJSONC_BUILD_C_API=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=ON \
             '-DCMAKE_CXX_CLANG_TIDY=clang-tidy-21;--header-filter=.*include/sculk/.*;--system-headers=false;--warnings-as-errors=*' \
             '-DCMAKE_C_CLANG_TIDY=clang-tidy-21;--header-filter=.*include/sculk/.*;--system-headers=false;--warnings-as-errors=*'
           cmake --build build-tidy-tsl
@@ -112,13 +123,16 @@ jobs:
           done
       - name: Configure shared C API
         if: matrix.platform != 'linux'
-        run: cmake -S . -B build-shared -G Ninja -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
+        run: cmake -S . -B build-shared -G Ninja -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_ALL_VARIANTS=OFF -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
       - name: Build shared C API tests
         if: matrix.platform != 'linux'
         run: cmake --build build-shared --config Release --target libjsonc_c_api_test libjsonc_c_api_buffer_error_test libjsonc_c_api_cache_test
       - name: Test shared C API
         if: matrix.platform != 'linux'
         run: ctest --test-dir build-shared -C Release --output-on-failure -R "^libjsonc_c_api"
+      - name: Package shared C API
+        if: matrix.platform != 'linux'
+        run: cmake --build build-shared --config Release --target libjsonc_package
       - name: Build and test Linux shared package on glibc 2.28
         if: matrix.platform == 'linux'
         env:
@@ -127,9 +141,10 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" \
             -v "$GITHUB_WORKSPACE:/project" -w /project "$JSONC_PACKAGE_IMAGE" \
             bash -e -c '
-              cmake -S . -B build-shared -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
+              cmake -S . -B build-shared -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DJSONC_BUILD_ALL_VARIANTS=OFF -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
               cmake --build build-shared --parallel 2 --target libjsonc_c_api_test libjsonc_c_api_buffer_error_test libjsonc_c_api_cache_test
               ctest --test-dir build-shared --output-on-failure -R "^libjsonc_c_api"
+              cmake --build build-shared --parallel 2 --target libjsonc_package
             '
       - name: Identify Linux package version
         if: matrix.platform == 'linux'
@@ -143,7 +158,7 @@ jobs:
           import re
 
           arch = {"x64": "x86_64", "arm64": "arm64"}[os.environ["JSONC_ARCH"]]
-          packages = list(Path("artifacts").glob("libjsonc-*.zip"))
+          packages = list(Path("build-shared/artifacts").glob("libjsonc-*.zip"))
           if len(packages) != 1:
               raise SystemExit(f"Expected exactly one package, found: {packages}")
           match = re.fullmatch(rf"libjsonc-linux-{arch}-(glibc-\d+(?:\.\d+)+)\.zip", packages[0].name)
@@ -158,5 +173,5 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: libjsonc-${{ matrix.platform }}-${{ matrix.arch }}${{ steps.linux_package.outputs.suffix }}-${{ github.sha }}
-          path: artifacts/libjsonc-*.zip
+          path: build-shared/artifacts/libjsonc-*.zip
           if-no-files-found: error

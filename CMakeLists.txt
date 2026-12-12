@@ -1,6 +1,9 @@
-cmake_minimum_required(VERSION 3.10)
+cmake_minimum_required(VERSION 3.20)
 
 project(libjsonc VERSION 2.0.0 LANGUAGES CXX)
+
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,6 +22,14 @@ add_compile_options(
 
 option(JSONC_BUILD_C_API "Build the compiled C API library" OFF)
 option(JSONC_BUILD_SHARED_LIBRARY "Build the C API as a shared library" OFF)
+
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+	set(jsonc_all_variants_default ON)
+else()
+	set(jsonc_all_variants_default OFF)
+endif()
+
+option(JSONC_BUILD_ALL_VARIANTS "Build and install every C++ and C API variant" ${jsonc_all_variants_default})
 option(JSONC_ENABLE_TEST "Build the test executable" OFF)
 option(JSONC_NO_EXCEPTION "Enable JSONC_NO_EXCEPTION macro" OFF)
 option(JSONC_USE_EXPECTED "Enable JSONC_USE_EXPECTED macro" OFF)
@@ -30,7 +41,7 @@ if(NOT JSONC_MAX_PARSE_DEPTH STREQUAL "" AND NOT JSONC_MAX_PARSE_DEPTH MATCHES "
 	message(FATAL_ERROR "JSONC_MAX_PARSE_DEPTH must be a positive integer")
 endif()
 
-if(MSVC AND(JSONC_BUILD_C_API OR JSONC_ENABLE_TEST OR JSONC_BUILD_JSON_COMPARISON_BENCHMARK))
+if(MSVC AND(JSONC_BUILD_ALL_VARIANTS OR JSONC_BUILD_C_API OR JSONC_ENABLE_TEST OR JSONC_BUILD_JSON_COMPARISON_BENCHMARK))
 	# Individual targets select their exception handling mode below.
 	string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS_INIT "${CMAKE_CXX_FLAGS_INIT}")
 	string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
@@ -41,36 +52,31 @@ if(MSVC AND(JSONC_BUILD_C_API OR JSONC_ENABLE_TEST OR JSONC_BUILD_JSON_COMPARISO
 	string(REPLACE "/W3" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 endif()
 
-if(JSONC_BUILD_SHARED_LIBRARY)
-	set(jsonc_target_type SHARED)
-else()
-	set(jsonc_target_type STATIC)
-endif()
-
-add_library(libjsonc INTERFACE)
-add_library(libjsonc::libjsonc ALIAS libjsonc)
-
 set(JSONC_PUBLIC_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include")
 
-if(JSONC_USE_TSL_ORDERED_MAP)
-	include(FetchContent)
+if(JSONC_BUILD_ALL_VARIANTS OR JSONC_USE_TSL_ORDERED_MAP)
+	if(NOT TARGET tsl::ordered_map)
+		find_package(tsl-ordered-map 1.2 CONFIG QUIET)
+	endif()
 
-	FetchContent_Declare(
-		tsl_ordered_map
-		GIT_REPOSITORY https://github.com/Tessil/ordered-map.git
-		GIT_TAG v1.2.0
-		GIT_SHALLOW TRUE
-	)
-	FetchContent_MakeAvailable(tsl_ordered_map)
+	if(NOT TARGET tsl::ordered_map)
+		include(FetchContent)
 
-	target_include_directories(ordered_map SYSTEM INTERFACE
-		"$<BUILD_INTERFACE:${tsl_ordered_map_SOURCE_DIR}/include>"
-	)
-	target_link_libraries(libjsonc INTERFACE tsl::ordered_map)
-	target_compile_definitions(libjsonc INTERFACE JSONC_USE_TSL_ORDERED_MAP)
+		FetchContent_Declare(
+			tsl_ordered_map
+			GIT_REPOSITORY https://github.com/Tessil/ordered-map.git
+			GIT_TAG v1.2.0
+			GIT_SHALLOW TRUE
+		)
+		FetchContent_MakeAvailable(tsl_ordered_map)
+
+		target_include_directories(ordered_map SYSTEM INTERFACE
+			"$<BUILD_INTERFACE:${tsl_ordered_map_SOURCE_DIR}/include>"
+		)
+	endif()
 endif()
 
-if(NOT JSONC_BUILD_C_API)
+if(NOT JSONC_BUILD_ALL_VARIANTS AND NOT JSONC_BUILD_C_API)
 	# Keep C++ header layout while stripping C API headers from consumers.
 	set(JSONC_PUBLIC_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/jsonc-public-include")
 	file(REMOVE_RECURSE "${JSONC_PUBLIC_INCLUDE_DIR}")
@@ -78,24 +84,44 @@ if(NOT JSONC_BUILD_C_API)
 	file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/include/sculk/jsonc" DESTINATION "${JSONC_PUBLIC_INCLUDE_DIR}/sculk")
 endif()
 
-target_include_directories(
-	libjsonc
-	INTERFACE
-	"${JSONC_PUBLIC_INCLUDE_DIR}"
-)
+set(jsonc_cpp_backends builtin)
 
-target_compile_definitions(
-	libjsonc
-	INTERFACE
-	$<$<BOOL:${JSONC_NO_EXCEPTION}>:JSONC_NO_EXCEPTION>
-	$<$<BOOL:${JSONC_USE_EXPECTED}>:JSONC_USE_EXPECTED>
-)
-
-target_compile_features(libjsonc INTERFACE cxx_std_23)
-
-if(NOT JSONC_MAX_PARSE_DEPTH STREQUAL "")
-	target_compile_definitions(libjsonc INTERFACE JSONC_MAX_PARSE_DEPTH=${JSONC_MAX_PARSE_DEPTH})
+if(JSONC_BUILD_ALL_VARIANTS OR JSONC_USE_TSL_ORDERED_MAP)
+	list(APPEND jsonc_cpp_backends tsl)
 endif()
+
+foreach(jsonc_backend IN LISTS jsonc_cpp_backends)
+	add_library(libjsonc_${jsonc_backend} INTERFACE)
+	add_library(libjsonc::${jsonc_backend} ALIAS libjsonc_${jsonc_backend})
+	set_target_properties(libjsonc_${jsonc_backend} PROPERTIES
+		EXPORT_NAME ${jsonc_backend}
+		INTERFACE_JSONC_BACKEND ${jsonc_backend}
+		COMPATIBLE_INTERFACE_STRING JSONC_BACKEND)
+	target_include_directories(libjsonc_${jsonc_backend} INTERFACE
+		"$<BUILD_INTERFACE:${JSONC_PUBLIC_INCLUDE_DIR}>"
+		"$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+	target_compile_definitions(libjsonc_${jsonc_backend} INTERFACE
+		$<$<BOOL:${JSONC_NO_EXCEPTION}>:JSONC_NO_EXCEPTION>
+		$<$<BOOL:${JSONC_USE_EXPECTED}>:JSONC_USE_EXPECTED>)
+	target_compile_features(libjsonc_${jsonc_backend} INTERFACE cxx_std_23)
+
+	if(NOT JSONC_MAX_PARSE_DEPTH STREQUAL "")
+		target_compile_definitions(libjsonc_${jsonc_backend} INTERFACE JSONC_MAX_PARSE_DEPTH=${JSONC_MAX_PARSE_DEPTH})
+	endif()
+
+	if(jsonc_backend STREQUAL "tsl")
+		target_link_libraries(libjsonc_tsl INTERFACE "$<BUILD_INTERFACE:tsl::ordered_map>")
+		target_compile_definitions(libjsonc_tsl INTERFACE JSONC_USE_TSL_ORDERED_MAP)
+	endif()
+endforeach()
+
+if(JSONC_USE_TSL_ORDERED_MAP)
+	set(jsonc_selected_backend tsl)
+else()
+	set(jsonc_selected_backend builtin)
+endif()
+
+add_library(libjsonc::libjsonc ALIAS libjsonc_${jsonc_selected_backend})
 
 file(GLOB_RECURSE JSONC_SOURCES CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
@@ -132,120 +158,236 @@ libjsonc_normalized_arch(JSONC_ARCH)
 set(JSONC_PLATFORM "${CMAKE_SYSTEM_NAME}")
 string(TOLOWER "${JSONC_PLATFORM}" JSONC_PLATFORM)
 set(JSONC_SHARED_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/libjsonc-package")
-set(JSONC_ARTIFACTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/artifacts")
+set(JSONC_ARTIFACTS_DIR "${CMAKE_CURRENT_BINARY_DIR}/artifacts")
 
-if(JSONC_BUILD_C_API)
-	add_library(libjsonc_capi ${jsonc_target_type} ${JSONC_SOURCES})
-	add_library(libjsonc::capi ALIAS libjsonc_capi)
-	set_target_properties(libjsonc_capi PROPERTIES OUTPUT_NAME "jsonc" PREFIX "lib")
+function(libjsonc_add_capi backend linkage)
+	set(component "capi_${linkage}")
+
+	if(backend STREQUAL "tsl")
+		string(APPEND component "_tsl")
+	endif()
+
+	set(target "libjsonc_${component}")
+
+	if(linkage STREQUAL "shared")
+		set(type SHARED)
+		set(output_name jsonc)
+	else()
+		set(type STATIC)
+		set(output_name jsonc_static)
+	endif()
+
+	if(backend STREQUAL "tsl")
+		string(APPEND output_name "_tsl")
+	endif()
+
+	add_library(${target} ${type} ${JSONC_SOURCES})
+	add_library(libjsonc::${component} ALIAS ${target})
+	set_target_properties(${target} PROPERTIES
+		OUTPUT_NAME "${output_name}" PREFIX "lib" EXPORT_NAME "${component}"
+		INTERFACE_JSONC_BACKEND "${backend}" INTERFACE_JSONC_CAPI_LINKAGE "${linkage}"
+		COMPATIBLE_INTERFACE_STRING "JSONC_BACKEND;JSONC_CAPI_LINKAGE")
 
 	if(WIN32)
-		set_target_properties(libjsonc_capi PROPERTIES IMPORT_PREFIX "lib")
-	endif()
-
-	target_link_libraries(libjsonc_capi PUBLIC libjsonc::libjsonc)
-	target_include_directories(libjsonc_capi PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
-	target_compile_features(libjsonc_capi PUBLIC cxx_std_23)
-
-	if(MSVC AND JSONC_ENABLE_TEST AND NOT JSONC_BUILD_SHARED_LIBRARY)
-		# Debug iterator proxies interfere with allocation-failure injection in the static C API test build.
-		target_compile_definitions(libjsonc_capi PRIVATE _ITERATOR_DEBUG_LEVEL=0)
-	endif()
-
-	if(NOT WIN32)
-		set_target_properties(libjsonc_capi PROPERTIES POSITION_INDEPENDENT_CODE ON)
-	endif()
-
-	if(JSONC_BUILD_SHARED_LIBRARY)
-		target_compile_definitions(libjsonc_capi
-			PRIVATE
-			JSONC_BUILDING_LIBRARY
-			INTERFACE
-			JSONC_DLL
-		)
-	endif()
-
-	if(MSVC)
-		target_compile_definitions(libjsonc_capi PRIVATE NOMINMAX UNICODE)
-		string(REPLACE "/Ob2" "" CMAKE_CXX_FLAGS_RELEASE ${CMAKE_CXX_FLAGS_RELEASE})
-		string(REPLACE "/GR" "" CMAKE_CXX_FLAGS ${CMAKE_CXX_FLAGS})
-		target_compile_options(libjsonc_capi PRIVATE
-			/utf-8
-			/W4
-			/GR-
-			/EHsc
-			$<$<CONFIG:Release>:/O2>
-			$<$<CONFIG:Release>:/Ob3>
-		)
-
-		if(CMAKE_CXX_CLANG_TIDY)
-			set_property(TARGET libjsonc_capi APPEND PROPERTY CXX_CLANG_TIDY "--extra-arg=/EHsc")
-		endif()
+		set_target_properties(${target} PROPERTIES IMPORT_PREFIX "lib")
 	else()
-		target_compile_options(libjsonc_capi PRIVATE
-			-Wall
-			-Wextra
-			-Wconversion
-			-pedantic
-			-fexceptions
-			-fPIC
-			-fno-rtti
-			$<$<CONFIG:Release>:-O3>
-		)
+		set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 	endif()
 
-	if(JSONC_BUILD_SHARED_LIBRARY)
-		check_ipo_supported(RESULT jsonc_ipo_supported OUTPUT jsonc_ipo_output)
+	target_link_libraries(${target} PRIVATE "$<BUILD_INTERFACE:libjsonc::${backend}>")
+	target_include_directories(${target} PUBLIC
+		"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+		"$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+	target_compile_features(${target} PRIVATE cxx_std_23)
+
+	if(MSVC AND JSONC_ENABLE_TEST AND linkage STREQUAL "static")
+		# Debug iterator proxies interfere with allocation-failure injection in static tests.
+		target_compile_definitions(${target} PRIVATE _ITERATOR_DEBUG_LEVEL=0)
+	endif()
+
+	if(linkage STREQUAL "shared")
+		target_compile_definitions(${target} PRIVATE JSONC_BUILDING_LIBRARY INTERFACE JSONC_DLL)
 
 		if(jsonc_ipo_supported)
-			set_property(TARGET libjsonc_capi PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+			set_property(TARGET ${target} PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
 		endif()
 
 		if(APPLE)
-			set_target_properties(libjsonc_capi PROPERTIES BUILD_WITH_INSTALL_NAME_DIR ON INSTALL_NAME_DIR "@rpath")
+			set_target_properties(${target} PROPERTIES BUILD_WITH_INSTALL_NAME_DIR ON INSTALL_NAME_DIR "@rpath")
 		elseif(UNIX)
-			target_compile_options(libjsonc_capi PRIVATE -fvisibility=hidden -fvisibility-inlines-hidden)
-			target_link_options(libjsonc_capi PRIVATE
-				-static-libstdc++
-				-static-libgcc
-				-Wl,--no-undefined
-				-Wl,--exclude-libs,ALL
-			)
-			target_link_libraries(libjsonc_capi PRIVATE pthread)
+			target_compile_options(${target} PRIVATE -fvisibility=hidden -fvisibility-inlines-hidden)
+			target_link_options(${target} PRIVATE
+				-static-libstdc++ -static-libgcc -Wl,--no-undefined -Wl,--exclude-libs,ALL)
+			target_link_libraries(${target} PRIVATE pthread)
 		endif()
-
-		if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-			set(jsonc_package_command
-				${CMAKE_COMMAND}
-				"-DJSONC_LIBRARY=$<TARGET_FILE:libjsonc_capi>"
-				"-DJSONC_READELF=${CMAKE_READELF}"
-				"-DJSONC_PACKAGE_DIR=${JSONC_SHARED_OUTPUT_DIR}"
-				"-DJSONC_ARTIFACTS_DIR=${JSONC_ARTIFACTS_DIR}"
-				"-DJSONC_ARCH=${JSONC_ARCH}"
-				-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/package-linux.cmake"
-			)
-		else()
-			set(jsonc_package_command
-				${CMAKE_COMMAND} -E chdir "${JSONC_SHARED_OUTPUT_DIR}"
-				${CMAKE_COMMAND} -E tar cfv "${JSONC_ARTIFACTS_DIR}/libjsonc-${JSONC_PLATFORM}-${JSONC_ARCH}.zip" --format=zip include lib bin
-			)
-		endif()
-
-		add_custom_command(TARGET libjsonc_capi POST_BUILD
-			COMMAND ${CMAKE_COMMAND} -E make_directory "${JSONC_ARTIFACTS_DIR}"
-			COMMAND ${CMAKE_COMMAND} -E make_directory "${JSONC_SHARED_OUTPUT_DIR}/include/sculk/cjsonc" "${JSONC_SHARED_OUTPUT_DIR}/lib" "${JSONC_SHARED_OUTPUT_DIR}/bin"
-			COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/include/sculk/cjsonc" "${JSONC_SHARED_OUTPUT_DIR}/include/sculk/cjsonc"
-			COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_LINKER_FILE:libjsonc_capi>" "${JSONC_SHARED_OUTPUT_DIR}/lib/"
-			COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:libjsonc_capi>" "${JSONC_SHARED_OUTPUT_DIR}/bin/"
-			COMMAND ${jsonc_package_command}
-			VERBATIM
-			COMMENT "Copying and packaging shared library artifacts"
-		)
 	endif()
+
+	if(MSVC)
+		target_compile_definitions(${target} PRIVATE NOMINMAX UNICODE)
+		target_compile_options(${target} PRIVATE /utf-8 /W4 /GR- /EHsc
+			$<$<CONFIG:Release>:/O2> $<$<CONFIG:Release>:/Ob3>)
+
+		if(CMAKE_CXX_CLANG_TIDY)
+			set_property(TARGET ${target} APPEND PROPERTY CXX_CLANG_TIDY "--extra-arg=/EHsc")
+		endif()
+	else()
+		target_compile_options(${target} PRIVATE -Wall -Wextra -Wconversion -pedantic
+			-fexceptions -fPIC -fno-rtti $<$<CONFIG:Release>:-O3>)
+	endif()
+endfunction()
+
+set(jsonc_capi_components)
+
+if(JSONC_BUILD_ALL_VARIANTS OR JSONC_BUILD_C_API)
+	if(MSVC)
+		string(REPLACE "/Ob2" "" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+		string(REPLACE "/GR" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+	endif()
+
+	if(JSONC_BUILD_ALL_VARIANTS OR JSONC_BUILD_SHARED_LIBRARY)
+		check_ipo_supported(RESULT jsonc_ipo_supported OUTPUT jsonc_ipo_output)
+	endif()
+
+	if(JSONC_BUILD_ALL_VARIANTS)
+		set(jsonc_capi_backends builtin tsl)
+		set(jsonc_capi_linkages static shared)
+	else()
+		set(jsonc_capi_backends ${jsonc_selected_backend})
+
+		if(JSONC_BUILD_SHARED_LIBRARY)
+			set(jsonc_capi_linkages shared)
+		else()
+			set(jsonc_capi_linkages static)
+		endif()
+	endif()
+
+	foreach(jsonc_backend IN LISTS jsonc_capi_backends)
+		foreach(jsonc_linkage IN LISTS jsonc_capi_linkages)
+			libjsonc_add_capi(${jsonc_backend} ${jsonc_linkage})
+			set(jsonc_component "capi_${jsonc_linkage}")
+
+			if(jsonc_backend STREQUAL "tsl")
+				string(APPEND jsonc_component "_tsl")
+			endif()
+
+			list(APPEND jsonc_capi_components ${jsonc_component})
+		endforeach()
+	endforeach()
+
+	if(JSONC_BUILD_SHARED_LIBRARY)
+		set(jsonc_selected_capi "libjsonc_capi_shared")
+	else()
+		set(jsonc_selected_capi "libjsonc_capi_static")
+	endif()
+
+	if(JSONC_USE_TSL_ORDERED_MAP)
+		string(APPEND jsonc_selected_capi "_tsl")
+	endif()
+
+	add_library(libjsonc::capi ALIAS ${jsonc_selected_capi})
 endif()
+
+if(JSONC_BUILD_ALL_VARIANTS OR(JSONC_BUILD_C_API AND JSONC_BUILD_SHARED_LIBRARY))
+	set(jsonc_package_target libjsonc_capi_shared)
+
+	if(JSONC_USE_TSL_ORDERED_MAP)
+		string(APPEND jsonc_package_target "_tsl")
+	endif()
+
+	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+		set(jsonc_package_command
+			${CMAKE_COMMAND}
+			"-DJSONC_LIBRARY=$<TARGET_FILE:${jsonc_package_target}>"
+			"-DJSONC_READELF=${CMAKE_READELF}"
+			"-DJSONC_PACKAGE_DIR=${JSONC_SHARED_OUTPUT_DIR}"
+			"-DJSONC_ARTIFACTS_DIR=${JSONC_ARTIFACTS_DIR}"
+			"-DJSONC_ARCH=${JSONC_ARCH}"
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/package-linux.cmake")
+	else()
+		set(jsonc_package_command
+			${CMAKE_COMMAND} -E chdir "${JSONC_SHARED_OUTPUT_DIR}"
+			${CMAKE_COMMAND} -E tar cfv "${JSONC_ARTIFACTS_DIR}/libjsonc-${JSONC_PLATFORM}-${JSONC_ARCH}.zip" --format=zip include lib bin)
+	endif()
+
+	add_custom_target(libjsonc_package
+		COMMAND ${CMAKE_COMMAND} -E make_directory "${JSONC_ARTIFACTS_DIR}"
+		COMMAND ${CMAKE_COMMAND} -E make_directory "${JSONC_SHARED_OUTPUT_DIR}/include/sculk/cjsonc" "${JSONC_SHARED_OUTPUT_DIR}/lib" "${JSONC_SHARED_OUTPUT_DIR}/bin"
+		COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/include/sculk/cjsonc" "${JSONC_SHARED_OUTPUT_DIR}/include/sculk/cjsonc"
+		COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_LINKER_FILE:${jsonc_package_target}>" "${JSONC_SHARED_OUTPUT_DIR}/lib/"
+		COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:${jsonc_package_target}>" "${JSONC_SHARED_OUTPUT_DIR}/bin/"
+		COMMAND ${jsonc_package_command}
+		DEPENDS ${jsonc_package_target}
+		VERBATIM
+		COMMENT "Copying and packaging shared library artifacts")
+endif()
+
+if(jsonc_capi_components)
+	install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/sculk/cjsonc"
+		DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/sculk")
+endif()
+
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/sculk/jsonc"
+	DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/sculk")
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE"
+	DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/libjsonc")
+set(jsonc_available_components ${jsonc_cpp_backends} ${jsonc_capi_components})
+set(jsonc_config_install_dir "${CMAKE_INSTALL_LIBDIR}/cmake/libjsonc")
+
+foreach(jsonc_component IN LISTS jsonc_available_components)
+	install(TARGETS libjsonc_${jsonc_component}
+		EXPORT libjsonc_${jsonc_component}Targets
+		ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+		LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+		RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+	install(EXPORT libjsonc_${jsonc_component}Targets
+		NAMESPACE libjsonc:: DESTINATION "${jsonc_config_install_dir}")
+endforeach()
+
+if(TARGET libjsonc_tsl)
+	file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/libjsonc-tsl-includes-$<CONFIG>.cmake"
+		CONTENT "set(jsonc_tsl_includes [==[$<TARGET_PROPERTY:libjsonc_tsl,INTERFACE_INCLUDE_DIRECTORIES>]==])\n")
+	configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cmake/install-ordered-map.cmake.in"
+		"${CMAKE_CURRENT_BINARY_DIR}/install-ordered-map.cmake" @ONLY)
+	install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/install-ordered-map.cmake")
+endif()
+
+configure_package_config_file(
+	"${CMAKE_CURRENT_SOURCE_DIR}/cmake/libjsoncConfig.cmake.in"
+	"${CMAKE_CURRENT_BINARY_DIR}/libjsoncConfig.cmake"
+	INSTALL_DESTINATION "${jsonc_config_install_dir}"
+)
+
+if(NOT jsonc_capi_components)
+	set(jsonc_version_arch_independent ARCH_INDEPENDENT)
+endif()
+
+write_basic_package_version_file(
+	"${CMAKE_CURRENT_BINARY_DIR}/libjsoncConfigVersion.cmake"
+	VERSION "${PROJECT_VERSION}"
+	COMPATIBILITY SameMajorVersion
+	${jsonc_version_arch_independent}
+)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/libjsoncConfig.cmake"
+	"${CMAKE_CURRENT_BINARY_DIR}/libjsoncConfigVersion.cmake"
+	DESTINATION "${jsonc_config_install_dir}")
 
 if(JSONC_ENABLE_TEST)
 	enable_testing()
+	add_test(NAME libjsonc_install_package
+		COMMAND ${CMAKE_COMMAND}
+		"-DJSONC_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+		"-DJSONC_BINARY_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+		"-DJSONC_TEST_CONFIG=$<CONFIG>"
+		"-DJSONC_TEST_GENERATOR=${CMAKE_GENERATOR}"
+		"-DJSONC_TEST_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+		"-DJSONC_TEST_GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+		"-DJSONC_TEST_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+		"-DJSONC_TEST_TOOLCHAIN=${CMAKE_TOOLCHAIN_FILE}"
+		"-DJSONC_TEST_PREFIX_PATH=${CMAKE_PREFIX_PATH}"
+		"-DJSONC_TEST_COMPONENTS=${jsonc_available_components}"
+		"-DJSONC_TEST_ALL_VARIANTS=${JSONC_BUILD_ALL_VARIANTS}"
+		"-DJSONC_TEST_BINDIR=${CMAKE_INSTALL_BINDIR}"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/install_package.cmake")
 	file(GLOB_RECURSE JSONC_TEST_SOURCES CONFIGURE_DEPENDS
 		"${CMAKE_CURRENT_SOURCE_DIR}/tests/example/*.cpp"
 	)
@@ -361,7 +503,7 @@ if(JSONC_ENABLE_TEST)
 		-DTEST_CASE=jsonc-comment
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/error_abort.cmake")
 
-	if(JSONC_BUILD_C_API)
+	if(JSONC_BUILD_ALL_VARIANTS OR JSONC_BUILD_C_API)
 		enable_language(C)
 		find_package(Threads REQUIRED)
 
@@ -374,6 +516,11 @@ if(JSONC_ENABLE_TEST)
 
 			add_executable(libjsonc_${jsonc_c_test}_test ${jsonc_c_test_source})
 			target_link_libraries(libjsonc_${jsonc_c_test}_test PRIVATE libjsonc::capi)
+
+			if(jsonc_c_test STREQUAL "c_api" AND NOT JSONC_MAX_PARSE_DEPTH STREQUAL "")
+				target_compile_definitions(libjsonc_${jsonc_c_test}_test PRIVATE JSONC_MAX_PARSE_DEPTH=${JSONC_MAX_PARSE_DEPTH})
+			endif()
+
 			set_target_properties(libjsonc_${jsonc_c_test}_test PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 			add_test(NAME libjsonc_${jsonc_c_test}_test COMMAND libjsonc_${jsonc_c_test}_test)
 		endforeach()

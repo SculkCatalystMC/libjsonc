@@ -6,6 +6,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #pragma once
+#include "config.hpp"
 #include <cstdint>
 #include <format>
 #include <string>
@@ -13,19 +14,11 @@
 #include <type_traits>
 #include <utility>
 
-#if !defined(JSONC_NO_EXCEPTION) && !defined(__cpp_exceptions) && !defined(__EXCEPTIONS) && !defined(_CPPUNWIND)                                     \
-    && (defined(__clang__) || defined(__GNUC__) || defined(_MSC_VER))
-#define JSONC_NO_EXCEPTION
-#endif
-
 #if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
 #include <optional>
 #endif
 
 #ifdef JSONC_USE_EXPECTED
-#ifndef JSONC_NO_EXCEPTION
-#define JSONC_NO_EXCEPTION
-#endif
 #include <expected>
 #include <functional>
 #endif
@@ -34,7 +27,7 @@
 #include <stdexcept>
 #endif
 
-namespace sculk::jsonc::inline abi_v2_0_0::detail {
+namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE::detail {
 
 inline std::string diagnostic_quote(std::string_view text) {
     std::string           result{"\""};
@@ -72,11 +65,11 @@ inline std::string diagnostic_quote(std::string_view text) {
 
 inline std::string diagnostic_token(std::string_view input) { return input.empty() ? "end of input" : diagnostic_quote(input.substr(0, 1)); }
 
-} // namespace sculk::jsonc::inline abi_v2_0_0::detail
+} // namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE::detail
 
 
 #ifndef JSONC_NO_EXCEPTION
-namespace sculk::jsonc::inline abi_v2_0_0 {
+namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE {
 
 /**
  * Exception reported for an out-of-range index when exceptions are enabled.
@@ -126,10 +119,10 @@ public:
 #define JSONC_DETAIL_MAKE_RESULT(...) __VA_ARGS__
 #define JSONC_DETAIL_MAKE_VOID_RESULT()
 
-} // namespace sculk::jsonc::inline abi_v2_0_0
+} // namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE
 #else
 #ifdef JSONC_USE_EXPECTED
-namespace sculk::jsonc::inline abi_v2_0_0 {
+namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE {
 
 /** Error categories returned by expected-mode operations. */
 enum class error_code : std::uint8_t {
@@ -212,7 +205,7 @@ template <typename T = void>
 #define JSONC_RESULT(...)               detail::Result<__VA_ARGS__>
 
 } // namespace detail
-} // namespace sculk::jsonc::inline abi_v2_0_0
+} // namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE
 
 #else
 #define JSONC_DETAIL_THROW_EXCEPTION(TYPE, EXCEPTION) std::abort()

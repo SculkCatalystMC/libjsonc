@@ -12,7 +12,7 @@
 #include <charconv>
 #include <limits>
 
-namespace sculk::jsonc::inline abi_v2_0_0::detail {
+namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE::detail {
 
 template <bool TryDump>
 using dump_result_t = std::conditional_t<TryDump, std::optional<std::string>, JSONC_RESULT(std::string)>;
@@ -558,4 +558,4 @@ dump_typed(const T& value, bool ensure_ascii, int indent, bool ignore_comments, 
     return result;
 }
 
-} // namespace sculk::jsonc::inline abi_v2_0_0::detail
+} // namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE::detail

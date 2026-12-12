@@ -20,7 +20,7 @@
 #define JSONC_DETAIL_NO_UNIQUE_ADDRESS [[no_unique_address]]
 #endif
 
-namespace sculk::jsonc::inline abi_v2_0_0 {
+namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE {
 
 /// Discriminator for the stored JSON value, corresponding to type_variant alternatives.
 enum class value_type : std::uint8_t {
@@ -2486,6 +2486,6 @@ private:
 
 } // namespace detail
 
-} // namespace sculk::jsonc::inline abi_v2_0_0
+} // namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE
 
 #undef JSONC_DETAIL_NO_UNIQUE_ADDRESS

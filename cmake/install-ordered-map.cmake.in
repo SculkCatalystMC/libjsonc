@@ -1,0 +1,43 @@
+include("@CMAKE_CURRENT_BINARY_DIR@/libjsonc-tsl-includes-${CMAKE_INSTALL_CONFIG_NAME}.cmake")
+
+foreach(jsonc_include IN LISTS jsonc_tsl_includes)
+	if(EXISTS "${jsonc_include}/tsl/ordered_map.h" AND EXISTS "${jsonc_include}/tsl/ordered_hash.h")
+		set(jsonc_tsl_include "${jsonc_include}")
+		break()
+	endif()
+endforeach()
+
+if(NOT jsonc_tsl_include)
+	message(FATAL_ERROR "Cannot find ordered-map headers in the selected tsl::ordered_map target")
+endif()
+
+set(jsonc_tsl_destination "@CMAKE_INSTALL_INCLUDEDIR@")
+
+if(NOT IS_ABSOLUTE "${jsonc_tsl_destination}")
+	set(jsonc_tsl_destination "${CMAKE_INSTALL_PREFIX}/${jsonc_tsl_destination}")
+endif()
+
+file(INSTALL DESTINATION "${jsonc_tsl_destination}/tsl"
+	TYPE FILE FILES "${jsonc_tsl_include}/tsl/ordered_map.h" "${jsonc_tsl_include}/tsl/ordered_hash.h")
+
+if(EXISTS "${jsonc_tsl_include}/tsl/ordered_set.h")
+	file(INSTALL DESTINATION "${jsonc_tsl_destination}/tsl"
+		TYPE FILE FILES "${jsonc_tsl_include}/tsl/ordered_set.h")
+endif()
+
+get_filename_component(jsonc_tsl_prefix "${jsonc_tsl_include}" DIRECTORY)
+set(jsonc_tsl_license_destination "@CMAKE_INSTALL_DATADIR@/licenses/libjsonc/tsl-ordered-map")
+
+if(NOT IS_ABSOLUTE "${jsonc_tsl_license_destination}")
+	set(jsonc_tsl_license_destination "${CMAKE_INSTALL_PREFIX}/${jsonc_tsl_license_destination}")
+endif()
+
+foreach(jsonc_tsl_license IN ITEMS
+	"${jsonc_tsl_prefix}/LICENSE"
+	"${jsonc_tsl_prefix}/share/tsl-ordered-map/copyright"
+	"${jsonc_tsl_prefix}/share/licenses/tsl-ordered-map/LICENSE")
+	if(EXISTS "${jsonc_tsl_license}")
+		file(INSTALL DESTINATION "${jsonc_tsl_license_destination}" TYPE FILE FILES "${jsonc_tsl_license}")
+		break()
+	endif()
+endforeach()

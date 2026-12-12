@@ -6,6 +6,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #pragma once
+#include "config.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <iterator>
@@ -23,7 +24,7 @@
 #include <tsl/ordered_map.h>
 #endif
 
-namespace sculk::jsonc::inline abi_v2_0_0::detail {
+namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE::detail {
 
 struct string_hash {
     using is_transparent = void;
@@ -556,4 +557,4 @@ private:
     storage_type storage_;
 };
 
-} // namespace sculk::jsonc::inline abi_v2_0_0::detail
+} // namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE::detail

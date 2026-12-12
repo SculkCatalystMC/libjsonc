@@ -23,7 +23,7 @@
 #define JSONC_MAX_PARSE_DEPTH 128
 #endif
 
-namespace sculk::jsonc::inline abi_v2_0_0 {
+namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE {
 
 static_assert(JSONC_MAX_PARSE_DEPTH > 0, "JSONC_MAX_PARSE_DEPTH must be a positive integer");
 
@@ -1110,4 +1110,4 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A, N>) parse_basic_jsonc(
 }
 
 } // namespace detail
-} // namespace sculk::jsonc::inline abi_v2_0_0
+} // namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE

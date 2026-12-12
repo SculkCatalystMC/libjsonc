@@ -1,0 +1,19 @@
+@PACKAGE_INIT@
+
+set(_libjsonc_available_components "@jsonc_available_components@")
+if(libjsonc_FIND_COMPONENTS)
+	set(_libjsonc_requested_components ${libjsonc_FIND_COMPONENTS})
+else()
+	set(_libjsonc_requested_components ${_libjsonc_available_components})
+endif()
+foreach(_libjsonc_component IN LISTS _libjsonc_requested_components)
+	if(_libjsonc_component IN_LIST _libjsonc_available_components)
+		include("${CMAKE_CURRENT_LIST_DIR}/libjsonc_${_libjsonc_component}Targets.cmake")
+		set(libjsonc_${_libjsonc_component}_FOUND TRUE)
+	else()
+		set(libjsonc_${_libjsonc_component}_FOUND FALSE)
+		set(libjsonc_NOT_FOUND_MESSAGE "libjsonc component is not installed: ${_libjsonc_component}")
+	endif()
+endforeach()
+
+check_required_components(libjsonc)

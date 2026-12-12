@@ -71,22 +71,60 @@ optional parse results and `try_dump` for serialization.
 
 ## Use with CMake
 
-Add the repository to your project and link the header-only C++ target:
+Add the repository to your project and choose a header-only C++ target:
 
 ```cmake
 add_subdirectory(path/to/JSONC)
-target_link_libraries(your_target PRIVATE libjsonc::libjsonc)
+target_link_libraries(your_target PRIVATE libjsonc::builtin)
 ```
 
-The C++ API needs no separate library build. To build the optional C API:
+When used as a subdirectory, the built-in backend is available by default.
+Set `JSONC_USE_TSL_ORDERED_MAP=ON` before `add_subdirectory` to also enable
+`libjsonc::tsl`, or set `JSONC_BUILD_ALL_VARIANTS=ON` to build every variant.
+
+To build and install all variants as a standalone project:
 
 ```powershell
-cmake -S . -B build -DJSONC_BUILD_C_API=ON
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
+cmake --install build --config Release --prefix <install-directory>
 ```
 
-Then link `libjsonc::capi` from CMake. The C API is declared in
-`include/sculk/cjsonc/jsonc.h`.
+Add the install prefix to `CMAKE_PREFIX_PATH` when configuring another project.
+The installed package provides six targets:
+
+```cmake
+find_package(libjsonc 2 CONFIG REQUIRED)
+
+# Choose one C++ backend:
+target_link_libraries(cpp_app PRIVATE libjsonc::builtin) # or libjsonc::tsl
+
+# Choose one C API variant:
+target_link_libraries(c_app PRIVATE libjsonc::capi_static)
+# Alternatives: libjsonc::capi_shared, libjsonc::capi_static_tsl,
+#               libjsonc::capi_shared_tsl.
+```
+
+Each target can also be requested as a component, e.g.
+`find_package(libjsonc CONFIG REQUIRED COMPONENTS capi_shared)`. A single
+program must not mix backends or C API linkage variants. When using both APIs,
+select matching backends. Static C API consumers must enable C++ to link its
+runtime; shared-library consumers must make the DLL or shared library available
+at runtime.
+Error-handling modes and backends use distinct C++ ABIs; do not pass C++ values
+between configurations. Configure the C and C++ API parse-depth limits
+separately rather than relying on shared runtime state.
+
+The full build first searches for `tsl-ordered-map` 1.2 or a compatible newer
+version and fetches 1.2.0 only if needed. Its headers, including their MIT
+license notices, are installed with libjsonc. Consumers do not need to find or
+download TSL. To build only one backend and C API variant, disable
+`JSONC_BUILD_ALL_VARIANTS` and use `JSONC_USE_TSL_ORDERED_MAP`,
+`JSONC_BUILD_C_API`, and `JSONC_BUILD_SHARED_LIBRARY` as needed.
+
+When building the shared C API, release archives are created explicitly with
+`cmake --build build --config Release --target libjsonc_package` in
+`build/artifacts`.
 
 ## Object types
 
@@ -101,7 +139,7 @@ comments; JSONC types do.
 
 ## Requirements
 
-- CMake 3.24 or newer when using the CMake project.
+- CMake 3.20 or newer when using the CMake project.
 - A compiler with C++23 support.
 
 ## License

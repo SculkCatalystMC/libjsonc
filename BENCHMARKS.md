@@ -40,8 +40,8 @@ The library comparison uses **pure JSON types without comment storage**, with fl
 To compare ordered-map backends, configure and build two Release test builds:
 
 ```bash
-cmake -S . -B build-builtin -DCMAKE_BUILD_TYPE=Release -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
-cmake -S . -B build-tsl -DCMAKE_BUILD_TYPE=Release -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=ON
+cmake -S . -B build-builtin -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_ALL_VARIANTS=OFF -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
+cmake -S . -B build-tsl -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_ALL_VARIANTS=OFF -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=ON
 cmake --build build-builtin --config Release
 cmake --build build-tsl --config Release
 cmake -DBUILTIN_DIR=build-builtin -DTSL_DIR=build-tsl -P tests/compare_backends.cmake
@@ -183,8 +183,8 @@ inputs and ordering: `ordered_json` with `nlohmann::ordered_json`, and
 `sorted_flat_json` and `sorted_node_json` with `nlohmann::json`. These are pure JSON types without comment storage.
 
 ```bash
-cmake -S . -B build-json-builtin -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=OFF -DJSONC_BUILD_JSON_COMPARISON_BENCHMARK=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
-cmake -S . -B build-json-tsl -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_C_API=OFF -DJSONC_BUILD_JSON_COMPARISON_BENCHMARK=ON -DJSONC_USE_TSL_ORDERED_MAP=ON
+cmake -S . -B build-json-builtin -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_ALL_VARIANTS=OFF -DJSONC_BUILD_C_API=OFF -DJSONC_BUILD_JSON_COMPARISON_BENCHMARK=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
+cmake -S . -B build-json-tsl -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_ALL_VARIANTS=OFF -DJSONC_BUILD_C_API=OFF -DJSONC_BUILD_JSON_COMPARISON_BENCHMARK=ON -DJSONC_USE_TSL_ORDERED_MAP=ON
 cmake --build build-json-builtin --config Release --target libjsonc_json_comparison_timing libjsonc_json_comparison_memory
 cmake --build build-json-tsl --config Release --target libjsonc_json_comparison_timing libjsonc_json_comparison_memory
 ctest --test-dir build-json-builtin -C Release -R "^libjsonc_json_comparison$" -V

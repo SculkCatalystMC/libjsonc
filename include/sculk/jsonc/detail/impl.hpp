@@ -15,7 +15,7 @@
 #include <limits>
 #include <ranges>
 
-namespace sculk::jsonc::inline abi_v2_0_0::detail {
+namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE::detail {
 
 template <typename T, typename Json>
 std::string diagnostic_type_name() {
@@ -2565,4 +2565,4 @@ inline bool basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::valid
 #endif
 }
 
-} // namespace sculk::jsonc::inline abi_v2_0_0::detail
+} // namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE::detail

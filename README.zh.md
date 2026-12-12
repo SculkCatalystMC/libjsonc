@@ -64,22 +64,55 @@ int main() {
 
 ## 在 CMake 项目中使用
 
-将仓库加入工程，并链接纯头文件 C++ 目标：
+将仓库加入工程，并选择纯头文件 C++ 目标：
 
 ```cmake
 add_subdirectory(path/to/JSONC)
-target_link_libraries(your_target PRIVATE libjsonc::libjsonc)
+target_link_libraries(your_target PRIVATE libjsonc::builtin)
 ```
 
-C++ API 不需要单独构建库。要构建可选的 C API：
+作为子项目时，默认提供内置后端。在 `add_subdirectory` 前设置
+`JSONC_USE_TSL_ORDERED_MAP=ON` 可同时启用 `libjsonc::tsl`，设置
+`JSONC_BUILD_ALL_VARIANTS=ON` 则构建全部变体。
+
+作为独立项目时，默认构建并安装全部变体：
 
 ```powershell
-cmake -S . -B build -DJSONC_BUILD_C_API=ON
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
+cmake --install build --config Release --prefix <安装目录>
 ```
 
-随后从 CMake 链接 `libjsonc::capi`。C API 声明位于
-`include/sculk/cjsonc/jsonc.h`。
+配置使用方时，将安装前缀加入 `CMAKE_PREFIX_PATH`。安装包提供六个目标：
+
+```cmake
+find_package(libjsonc 2 CONFIG REQUIRED)
+
+# C++ 选择一个后端：
+target_link_libraries(cpp_app PRIVATE libjsonc::builtin) # 或 libjsonc::tsl
+
+# C API 选择一个变体：
+target_link_libraries(c_app PRIVATE libjsonc::capi_static)
+# 其他选项：libjsonc::capi_shared、libjsonc::capi_static_tsl、
+#           libjsonc::capi_shared_tsl。
+```
+
+也可以按目标名请求组件，例如
+`find_package(libjsonc CONFIG REQUIRED COMPONENTS capi_shared)`。同一程序不能混用
+后端或 C API 链接方式；同时使用两种 API 时请选择相同后端。使用静态 C API 的 CMake
+项目需启用 C++ 以链接运行时；使用动态库时须保证运行时能够找到对应的共享库。
+错误处理模式和后端使用不同的 C++ ABI；不同配置的 C++ 值不能跨配置传递。
+C API 与 C++ API 的解析深度应分别设置，不应依赖它们共享运行时状态。
+
+完整构建优先查找 1.2 或兼容的更新版本的 `tsl-ordered-map`，找不到时才获取
+1.2.0。其头文件及其中的 MIT 许可证声明随 libjsonc 安装，使用方无需查找或下载
+TSL。若只构建一种后端和 C API 变体，可关闭 `JSONC_BUILD_ALL_VARIANTS`，
+并按需设置 `JSONC_USE_TSL_ORDERED_MAP`、`JSONC_BUILD_C_API` 和
+`JSONC_BUILD_SHARED_LIBRARY`。
+
+构建共享 C API 时，使用
+`cmake --build build --config Release --target libjsonc_package` 显式生成发布压缩包，
+保存在 `build/artifacts`。
 
 ## 对象类型
 
@@ -93,7 +126,7 @@ cmake --build build --config Release
 
 ## 构建要求
 
-- 使用 CMake 项目时需要 CMake 3.24 或更新版本。
+- 使用 CMake 项目时需要 CMake 3.20 或更新版本。
 - 支持 C++23 的编译器。
 
 ## 许可证
