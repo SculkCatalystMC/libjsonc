@@ -147,8 +147,8 @@ private:
  *   JSONC_EXPECTED_NO_DETAIL_INFO is set, otherwise inside ErrorInfo).
  *   Conversion operators have no result channel and abort when conversion fails.
  * - With JSONC_NO_EXCEPTION and without JSONC_USE_EXPECTED, parse returns an
- *   optional; type/key/range errors, failed conversion operators and ASCII
- *   serialization errors abort. Use validate_ascii before ASCII dump.
+ *   optional; type/key/range errors, failed conversion operators and
+ *   serialization errors abort. Use try_dump to detect serialization errors.
  */
 template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 class basic_jsonc {
@@ -318,7 +318,7 @@ public:
 
         /**
          * Check strings and keys for valid UTF-8.
-         * @return True when ASCII serialization can process the object.
+         * @return True when all strings and object keys contain valid UTF-8.
          * @note Comments are not checked or escaped. Mutation invalidates the result.
          */
         [[nodiscard]] bool validate_ascii() const noexcept;
@@ -841,7 +841,7 @@ public:
 
         /**
          * Check nested strings and keys for valid UTF-8.
-         * @return True when ASCII serialization can process the array.
+         * @return True when all nested strings and object keys contain valid UTF-8.
          * @note Comments are not checked or escaped. Mutation invalidates the result.
          */
         [[nodiscard]] bool validate_ascii() const noexcept;

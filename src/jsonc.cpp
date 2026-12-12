@@ -75,6 +75,16 @@ struct ErrorManager {
         mLastError[error.size()] = '\0';
     }
 
+    void setDetailedError(std::string_view error) noexcept {
+        if (error.size() < mLastError.size()) {
+            setLastError(error);
+            return;
+        }
+        constexpr auto prefix_size = std::tuple_size_v<decltype(mLastError)> - 4;
+        std::memcpy(mLastError.data(), error.data(), prefix_size);
+        std::memcpy(mLastError.data() + prefix_size, "...", 4);
+    }
+
     [[nodiscard]] static ErrorManager& instance() noexcept {
         constinit thread_local ErrorManager manager;
         return manager;
@@ -287,7 +297,7 @@ size_t dump_to_buffer(
         }
     }();
     if (!text) {
-        ErrorManager::instance().setLastError(text.error().message());
+        ErrorManager::instance().setDetailedError(text.error().message());
         return SIZE_MAX;
     }
     if (key.generation != UINT64_MAX && (data == nullptr || length <= text->size())) {
@@ -333,7 +343,7 @@ jsonc_variant_t parse_content_impl(std::string_view content, bool allow_trailing
         if (parsed == nullptr) { ErrorManager::instance().setLastError("out of memory"); }
         return as_handle(parsed);
     }
-    ErrorManager::instance().setLastError(result.error().message());
+    ErrorManager::instance().setDetailedError(result.error().message());
     return nullptr;
 }
 JSONC_CATCH(nullptr)
@@ -349,7 +359,7 @@ jsonc_variant_t parse_content_strict_impl(std::string_view content, bool allow_t
         {remaining, sculk::jsonc::get_max_parse_depth()}
     );
     if (!result) {
-        ErrorManager::instance().setLastError(result.error().message());
+        ErrorManager::instance().setDetailedError(result.error().message());
         return nullptr;
     }
     if (!remaining.empty()) {

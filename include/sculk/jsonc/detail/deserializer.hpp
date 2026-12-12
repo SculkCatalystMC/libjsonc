@@ -65,7 +65,9 @@ struct parse_context {
                 ++column;
             }
         }
-        return std::format("at line {}, column {} (byte offset {}): {}", line, column, offset, reason);
+        const auto start   = offset > 16 ? offset - 16 : 0;
+        const auto excerpt = diagnostic_quote(input.substr(start, 32));
+        return std::format("at line {}, column {} (byte offset {}): {}; near {}", line, column, offset, reason, excerpt);
     }
 
     [[nodiscard]] std::string literal_error(std::string_view remaining, std::string_view expected) const {

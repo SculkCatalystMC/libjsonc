@@ -171,6 +171,16 @@ int check_parse_diagnostics() {
     for (const auto& test : cases) {
         failures += check_diagnostic([&] { return Json::parse_full(test.input, false, true); }, {test.location, test.reason});
     }
+    failures += check_diagnostic([] { return Json::parse_full(""); }, {R"(near "")"});
+    failures += check_diagnostic([] { return Json::parse_full("@abc"); }, {R"(near "@abc")"});
+    failures += check_diagnostic([] { return Json::parse_full("[1"); }, {R"(near "[1")"});
+    failures += check_diagnostic([] { return Json::parse_full(std::string_view{"[1\0]", 4}); }, {R"(near "[1\x00]")"});
+    failures += check_diagnostic([] { return Json::parse_full("{\r\n \"a\" =1}"); }, {R"(near "{\r\n \"a\" =1}")"});
+    failures += check_diagnostic([] { return Json::parse_full("{\"\xc3\xa9\"=0}"); }, {R"(near "{\"\xC3\xA9\"=0}")"});
+    failures += check_diagnostic(
+        [] { return Json::parse_full(std::string(40, ' ') + "@tail" + std::string(40, 'z')); },
+        {R"(near "                @tailzzzzzzzzzzz")"}
+    );
 #ifdef JSONC_NO_EXCEPTION
     failures += check(Json::parse("{} trailing").has_value(), "parse must continue accepting a value prefix");
 #else
@@ -837,7 +847,7 @@ void trigger_abort(std::string_view test) {
         Json value = Json::array({1});
         (void)value.at(std::size_t{2});
     } else if (test == "utf8") {
-        (void)Json(std::string("\xf0")).dump(-1, true);
+        (void)Json(std::string("\xf0")).dump(-1, false);
     } else if (test == "object_utf8") {
         typename Json::object_type object;
         object[std::string("\xf0")] = 1;
@@ -861,29 +871,31 @@ void trigger_abort(std::string_view test) {
 template <typename T>
 int check_invalid_ascii_dump(const T& value) {
     int failures = check(!value.validate_ascii(), "invalid UTF-8 must fail validation");
+    for (bool ensure_ascii : {false, true}) {
 #ifdef JSONC_USE_EXPECTED
-    auto result = value.dump(-1, true);
-    if (result) { return failures + check(false, "invalid UTF-8 must return an error"); }
+        auto result = value.dump(-1, ensure_ascii);
+        if (result) { return failures + check(false, "invalid UTF-8 must return an error"); }
 #ifdef JSONC_EXPECTED_NO_DETAIL_INFO
-    return failures + check(result.error() == sculk::jsonc::error_code::serialization_error, "serialization error category must be preserved");
+        failures += check(result.error() == sculk::jsonc::error_code::serialization_error, "serialization error category must be preserved");
 #else
-    return failures
-         + check(
-               result.error().code() == sculk::jsonc::error_code::serialization_error
-                   && result.error().message().find("invalid UTF-8 in ") != std::string::npos
-                   && result.error().message().find("byte offset") != std::string::npos,
-               "serialization error category and message must be preserved"
-         );
+        failures += check(
+            result.error().code() == sculk::jsonc::error_code::serialization_error
+                && result.error().message().find("invalid UTF-8 in ") != std::string::npos
+                && result.error().message().find("byte offset") != std::string::npos,
+            "serialization error category and message must be preserved"
+        );
 #endif
 #elif defined(JSONC_NO_EXCEPTION)
-    auto result = value.try_dump(-1, true);
-    return failures + check(!result, "try_dump must return an empty optional for invalid UTF-8");
+        auto result  = value.try_dump(-1, ensure_ascii);
+        failures    += check(!result, "try_dump must return an empty optional for invalid UTF-8");
 #else
-    try {
-        (void)value.dump(-1, true);
-    } catch (const sculk::jsonc::serialization_error&) { return failures; }
-    return failures + check(false, "invalid UTF-8 must throw serialization_error");
+        try {
+            (void)value.dump(-1, ensure_ascii);
+            failures += check(false, "invalid UTF-8 must throw serialization_error");
+        } catch (const sculk::jsonc::serialization_error&) {}
 #endif
+    }
+    return failures;
 }
 
 template <typename Json>
@@ -892,7 +904,6 @@ int check_serialization_errors() {
     for (const std::string_view invalid : {"\xf0", "\xe2\x82", "\x80", "\xc0\x80", "\xe2\x28\xa1", "\xed\xa0\x80", "\xf4\x90\x80\x80"}) {
         Json value  = std::string(invalid);
         failures   += check_invalid_ascii_dump(value);
-        failures   += check(dump_text(value, -1, false) == "\"" + std::string(invalid) + "\"", "non-ASCII serialization must preserve bytes");
     }
     typename Json::object_type object;
     object[std::string("\xf0")]  = 1;
@@ -916,13 +927,19 @@ int check_serialization_errors() {
     failures += check(dump_text(Json(""), -1, true) == "\"\"", "empty strings must serialize correctly");
     failures += check(dump_text(Json(), -1, true) == "null", "null must serialize correctly");
 #if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
-    auto valid_try_dump      = Json("ok").try_dump(-1, true);
-    failures                += check(valid_try_dump && *valid_try_dump == "\"ok\"", "try_dump must serialize valid UTF-8");
-    auto unchecked_try_dump  = Json(std::string("\xf0")).try_dump(-1, false);
-    failures +=
-        check(unchecked_try_dump && *unchecked_try_dump == std::string("\"\xf0\""), "try_dump must preserve bytes when ASCII escaping is disabled");
+    auto valid_try_dump  = Json("ok").try_dump(-1, true);
+    failures            += check(valid_try_dump && *valid_try_dump == "\"ok\"", "try_dump must serialize valid UTF-8");
 #endif
     return failures;
+}
+
+template <typename T, typename... Args>
+auto diagnostic_dump(const T& value, Args... args) {
+#if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
+    return value.try_dump(args...);
+#else
+    return value.dump(args...);
+#endif
 }
 
 template <typename Json>
@@ -1066,6 +1083,64 @@ try {
     failures += check(false, "NUL in a global comment must throw");
 } catch (const sculk::jsonc::serialization_error&) {}
 #endif
+    value.set_before_comments({"good", std::string("bad \x80", 5)});
+    failures += check_diagnostic(
+        [&] { return diagnostic_dump(value); },
+        {"invalid UTF-8", "global before comment", "line 2", "byte offset 4", "invalid leading byte", "\\x80"}
+    );
+    failures            += check(dump_text(value, 2, false, true) == "1", "ignored invalid comment must not fail");
+    failures            += check(dump_text(value, 2, false, false, true, false) == "1", "excluded global comment must not fail");
+    auto parsed_invalid  = Json::parse_full(std::string("// bad \x80\n1", 10));
+#ifdef JSONC_NO_EXCEPTION
+    if (parsed_invalid) {
+        failures += check_diagnostic([&] { return diagnostic_dump(*parsed_invalid); }, {"global before comment", "invalid UTF-8"});
+    } else {
+        failures += check(false, "invalid UTF-8 comment input must reach serialization");
+    }
+#else
+    failures += check_diagnostic([&] { return diagnostic_dump(parsed_invalid); }, {"global before comment", "invalid UTF-8"});
+#endif
+    value.clear_before_comments();
+    value.set_after_comments({std::string("\xc3", 1)});
+    failures += check_diagnostic([&] { return diagnostic_dump(value, 2, true); }, {"global after comment", "byte offset 0", "truncated sequence"});
+    value.set_after_comments({std::string("\xff", 1)});
+    failures += check_diagnostic([&] { return diagnostic_dump(value); }, {"global after comment", "byte offset 0", "NUL or 0xFF"});
+    value.set_after_comments({"\xc3\xa9"});
+    failures             += check(dump_text(value, 2, true).find("\xc3\xa9") != std::string::npos, "valid UTF-8 comments must remain unchanged");
+    Json invalid_element  = "a\xe2\x28\xa1";
+    Json deep             = Json::object({
+        {"outer", Json::array({invalid_element})}
+    });
+    failures             += check_diagnostic(
+        [&] { return diagnostic_dump(deep); },
+        {"invalid UTF-8 in string value", "$[\"outer\"][0]", "byte offset 2", "invalid continuation byte", "\\xE2"}
+    );
+    typename Json::object_type invalid_key;
+    invalid_key[std::string("key\x80", 4)]  = 1;
+    failures                               += check_diagnostic(
+        [&] { return diagnostic_dump(invalid_key); },
+        {"invalid UTF-8 in object key", R"($["key\x80"])", "byte offset 3", "invalid leading byte"}
+    );
+    Json commented = 1;
+    commented.set_after_comments({std::string("bad \x80", 5)});
+    Json with_comment  = Json::object({
+        {"outer", Json::array({commented})}
+    });
+    failures          += check_diagnostic(
+        [&] { return diagnostic_dump(with_comment); },
+        {"$[\"outer\"][0]", "after element comment", "invalid UTF-8", "byte offset 4"}
+    );
+    object.set_key_before_comments("key", {std::string("\x80", 1)});
+    failures += check_diagnostic([&] { return diagnostic_dump(object); }, {R"($["key"])", "before key comment", "invalid UTF-8"});
+    object.set_key_before_comments("key", {});
+    object["key"].set_before_comments({std::string("\x80", 1)});
+    failures += check_diagnostic([&] { return diagnostic_dump(object); }, {R"($["key"])", "before value comment", "invalid UTF-8"});
+    object["key"].clear_before_comments();
+    object.set_key_after_comments("key", {"bad */ text"});
+    failures += check_diagnostic(
+        [&] { return diagnostic_dump(object, -1, false, false, true, false); },
+        {R"($["key"])", "after key comment", "line 1", "byte offset 4", "'*/'"}
+    );
     return failures;
 }
 

@@ -17,7 +17,12 @@ namespace sculk::jsonc::inline abi_v2_0_0::detail {
 template <bool TryDump>
 using dump_result_t = std::conditional_t<TryDump, std::optional<std::string>, JSONC_RESULT(std::string)>;
 
-[[nodiscard]] inline std::size_t invalid_utf8_offset(std::string_view text) noexcept {
+struct utf8_validation {
+    std::size_t offset;
+    const char* reason;
+};
+
+[[nodiscard]] inline utf8_validation validate_utf8(std::string_view text) noexcept {
     std::size_t pos = 0;
     while (pos < text.size()) {
         const auto start = pos;
@@ -40,36 +45,73 @@ using dump_result_t = std::conditional_t<TryDump, std::optional<std::string>, JS
             codepoint = first & 0x07u;
             minimum   = 0x10000;
         } else {
-            return start;
+            return {start, "invalid leading byte"};
         }
-        if (count > text.size() - pos) { return start; }
+        if (count > text.size() - pos) { return {start, "truncated sequence"}; }
         for (std::size_t i = 0; i < count; ++i) {
             const auto next = static_cast<std::uint8_t>(text[pos++]);
-            if ((next & 0xC0u) != 0x80u) { return pos - 1; }
+            if ((next & 0xC0u) != 0x80u) { return {pos - 1, "invalid continuation byte"}; }
             codepoint = (codepoint << 6u) | (next & 0x3Fu);
         }
-        if (codepoint < minimum || codepoint > 0x10FFFF || (codepoint >= 0xD800 && codepoint <= 0xDFFF)) { return start; }
+        if (codepoint < minimum) { return {start, "overlong sequence"}; }
+        if (codepoint > 0x10FFFF) { return {start, "code point exceeds U+10FFFF"}; }
+        if (codepoint >= 0xD800 && codepoint <= 0xDFFF) { return {start, "surrogate code point"}; }
     }
-    return text.size();
+    return {text.size(), nullptr};
 }
 
-[[nodiscard]] inline bool valid_utf8(std::string_view text) noexcept { return invalid_utf8_offset(text) == text.size(); }
+[[nodiscard]] inline bool valid_utf8(std::string_view text) noexcept { return validate_utf8(text).reason == nullptr; }
 
 class serialization_writer {
-    std::string& output_;
-    std::string  indent_space_;
-    int          indent_;
-    bool         line_feed_;
-    bool         ensure_ascii_;
-    bool         ignore_comments_;
-    bool         multi_line_comments_format_;
-    bool         sanitize_block_comments_;
-    std::size_t  invalid_byte_ = 0;
-    bool         invalid_key_  = false;
-    enum class comment_error { none, terminator, end_marker };
+    std::string&     output_;
+    std::string      indent_space_;
+    int              indent_;
+    bool             line_feed_;
+    bool             ensure_ascii_;
+    bool             ignore_comments_;
+    bool             multi_line_comments_format_;
+    bool             sanitize_block_comments_;
+    std::size_t      invalid_byte_        = 0;
+    bool             invalid_key_         = false;
+    const char*      invalid_utf8_reason_ = nullptr;
+    std::string      invalid_excerpt_;
+    std::string      error_path_;
+    std::string_view comment_location_;
+    enum class comment_error { none, terminator, end_marker, utf8 };
     comment_error invalid_comment_      = comment_error::none;
     std::size_t   invalid_comment_line_ = 0;
     std::size_t   invalid_comment_byte_ = 0;
+
+    void set_excerpt(std::string_view text, std::size_t offset) {
+#if !defined(JSONC_NO_EXCEPTION) || (defined(JSONC_USE_EXPECTED) && !defined(JSONC_EXPECTED_NO_DETAIL_INFO))
+        const auto start = offset > 16 ? offset - 16 : 0;
+        invalid_excerpt_ = diagnostic_quote(text.substr(start, 32));
+#else
+        (void)this;
+        (void)text;
+        (void)offset;
+#endif
+    }
+
+    bool at_index(std::size_t index) {
+#if !defined(JSONC_NO_EXCEPTION) || (defined(JSONC_USE_EXPECTED) && !defined(JSONC_EXPECTED_NO_DETAIL_INFO))
+        error_path_.insert(0, std::format("[{}]", index));
+#else
+        (void)this;
+        (void)index;
+#endif
+        return false;
+    }
+
+    bool at_key(std::string_view key) {
+#if !defined(JSONC_NO_EXCEPTION) || (defined(JSONC_USE_EXPECTED) && !defined(JSONC_EXPECTED_NO_DETAIL_INFO))
+        error_path_.insert(0, std::format("[{}]", diagnostic_quote(key)));
+#else
+        (void)this;
+        (void)key;
+#endif
+        return false;
+    }
 
     // Prefix represents indentation previously inserted after each newline by ancestor containers.
     void append(std::string_view text, std::size_t prefix) {
@@ -122,7 +164,8 @@ class serialization_writer {
         bool                            nolinefeed,
         bool                            multi_line,
         std::size_t                     prefix,
-        bool                            omit_final_newline = false
+        bool                            omit_final_newline = false,
+        std::string_view                location           = "comment"
     ) {
         std::vector<std::string_view> lines;
         for (const auto& comment : comments) {
@@ -140,12 +183,20 @@ class serialization_writer {
         if (first == lines.end()) { return true; }
         const bool block = nolinefeed || (last - first > 1 && multi_line);
         for (auto it = first; it != last; ++it) {
-            const auto terminator = block && !sanitize_block_comments_ ? it->find("*/") : std::string_view::npos;
-            const auto end_marker = it->find_first_of(std::string_view("\0\xff", 2));
-            if (terminator != std::string_view::npos || end_marker != std::string_view::npos) {
-                invalid_comment_      = terminator < end_marker ? comment_error::terminator : comment_error::end_marker;
+            const auto terminator   = block && !sanitize_block_comments_ ? it->find("*/") : std::string_view::npos;
+            const auto end_marker   = it->find_first_of(std::string_view("\0\xff", 2));
+            const auto utf8         = validate_utf8(*it);
+            const auto invalid_utf8 = utf8.reason ? utf8.offset : std::string_view::npos;
+            const auto offset       = (std::min)({terminator, end_marker, invalid_utf8});
+            if (offset != std::string_view::npos) {
+                invalid_comment_      = offset == end_marker ? comment_error::end_marker
+                                      : offset == terminator ? comment_error::terminator
+                                                             : comment_error::utf8;
                 invalid_comment_line_ = static_cast<std::size_t>(it - first) + 1;
-                invalid_comment_byte_ = (std::min)(terminator, end_marker);
+                invalid_comment_byte_ = offset;
+                invalid_utf8_reason_  = utf8.reason;
+                comment_location_     = location;
+                set_excerpt(*it, offset);
                 return false;
             }
         }
@@ -180,13 +231,13 @@ class serialization_writer {
     }
 
     bool write_string(const std::string& text, bool is_key = false) {
-        if (ensure_ascii_) {
-            const auto offset = invalid_utf8_offset(text);
-            if (offset != text.size()) {
-                invalid_byte_ = offset;
-                invalid_key_  = is_key;
-                return false;
-            }
+        const auto utf8 = validate_utf8(text);
+        if (utf8.reason) {
+            invalid_byte_        = utf8.offset;
+            invalid_key_         = is_key;
+            invalid_utf8_reason_ = utf8.reason;
+            set_excerpt(text, utf8.offset);
+            return false;
         }
         output_.push_back('"');
         std::size_t pos = 0;
@@ -254,29 +305,47 @@ class serialization_writer {
         if (indent_ > 0 && indent_space_.empty()) { indent_space_.resize(static_cast<std::size_t>(indent_), ' '); }
         append_char('[', prefix);
         if (line_feed_ && !array.empty()) { append_char('\n', prefix); }
-        auto remaining = array.size();
+        auto        remaining = array.size();
+        std::size_t index     = 0;
         for (const auto& element : array) {
             --remaining;
             if (line_feed_) { append(indent_space_, prefix); }
             if constexpr (A) {
                 if (!ignore_comments_ && element.has_before_comments()) {
-                    if (!append_comments(element.before_comments(), indent_space_, !line_feed_, multi_line_comments_format_, prefix)) {
-                        return false;
+                    if (!append_comments(
+                            element.before_comments(),
+                            indent_space_,
+                            !line_feed_,
+                            multi_line_comments_format_,
+                            prefix,
+                            false,
+                            "before element comment"
+                        )) {
+                        return at_index(index);
                     }
                     append(indent_space_, prefix);
                 }
             }
-            if (!write_value(element, prefix + indent_space_.size())) { return false; }
+            if (!write_value(element, prefix + indent_space_.size())) { return at_index(index); }
             if (remaining > 0) { append_char(',', prefix); }
             if constexpr (A) {
                 if (!ignore_comments_ && element.has_after_comments()) {
                     if (line_feed_) { append_char(' ', prefix); }
-                    if (!append_comments(element.after_comments(), indent_space_, !line_feed_, multi_line_comments_format_, prefix, line_feed_)) {
-                        return false;
+                    if (!append_comments(
+                            element.after_comments(),
+                            indent_space_,
+                            !line_feed_,
+                            multi_line_comments_format_,
+                            prefix,
+                            line_feed_,
+                            "after element comment"
+                        )) {
+                        return at_index(index);
                     }
                 }
             }
             if (line_feed_) { append_char('\n', prefix); }
+            ++index;
         }
         append_char(']', prefix);
         return true;
@@ -298,17 +367,35 @@ class serialization_writer {
                     if (it != object.key_comments_.end()) { comments = &it->second; }
                 }
                 if (comments && !comments->before_comments_.empty()) {
-                    if (!append_comments(comments->before_comments_, indent_space_, !line_feed_, multi_line_comments_format_, prefix)) {
-                        return false;
+                    if (!append_comments(
+                            comments->before_comments_,
+                            indent_space_,
+                            !line_feed_,
+                            multi_line_comments_format_,
+                            prefix,
+                            false,
+                            "before key comment"
+                        )) {
+                        return at_key(key);
                     }
                     if (line_feed_) { append(indent_space_, prefix); }
                 }
             }
-            if (!write_string(key, true)) { return false; }
+            if (!write_string(key, true)) { return at_key(key); }
             if constexpr (A) {
                 if (comments && !comments->after_comments_.empty()) {
                     if (line_feed_) { append_char(' ', prefix); }
-                    if (!append_comments(comments->after_comments_, indent_space_, true, multi_line_comments_format_, prefix)) { return false; }
+                    if (!append_comments(
+                            comments->after_comments_,
+                            indent_space_,
+                            true,
+                            multi_line_comments_format_,
+                            prefix,
+                            false,
+                            "after key comment"
+                        )) {
+                        return at_key(key);
+                    }
                     if (line_feed_ && comments->after_comments_.size() > 1) { append(indent_space_, prefix); }
                 }
             }
@@ -317,17 +404,35 @@ class serialization_writer {
             const auto value_prefix = prefix + indent_space_.size();
             if constexpr (A) {
                 if (!ignore_comments_ && value.has_before_comments()) {
-                    if (!append_comments(value.before_comments(), indent_space_, true, multi_line_comments_format_, value_prefix)) { return false; }
+                    if (!append_comments(
+                            value.before_comments(),
+                            indent_space_,
+                            true,
+                            multi_line_comments_format_,
+                            value_prefix,
+                            false,
+                            "before value comment"
+                        )) {
+                        return at_key(key);
+                    }
                     if (line_feed_) { append_char(' ', value_prefix); }
                 }
             }
-            if (!write_value(value, value_prefix)) { return false; }
+            if (!write_value(value, value_prefix)) { return at_key(key); }
             if (remaining > 0) { append_char(',', prefix); }
             if constexpr (A) {
                 if (!ignore_comments_ && value.has_after_comments()) {
                     if (line_feed_) { append_char(' ', prefix); }
-                    if (!append_comments(value.after_comments(), indent_space_, !line_feed_, multi_line_comments_format_, prefix, line_feed_)) {
-                        return false;
+                    if (!append_comments(
+                            value.after_comments(),
+                            indent_space_,
+                            !line_feed_,
+                            multi_line_comments_format_,
+                            prefix,
+                            line_feed_,
+                            "after value comment"
+                        )) {
+                        return at_key(key);
                     }
                 }
             }
@@ -341,16 +446,24 @@ public:
     [[nodiscard]] std::string error_message() const {
         if (invalid_comment_ != comment_error::none) {
             return std::format(
-                "invalid comment at line {}, byte offset {}: {}",
+                "invalid comment in {} at line {}, byte offset {}: {}; at ${}; near {}",
+                comment_location_,
                 invalid_comment_line_,
                 invalid_comment_byte_,
-                invalid_comment_ == comment_error::terminator ? "'*/' terminates a block comment" : "NUL or 0xFF is not allowed"
+                invalid_comment_ == comment_error::terminator   ? "'*/' terminates a block comment"
+                : invalid_comment_ == comment_error::end_marker ? "NUL or 0xFF is not allowed"
+                                                                : std::format("invalid UTF-8: {}", invalid_utf8_reason_),
+                error_path_,
+                invalid_excerpt_
             );
         }
         return std::format(
-            "invalid UTF-8 in {} at byte offset {} (ensure_ascii is enabled)",
+            "invalid UTF-8 in {} at byte offset {}: {}; at ${}; near {}",
             invalid_key_ ? "object key" : "string value",
-            invalid_byte_
+            invalid_byte_,
+            invalid_utf8_reason_,
+            error_path_,
+            invalid_excerpt_
         );
     }
 
@@ -402,11 +515,12 @@ public:
         std::string_view                indent,
         bool                            nolinefeed,
         bool                            multi_line,
-        bool                            sanitize_block_comments
+        bool                            sanitize_block_comments,
+        std::string_view                location
     ) {
         std::string          result;
         serialization_writer writer(result, false, -1, false, multi_line, sanitize_block_comments);
-        if (!writer.append_comments(comments, indent, nolinefeed, multi_line, 0)) {
+        if (!writer.append_comments(comments, indent, nolinefeed, multi_line, 0, false, location)) {
             if constexpr (TryDump) {
                 return std::nullopt;
             } else {
@@ -418,9 +532,15 @@ public:
 };
 
 template <bool TryDump = false>
-inline dump_result_t<TryDump>
-format_comments(const std::vector<std::string>& comments, std::string_view indent, bool nolinefeed, bool multi_line, bool sanitize_block_comments) {
-    return serialization_writer::format_comments<TryDump>(comments, indent, nolinefeed, multi_line, sanitize_block_comments);
+inline dump_result_t<TryDump> format_comments(
+    const std::vector<std::string>& comments,
+    std::string_view                indent,
+    bool                            nolinefeed,
+    bool                            multi_line,
+    bool                            sanitize_block_comments,
+    std::string_view                location
+) {
+    return serialization_writer::format_comments<TryDump>(comments, indent, nolinefeed, multi_line, sanitize_block_comments, location);
 }
 
 template <bool B, bool A, bool N, bool TryDump = false, typename T>

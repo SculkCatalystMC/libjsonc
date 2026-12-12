@@ -120,37 +120,40 @@ Parse diagnostics also report a zero-based byte
 offset and one-based line and column, for example:
 
 ```text
-jsonc parse error: at line 2, column 6 (byte offset 8): expected ':' after object key; found "="
+jsonc parse error: at line 2, column 6 (byte offset 8): expected ':' after object key; found "="; near "{\r\n \"a\" =1}"
 ```
 
 Columns count input bytes, including UTF-8 bytes; a tab counts as one column.
 LF, CRLF, and CR are recognized as line breaks. Locations refer to the original
-input, including comments and whitespace. Line/column calculation and message
+input, including comments and whitespace. The escaped excerpt contains at most
+32 input bytes around the error (up to 16 preceding it); it can contain sensitive
+configuration data. Line/column calculation, excerpt extraction and message
 formatting occur only on failure. Nested failures preserve their original reason.
 Access errors identify missing keys, indices and collection sizes, or the requested
 and actual types. Keys in diagnostics are escaped and limited to 64 input bytes.
-Invalid UTF-8 serialization diagnostics distinguish object keys from string values
-and report an offset within the offending key or value.
+Serialization diagnostics identify the nested key/index path, the affected key,
+value or comment, and a byte offset and escaped excerpt of the offending text.
+Comment line numbers are relative to the emitted comment group after splitting
+line breaks and trimming empty edges.
 `JSONC_EXPECTED_NO_DETAIL_INFO` retains category-only errors, and optional-mode
 parsing retains `std::nullopt`, without constructing diagnostic strings.
 
 With compiler exceptions enabled, allocation failures in allocating C++ operations can propagate as `std::bad_alloc`. The expected and no-exception modes do not guarantee recovery from allocation failure.
-When ASCII escaping is enabled, invalid UTF-8 in a string or object key is a
-serialization error. In the default mode, `dump` returns `std::string` and
+Invalid UTF-8 in a string, object key or emitted comment is always a
+serialization error, regardless of `ensure_ascii`. In the default mode, `dump` returns `std::string` and
 throws `sculk::jsonc::serialization_error`. With `JSONC_USE_EXPECTED`, it returns
 `std::expected<std::string, sculk::jsonc::ErrorInfo>` (or
 `std::expected<std::string, sculk::jsonc::error_code>` with
 `JSONC_EXPECTED_NO_DETAIL_INFO`), reporting `error_code::serialization_error`.
 With `JSONC_NO_EXCEPTION` alone, `parse` returns `std::nullopt` on invalid input, and
-`try_dump` returns `std::nullopt` for invalid UTF-8 when `ensure_ascii=true`.
+`try_dump` returns `std::nullopt` for invalid UTF-8 and unsafe comments.
 An optional `json::validate` check parses and discards a value and requires the
 entire input to be consumed; it is not a strict JSON standards validator.
 Unlike `validate`, `parse` accepts one value without requiring the whole input
-to be consumed. In no-exception mode, prefer `try_dump` when serializing with
-`ensure_ascii=true`; `dump` retains its existing behavior and aborts on invalid
-UTF-8. If using `dump`, callers must check `value.validate_ascii()` (also
-available for objects and arrays) and not mutate the value between validation
-and dumping. This checks strings and keys, not comments. Validation and
+to be consumed. In no-exception mode, prefer `try_dump`; `dump` aborts on
+serialization errors. `value.validate_ascii()` (also available for objects and
+arrays) checks strings and keys, not comments, so it cannot detect every
+serialization error. Validation and
 `try_dump` do not make allocation failures recoverable. This mode does not
 require `<expected>`; other C++23 requirements remain.
 
@@ -820,14 +823,15 @@ int main() {
 	doc["added"] = sculk::jsonc::ordered_jsonc::array({1, 2, 3, 4});
 #endif
 
-#if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
-	if (!doc.validate_ascii()) {
-		std::cerr << "invalid UTF-8\n";
-		return 1;
-	}
-#endif
 #ifdef JSONC_USE_EXPECTED
 	auto output = doc.dump(4, true, false, true);
+	if (!output) {
+		std::cerr << "serialization failed\n";
+		return 1;
+	}
+	std::cout << *output << '\n';
+#elif defined(JSONC_NO_EXCEPTION)
+	auto output = doc.try_dump(4, true, false, true);
 	if (!output) {
 		std::cerr << "serialization failed\n";
 		return 1;
@@ -850,7 +854,7 @@ NUL-terminated, including when truncated. On exception they return `SIZE_MAX`
 without changing the buffer. Creation and parsing return owned
 handles; accessor handles are borrowed. Diagnostics are stored per thread and
 can be retrieved with `jsonc_get_last_error`.
-With ASCII escaping enabled, invalid UTF-8 in a string or key also returns
+Invalid UTF-8 in a string, key or emitted comment also returns
 `SIZE_MAX` without changing the buffer and sets a diagnostic. Comments are not
 ASCII-escaped.
 

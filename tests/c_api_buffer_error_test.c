@@ -73,6 +73,12 @@ int main(void) {
     CHECK(jsonc_array_dump(array, NULL, 0, -1, false, false, true, false) == SIZE_MAX);
     CHECK(jsonc_array_dump(array, sanitized, sizeof(sanitized), -1, false, false, true, true) != SIZE_MAX);
     CHECK(strstr(sanitized, "bad  text") != NULL);
+    jsonc_variant_set_comments_before(variant, "bad \x80");
+    jsonc_clear_last_error();
+    CHECK(jsonc_variant_dump(variant, NULL, 0, 2, false, false, true, true) == SIZE_MAX);
+    CHECK(strstr(jsonc_get_last_error(), "global before comment") != NULL);
+    CHECK(strstr(jsonc_get_last_error(), "invalid UTF-8") != NULL);
+    CHECK(jsonc_variant_dump(variant, NULL, 0, 2, false, true, true, true) != SIZE_MAX);
     jsonc_variant_set_comments_before(variant, "first\nsecond");
     char joined_variant_comments[16] = {0};
     CHECK(jsonc_variant_get_comments_before(variant, NULL, 0) == strlen("first\nsecond"));
@@ -129,6 +135,10 @@ int main(void) {
     jsonc_clear_last_error();
     CHECK(jsonc_parse_content("[1,]", false) == NULL);
     CHECK(strstr(jsonc_get_last_error(), "trailing comma") != NULL);
+    CHECK(strstr(jsonc_get_last_error(), "near \"[1,]\"") != NULL);
+    CHECK(jsonc_parse_content_strict("{\"a\"=1}", false) == NULL);
+    CHECK(strstr(jsonc_get_last_error(), "near \"{\\\"a\\\"=1}\"") != NULL);
+    CHECK(jsonc_parse_content("[1,]", false) == NULL);
     jsonc_variant_t trailing = jsonc_parse_content("[1,]", true);
     CHECK(trailing != NULL);
     CHECK(strstr(jsonc_get_last_error(), "trailing comma") != NULL);
@@ -178,10 +188,19 @@ int main(void) {
         CHECK(strcmp(output, "unchanged") == 0);
         CHECK(strstr(jsonc_get_last_error(), "invalid UTF-8 in string value at byte offset ") != NULL);
         CHECK(jsonc_array_dump(array, NULL, 0, -1, true, true, false, true) == SIZE_MAX);
-        CHECK(jsonc_array_dump(array, NULL, 0, -1, false, true, false, true) != SIZE_MAX);
+        CHECK(jsonc_array_dump(array, NULL, 0, -1, false, true, false, true) == SIZE_MAX);
     }
     jsonc_object_set_bool(object, "\xf0", true);
     CHECK(jsonc_object_dump(object, NULL, 0, -1, true, true, false, true) == SIZE_MAX);
+    CHECK(jsonc_object_remove(object, "\xf0"));
+    char long_invalid_key[65];
+    for (size_t i = 0; i < sizeof(long_invalid_key) - 1; ++i) { long_invalid_key[i] = (char)0x80; }
+    long_invalid_key[sizeof(long_invalid_key) - 1] = '\0';
+    jsonc_object_set_signed(object, long_invalid_key, 1);
+    CHECK(jsonc_object_dump(object, NULL, 0, -1, false, true, false, true) == SIZE_MAX);
+    CHECK(strstr(jsonc_get_last_error(), "invalid UTF-8 in object key") != NULL);
+    CHECK(strstr(jsonc_get_last_error(), "invalid leading byte") != NULL);
+    CHECK(strstr(jsonc_get_last_error(), "...") != NULL);
     jsonc_variant_t invalid_variant = jsonc_parse_content("[{\"value\":\"\xf0\"}]", false);
     CHECK(invalid_variant != NULL);
     CHECK(jsonc_variant_dump(invalid_variant, NULL, 0, -1, true, true, false, true) == SIZE_MAX);

@@ -106,31 +106,34 @@ C API 的 `jsonc_variant_dump`、`jsonc_object_dump` 和 `jsonc_array_dump` 必�
 解析诊断还包含从 0 开始的字节偏移，以及从 1 开始的行号和列号，例如：
 
 ```text
-jsonc parse error: at line 2, column 6 (byte offset 8): expected ':' after object key; found "="
+jsonc parse error: at line 2, column 6 (byte offset 8): expected ':' after object key; found "="; near "{\r\n \"a\" =1}"
 ```
 
 列号按输入字节计数，UTF-8 的每个字节和制表符都计一列；LF、CRLF 和 CR 均作为换行处理。
-位置相对于包含注释和空白的原始输入。行列计算和信息格式化仅在失败时执行，嵌套错误保留原始原因。
+位置相对于包含注释和空白的原始输入。转义后的片段最多包含错误位置附近 32 个输入字节
+（其中最多 16 个位于错误之前）；片段可能包含敏感配置内容。
+行列计算、片段提取和信息格式化仅在失败时执行，嵌套错误保留原始原因。
 访问错误会指出缺失的键、索引和集合大小，或请求类型与实际类型。
 诊断中的键会转义，最多展示 64 个输入字节。
-无效 UTF-8 的序列化诊断会区分对象键和字符串值，并给出错误在该键或值内的字节偏移。
+序列化诊断会指出嵌套键和数组索引路径、发生错误的键、值或注释，以及字节偏移和转义后的内容片段。
+注释行号相对于换行拆分并去除首尾空行后的当前注释组。
 `JSONC_EXPECTED_NO_DETAIL_INFO` 仍只返回错误类别，optional 解析模式仍返回 `std::nullopt`，
 这两种模式不构造诊断字符串。
 
 启用编译器异常时，C++ 中涉及分配的操作可能传播 `std::bad_alloc`。`expected` 和无异常模式不保证能够从内存分配失败中恢复。
-启用 ASCII 转义时，字符串或对象键中的无效 UTF-8 会导致序列化错误。默认模式下
+无论 `ensure_ascii` 是否开启，字符串、对象键或实际输出的注释中出现无效 UTF-8 都会导致序列化错误。默认模式下
 `dump` 返回 `std::string`，遇到错误时抛出 `sculk::jsonc::serialization_error`；
 `JSONC_USE_EXPECTED` 模式返回 `std::expected<std::string, sculk::jsonc::ErrorInfo>`，
 启用 `JSONC_EXPECTED_NO_DETAIL_INFO` 时错误类型为 `sculk::jsonc::error_code`，
 错误类别为 `error_code::serialization_error`。
 
 仅启用 `JSONC_NO_EXCEPTION` 时，`parse` 在输入无效时返回 `std::nullopt`；
-`ensure_ascii=true` 时，`try_dump` 遇到无效 UTF-8 会返回 `std::nullopt`。
+`try_dump` 遇到无效 UTF-8 或不安全注释时会返回 `std::nullopt`。
 可选的 `json::validate` 会解析并丢弃结果、要求输入全部消耗，但不是严格的 JSON
 标准校验器；与之不同，`parse` 只解析一个值，不要求消耗整个输入。
-无异常模式下，建议使用 `try_dump` 进行 ASCII 转义；`dump` 保留原行为，遇到无效 UTF-8
-仍会终止进程。若调用 `dump`，则应先检查 `value.validate_ascii()`（对象和数组也提供此函数），
-并确保验证与序列化之间不修改值。该函数检查字符串和键，不检查注释。验证和 `try_dump`
+无异常模式下，建议使用 `try_dump`；`dump` 遇到序列化错误会终止进程。
+`value.validate_ascii()`（对象和数组也提供此函数）检查字符串和键，不检查注释，
+因此不能发现所有序列化错误。验证和 `try_dump`
 均不保证内存分配失败可恢复。该模式不依赖 `<expected>`，但其他 C++23 构建要求仍然适用。
 
 ## 🧰 构建要求
@@ -781,14 +784,15 @@ int main() {
     doc["added"] = sculk::jsonc::ordered_jsonc::array({1, 2, 3, 4});
 #endif
 
-#if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
-    if (!doc.validate_ascii()) {
-        std::cerr << "invalid UTF-8\n";
-        return 1;
-    }
-#endif
 #ifdef JSONC_USE_EXPECTED
     auto output = doc.dump(4, true, false, true);
+    if (!output) {
+        std::cerr << "serialization failed\n";
+        return 1;
+    }
+    std::cout << *output << '\n';
+#elif defined(JSONC_NO_EXCEPTION)
+    auto output = doc.try_dump(4, true, false, true);
     if (!output) {
         std::cerr << "serialization failed\n";
         return 1;
@@ -809,7 +813,7 @@ C API 位于 `include/sculk/cjsonc/jsonc.h`。
 成功时非空输出缓冲区即使被截断也会以 NUL 结尾；发生异常时返回 `SIZE_MAX`，
 且不修改缓冲区。创建和解析返回的句柄由调用者释放，
 访问器返回的句柄则是借用的。错误信息按线程保存，可通过 `jsonc_get_last_error` 获取。
-启用 ASCII 转义时，字符串或键中的无效 UTF-8 也会使接口返回 `SIZE_MAX`、设置错误信息，
+字符串、键或实际输出的注释中出现无效 UTF-8 时，接口也会返回 `SIZE_MAX`、设置错误信息，
 且不修改输出缓冲区。注释不进行 ASCII 转义。
 
 三个序列化接口在缓冲区为空或过小时，会按线程缓存一份结果，以便相同参数的重试

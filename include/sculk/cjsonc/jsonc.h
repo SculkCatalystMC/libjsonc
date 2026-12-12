@@ -71,9 +71,10 @@ typedef struct jsonc_array_iterator_state*  jsonc_array_iterator_t;
  * NUL. On success, if @p data is non-NULL and @p length is nonzero, they copy
  * as much as fits and NUL-terminate; passing NULL/0 queries the required size.
  * On an exception, they return SIZE_MAX and leave the destination unchanged.
- * The dump functions also return SIZE_MAX without writing if ensure_ascii is
- * true and a string or object key is invalid UTF-8, or when a comment cannot
+ * The dump functions also return SIZE_MAX without writing if a string, object
+ * key or emitted comment contains invalid UTF-8, or when a comment cannot
  * be serialized safely. Comments are not ASCII-escaped.
+ * Parse and serialization diagnostics exceeding the per-thread buffer are truncated with "...".
  * Zero-length text can validly return zero; use each function's documented
  * return value to distinguish it from failure. Last-error state is per-thread
  * and sticky: documented failures replace it, successful calls leave it

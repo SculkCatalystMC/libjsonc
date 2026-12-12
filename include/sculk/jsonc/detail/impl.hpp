@@ -1468,8 +1468,8 @@ inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments,
         auto& text = result;
 #endif
         if (!ignore_comments && global_comments) {
-            auto before = format_comments(before_comments_, "", false, multi_line_comments_format, sanitize_block_comments);
-            auto after  = format_comments(after_comments_, "", false, multi_line_comments_format, sanitize_block_comments);
+            auto before = format_comments(before_comments_, "", false, multi_line_comments_format, sanitize_block_comments, "global before comment");
+            auto after  = format_comments(after_comments_, "", false, multi_line_comments_format, sanitize_block_comments, "global after comment");
 #ifdef JSONC_USE_EXPECTED
             if (!before) { return before; }
             if (!after) { return after; }
@@ -1530,8 +1530,10 @@ inline std::optional<std::string> basic_jsonc<JsoncIsOrdered, JsoncAllowComments
 
     if constexpr (JsoncAllowComments) {
         if (!ignore_comments && global_comments) {
-            auto before = format_comments<true>(before_comments_, "", false, multi_line_comments_format, sanitize_block_comments);
-            auto after  = format_comments<true>(after_comments_, "", false, multi_line_comments_format, sanitize_block_comments);
+            auto before =
+                format_comments<true>(before_comments_, "", false, multi_line_comments_format, sanitize_block_comments, "global before comment");
+            auto after =
+                format_comments<true>(after_comments_, "", false, multi_line_comments_format, sanitize_block_comments, "global after comment");
             if (!before || !after) { return std::nullopt; }
             if (!before->empty()) { *result = *before + *result; }
             if (!after->empty()) {
