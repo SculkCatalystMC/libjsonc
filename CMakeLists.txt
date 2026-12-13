@@ -348,8 +348,8 @@ if(JSONC_BUILD_ALL_VARIANTS OR(JSONC_BUILD_C_API AND JSONC_BUILD_SHARED_LIBRARY)
 		COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/include/sculk/cjsonc/libjsonc.h" "${JSONC_SHARED_OUTPUT_DIR}/include/libjsonc.h"
 		COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE" "${JSONC_SHARED_OUTPUT_DIR}/LICENSE"
 		COMMAND ${CMAKE_COMMAND} ${jsonc_tsl_includes_argument}
-			"-DJSONC_PACKAGE_DIR=${JSONC_SHARED_OUTPUT_DIR}"
-			-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/package-tsl-license.cmake"
+		"-DJSONC_PACKAGE_DIR=${JSONC_SHARED_OUTPUT_DIR}"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/package-tsl-license.cmake"
 		${jsonc_package_copy_commands}
 		COMMAND ${jsonc_package_command}
 		DEPENDS ${jsonc_package_targets}

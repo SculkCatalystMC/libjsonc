@@ -17,6 +17,7 @@
 #include <array>
 #include <atomic>
 #include <charconv>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -135,6 +136,35 @@ T result_or(std::expected<T, sculk::jsonc::ErrorInfo> result, T fallback) {
         return fallback;
     }
     return std::move(*result);
+}
+
+double c_float_value(const json_type& value) {
+    long double converted = 0.0L;
+    if (value.type() == sculk::jsonc::value_type::number_high_precision_float || value.type() == sculk::jsonc::value_type::number_big_integer) {
+        const auto text =
+            value.type() == sculk::jsonc::value_type::number_high_precision_float ? value.get_high_precision_float_view() : value.get_big_int_view();
+        if (!text) {
+            ErrorManager::instance().setLastError(text.error().message());
+            return 0.0;
+        }
+        if (!sculk::jsonc::detail::parse_float_compat(*text, converted)) {
+            ErrorManager::instance().setLastError("floating-point value is out of range for double");
+            return 0.0;
+        }
+    } else {
+        auto result = value.get<long double>();
+        if (!result) {
+            ErrorManager::instance().setLastError(result.error().message());
+            return 0.0;
+        }
+        converted = *result;
+    }
+    constexpr auto max = static_cast<long double>((std::numeric_limits<double>::max)());
+    if (std::isfinite(converted) && (converted > max || converted < -max)) {
+        ErrorManager::instance().setLastError("floating-point value is out of range for double");
+        return 0.0;
+    }
+    return static_cast<double>(converted);
 }
 
 template <typename T>
@@ -385,21 +415,21 @@ struct jsonc_array_iterator_state {
 
 extern "C" {
 
-const char* jsonc_get_library_version_string(void) {
+const char* JSONC_CALL jsonc_get_library_version_string(void) {
     return "v" JSONC_STRINGIZE(JSONC_VERSION_MAJOR) "." JSONC_STRINGIZE(JSONC_VERSION_MINOR) "." JSONC_STRINGIZE(JSONC_VERSION_PATCH);
 }
 
-uint8_t jsonc_get_library_version_major(void) { return JSONC_VERSION_MAJOR; }
-uint8_t jsonc_get_library_version_minor(void) { return JSONC_VERSION_MINOR; }
-uint8_t jsonc_get_library_version_patch(void) { return JSONC_VERSION_PATCH; }
+uint8_t JSONC_CALL jsonc_get_library_version_major(void) { return JSONC_VERSION_MAJOR; }
+uint8_t JSONC_CALL jsonc_get_library_version_minor(void) { return JSONC_VERSION_MINOR; }
+uint8_t JSONC_CALL jsonc_get_library_version_patch(void) { return JSONC_VERSION_PATCH; }
 
-const char* jsonc_get_last_error(void) { return ErrorManager::instance().getLastError(); }
+const char* JSONC_CALL jsonc_get_last_error(void) { return ErrorManager::instance().getLastError(); }
 
-void jsonc_clear_last_error(void) { ErrorManager::instance().setLastError(""); }
+void JSONC_CALL jsonc_clear_last_error(void) { ErrorManager::instance().setLastError(""); }
 
-size_t jsonc_get_max_parse_depth(void) { return sculk::jsonc::get_max_parse_depth(); }
+size_t JSONC_CALL jsonc_get_max_parse_depth(void) { return sculk::jsonc::get_max_parse_depth(); }
 
-bool jsonc_set_max_parse_depth(size_t depth) {
+bool JSONC_CALL jsonc_set_max_parse_depth(size_t depth) {
     if (!sculk::jsonc::set_max_parse_depth(depth)) {
         ErrorManager::instance().setLastError("maximum parse depth must be positive");
         return false;
@@ -407,9 +437,9 @@ bool jsonc_set_max_parse_depth(size_t depth) {
     return true;
 }
 
-void jsonc_clear_dump_cache(void) { dump_cache.reset(); }
+void JSONC_CALL jsonc_clear_dump_cache(void) { dump_cache.reset(); }
 
-jsonc_variant_t jsonc_parse_content(const char* content, bool allow_trailing_comma) JSONC_TRY {
+jsonc_variant_t JSONC_CALL jsonc_parse_content(const char* content, bool allow_trailing_comma) JSONC_TRY {
     if (content == nullptr) {
         ErrorManager::instance().setLastError("content must not be NULL");
         return nullptr;
@@ -418,7 +448,7 @@ jsonc_variant_t jsonc_parse_content(const char* content, bool allow_trailing_com
 }
 JSONC_CATCH(nullptr)
 
-jsonc_variant_t jsonc_parse_content_n(const char* content, size_t length, bool allow_trailing_comma) {
+jsonc_variant_t JSONC_CALL jsonc_parse_content_n(const char* content, size_t length, bool allow_trailing_comma) {
     if (content == nullptr) {
         ErrorManager::instance().setLastError("content must not be NULL");
         return nullptr;
@@ -426,7 +456,7 @@ jsonc_variant_t jsonc_parse_content_n(const char* content, size_t length, bool a
     return parse_content_impl(std::string_view(content, length), allow_trailing_comma);
 }
 
-jsonc_variant_t jsonc_parse_content_strict(const char* content, bool allow_trailing_comma) JSONC_TRY {
+jsonc_variant_t JSONC_CALL jsonc_parse_content_strict(const char* content, bool allow_trailing_comma) JSONC_TRY {
     if (content == nullptr) {
         ErrorManager::instance().setLastError("content must not be NULL");
         return nullptr;
@@ -435,7 +465,7 @@ jsonc_variant_t jsonc_parse_content_strict(const char* content, bool allow_trail
 }
 JSONC_CATCH(nullptr)
 
-jsonc_variant_t jsonc_parse_content_n_strict(const char* content, size_t length, bool allow_trailing_comma) JSONC_TRY {
+jsonc_variant_t JSONC_CALL jsonc_parse_content_n_strict(const char* content, size_t length, bool allow_trailing_comma) JSONC_TRY {
     if (content == nullptr) {
         ErrorManager::instance().setLastError("content must not be NULL");
         return nullptr;
@@ -444,81 +474,85 @@ jsonc_variant_t jsonc_parse_content_n_strict(const char* content, size_t length,
 }
 JSONC_CATCH(nullptr)
 
-size_t jsonc_variant_get_string_copy(jsonc_variant_t handle, char* data, size_t length) JSONC_TRY {
+size_t JSONC_CALL jsonc_variant_get_string_copy(jsonc_variant_t handle, char* data, size_t length) JSONC_TRY {
     auto* value = result_pointer(as_variant(handle)->as<std::string>());
     return value == nullptr ? SIZE_MAX : copy_string(data, length, *value);
 }
 JSONC_CATCH(SIZE_MAX)
 
-int jsonc_get_variant_type(jsonc_variant_t handle) { return static_cast<int>(as_variant(handle)->type()); }
+int JSONC_CALL jsonc_get_variant_type(jsonc_variant_t handle) { return static_cast<int>(as_variant(handle)->type()); }
 
-bool jsonc_variant_to_bool(jsonc_variant_t handle) JSONC_TRY { return result_or(as_variant(handle)->get<bool>(), false); }
+bool JSONC_CALL jsonc_variant_to_bool(jsonc_variant_t handle) JSONC_TRY { return result_or(as_variant(handle)->get<bool>(), false); }
 JSONC_CATCH(false)
 
-int64_t jsonc_variant_to_signed(jsonc_variant_t handle) JSONC_TRY { return result_or(as_variant(handle)->get<int64_t>(), int64_t{}); }
+int64_t JSONC_CALL jsonc_variant_to_signed(jsonc_variant_t handle) JSONC_TRY { return result_or(as_variant(handle)->get<int64_t>(), int64_t{}); }
 JSONC_CATCH(0)
 
-uint64_t jsonc_variant_to_unsigned(jsonc_variant_t handle) JSONC_TRY { return result_or(as_variant(handle)->get<uint64_t>(), uint64_t{}); }
+uint64_t JSONC_CALL jsonc_variant_to_unsigned(jsonc_variant_t handle) JSONC_TRY { return result_or(as_variant(handle)->get<uint64_t>(), uint64_t{}); }
 JSONC_CATCH(0)
 
-long double jsonc_variant_to_float(jsonc_variant_t handle) JSONC_TRY { return result_or(as_variant(handle)->get<long double>(), 0.0L); }
+double JSONC_CALL jsonc_variant_to_float(jsonc_variant_t handle) JSONC_TRY { return c_float_value(*as_variant(handle)); }
 JSONC_CATCH(0)
 
-const char* jsonc_variant_as_string(jsonc_variant_t handle) JSONC_TRY {
+const char* JSONC_CALL jsonc_variant_as_string(jsonc_variant_t handle) JSONC_TRY {
     auto* value = result_pointer(as_variant(handle)->as<std::string>());
     return value ? value->c_str() : nullptr;
 }
 JSONC_CATCH(nullptr)
 
-const char* jsonc_variant_as_big_int(jsonc_variant_t handle) JSONC_TRY {
+const char* JSONC_CALL jsonc_variant_as_big_int(jsonc_variant_t handle) JSONC_TRY {
     auto* value = result_pointer(as_variant(handle)->as<sculk::jsonc::detail::basic_big_integer>());
     return value ? value->text().data() : nullptr;
 }
 JSONC_CATCH(nullptr)
 
-const char* jsonc_variant_as_high_precision_float(jsonc_variant_t handle) JSONC_TRY {
+const char* JSONC_CALL jsonc_variant_as_high_precision_float(jsonc_variant_t handle) JSONC_TRY {
     auto* value = result_pointer(as_variant(handle)->as<sculk::jsonc::detail::basic_high_precision_float>());
     return value ? value->text().data() : nullptr;
 }
 JSONC_CATCH(nullptr)
 
-jsonc_object_t jsonc_variant_as_object(jsonc_variant_t handle) JSONC_TRY { return as_handle(result_pointer(as_variant(handle)->as<object_type>())); }
+jsonc_object_t JSONC_CALL jsonc_variant_as_object(jsonc_variant_t handle) JSONC_TRY {
+    return as_handle(result_pointer(as_variant(handle)->as<object_type>()));
+}
 JSONC_CATCH(nullptr)
 
-jsonc_array_t jsonc_variant_as_array(jsonc_variant_t handle) JSONC_TRY { return as_handle(result_pointer(as_variant(handle)->as<array_type>())); }
+jsonc_array_t JSONC_CALL jsonc_variant_as_array(jsonc_variant_t handle) JSONC_TRY {
+    return as_handle(result_pointer(as_variant(handle)->as<array_type>()));
+}
 JSONC_CATCH(nullptr)
 
-size_t jsonc_variant_get_comments_before(jsonc_variant_t handle, char* data, size_t length) JSONC_TRY {
+size_t JSONC_CALL jsonc_variant_get_comments_before(jsonc_variant_t handle, char* data, size_t length) JSONC_TRY {
     return copy_comments(data, length, as_variant(handle)->before_comments());
 }
 JSONC_CATCH(SIZE_MAX)
 
-size_t jsonc_variant_get_comments_after(jsonc_variant_t handle, char* data, size_t length) JSONC_TRY {
+size_t JSONC_CALL jsonc_variant_get_comments_after(jsonc_variant_t handle, char* data, size_t length) JSONC_TRY {
     return copy_comments(data, length, as_variant(handle)->after_comments());
 }
 JSONC_CATCH(SIZE_MAX)
 
-bool jsonc_variant_merge_patch(jsonc_variant_t lhs, jsonc_variant_t rhs) JSONC_TRY {
+bool JSONC_CALL jsonc_variant_merge_patch(jsonc_variant_t lhs, jsonc_variant_t rhs) JSONC_TRY {
     invalidate_dump_cache();
     as_variant(lhs)->merge_patch(*as_variant(rhs));
     return true;
 }
 JSONC_CATCH(false)
 
-bool jsonc_variant_deep_merge(jsonc_variant_t lhs, jsonc_variant_t rhs, bool merge_list) JSONC_TRY {
+bool JSONC_CALL jsonc_variant_deep_merge(jsonc_variant_t lhs, jsonc_variant_t rhs, bool merge_list) JSONC_TRY {
     invalidate_dump_cache();
     as_variant(lhs)->deep_merge(*as_variant(rhs), merge_list);
     return true;
 }
 JSONC_CATCH(false)
 
-void jsonc_variant_merge_comments(jsonc_variant_t lhs, jsonc_variant_t rhs) JSONC_TRY {
+void JSONC_CALL jsonc_variant_merge_comments(jsonc_variant_t lhs, jsonc_variant_t rhs) JSONC_TRY {
     invalidate_dump_cache();
     as_variant(lhs)->merge_comments(*as_variant(rhs));
 }
 JSONC_CATCH()
 
-void jsonc_variant_set_comments_before(jsonc_variant_t handle, const char* comments) JSONC_TRY {
+void JSONC_CALL jsonc_variant_set_comments_before(jsonc_variant_t handle, const char* comments) JSONC_TRY {
     invalidate_dump_cache();
     auto* value = as_variant(handle);
     if (comments == nullptr) {
@@ -529,7 +563,7 @@ void jsonc_variant_set_comments_before(jsonc_variant_t handle, const char* comme
 }
 JSONC_CATCH()
 
-void jsonc_variant_set_comments_after(jsonc_variant_t handle, const char* comments) JSONC_TRY {
+void JSONC_CALL jsonc_variant_set_comments_after(jsonc_variant_t handle, const char* comments) JSONC_TRY {
     invalidate_dump_cache();
     auto* value = as_variant(handle);
     if (comments == nullptr) {
@@ -540,7 +574,7 @@ void jsonc_variant_set_comments_after(jsonc_variant_t handle, const char* commen
 }
 JSONC_CATCH()
 
-size_t jsonc_variant_dump(
+size_t JSONC_CALL jsonc_variant_dump(
     jsonc_variant_t handle,
     char*           data,
     size_t          length,
@@ -564,107 +598,107 @@ size_t jsonc_variant_dump(
 }
 JSONC_CATCH(SIZE_MAX)
 
-bool jsonc_object_contains(jsonc_object_t handle, const char* key) { return as_object(handle)->contains(key); }
+bool JSONC_CALL jsonc_object_contains(jsonc_object_t handle, const char* key) { return as_object(handle)->contains(key); }
 
-bool jsonc_object_contains_n(jsonc_object_t handle, const char* key, size_t key_length) JSONC_TRY {
+bool JSONC_CALL jsonc_object_contains_n(jsonc_object_t handle, const char* key, size_t key_length) JSONC_TRY {
     if (reject_null_range(key, key_length, "key must not be NULL")) { return false; }
     return as_object(handle)->contains(as_byte_range(key, key_length));
 }
 JSONC_CATCH(false)
 
-bool jsonc_object_value_is_any_int_type(jsonc_object_t handle, const char* key) JSONC_TRY {
+bool JSONC_CALL jsonc_object_value_is_any_int_type(jsonc_object_t handle, const char* key) JSONC_TRY {
     invalidate_dump_cache();
     return as_object(handle)->operator[](key).is_number_integer();
 }
 JSONC_CATCH(false)
 
-bool jsonc_object_value_is_any_float_type(jsonc_object_t handle, const char* key) JSONC_TRY {
+bool JSONC_CALL jsonc_object_value_is_any_float_type(jsonc_object_t handle, const char* key) JSONC_TRY {
     invalidate_dump_cache();
     return as_object(handle)->operator[](key).is_number_float();
 }
 JSONC_CATCH(false)
 
-bool jsonc_object_value_is_any_number_type(jsonc_object_t handle, const char* key) JSONC_TRY {
+bool JSONC_CALL jsonc_object_value_is_any_number_type(jsonc_object_t handle, const char* key) JSONC_TRY {
     invalidate_dump_cache();
     return as_object(handle)->operator[](key).is_number();
 }
 JSONC_CATCH(false)
 
-int jsonc_object_get_type(jsonc_object_t handle, const char* key) JSONC_TRY {
+int JSONC_CALL jsonc_object_get_type(jsonc_object_t handle, const char* key) JSONC_TRY {
     invalidate_dump_cache();
     return static_cast<int>(as_object(handle)->operator[](key).type());
 }
 JSONC_CATCH(JSONC_VALUE_TYPE_INVALID)
 
-jsonc_variant_t jsonc_object_get_variant_n(jsonc_object_t handle, const char* key, size_t key_length) JSONC_TRY {
+jsonc_variant_t JSONC_CALL jsonc_object_get_variant_n(jsonc_object_t handle, const char* key, size_t key_length) JSONC_TRY {
     invalidate_dump_cache();
     if (reject_null_range(key, key_length, "key must not be NULL")) { return nullptr; }
     return as_handle(&as_object(handle)->operator[](as_byte_range(key, key_length)));
 }
 JSONC_CATCH(nullptr)
 
-void jsonc_object_set_variant_n(jsonc_object_t handle, const char* key, size_t key_length, jsonc_variant_t value) JSONC_TRY {
+void JSONC_CALL jsonc_object_set_variant_n(jsonc_object_t handle, const char* key, size_t key_length, jsonc_variant_t value) JSONC_TRY {
     invalidate_dump_cache();
     if (reject_null_range(key, key_length, "key must not be NULL")) { return; }
     as_object(handle)->operator[](as_byte_range(key, key_length)) = *as_variant(value);
 }
 JSONC_CATCH()
 
-bool jsonc_object_get_bool(jsonc_object_t handle, const char* key) JSONC_TRY {
+bool JSONC_CALL jsonc_object_get_bool(jsonc_object_t handle, const char* key) JSONC_TRY {
     invalidate_dump_cache();
     return result_or(as_object(handle)->operator[](key).get<bool>(), false);
 }
 JSONC_CATCH(false)
 
-void jsonc_object_set_bool(jsonc_object_t handle, const char* key, bool value) JSONC_TRY {
+void JSONC_CALL jsonc_object_set_bool(jsonc_object_t handle, const char* key, bool value) JSONC_TRY {
     invalidate_dump_cache();
     as_object(handle)->operator[](key) = value;
 }
 JSONC_CATCH()
 
-void jsonc_object_set_null(jsonc_object_t handle, const char* key) JSONC_TRY {
+void JSONC_CALL jsonc_object_set_null(jsonc_object_t handle, const char* key) JSONC_TRY {
     invalidate_dump_cache();
     as_object(handle)->operator[](key) = json_type{};
 }
 JSONC_CATCH()
 
-void jsonc_object_set_null_n(jsonc_object_t handle, const char* key, size_t key_length) JSONC_TRY {
+void JSONC_CALL jsonc_object_set_null_n(jsonc_object_t handle, const char* key, size_t key_length) JSONC_TRY {
     invalidate_dump_cache();
     if (reject_null_range(key, key_length, "key must not be NULL")) { return; }
     as_object(handle)->operator[](as_byte_range(key, key_length)) = json_type{};
 }
 JSONC_CATCH()
 
-int64_t jsonc_object_get_signed(jsonc_object_t handle, const char* key) JSONC_TRY {
+int64_t JSONC_CALL jsonc_object_get_signed(jsonc_object_t handle, const char* key) JSONC_TRY {
     invalidate_dump_cache();
     return result_or(as_object(handle)->operator[](key).get<int64_t>(), int64_t{});
 }
 JSONC_CATCH(0)
 
-void jsonc_object_set_signed(jsonc_object_t handle, const char* key, int64_t value) JSONC_TRY {
+void JSONC_CALL jsonc_object_set_signed(jsonc_object_t handle, const char* key, int64_t value) JSONC_TRY {
     invalidate_dump_cache();
     as_object(handle)->operator[](key) = value;
 }
 JSONC_CATCH()
 
-uint64_t jsonc_object_get_unsigned(jsonc_object_t handle, const char* key) JSONC_TRY {
+uint64_t JSONC_CALL jsonc_object_get_unsigned(jsonc_object_t handle, const char* key) JSONC_TRY {
     invalidate_dump_cache();
     return result_or(as_object(handle)->operator[](key).get<uint64_t>(), uint64_t{});
 }
 JSONC_CATCH(0)
 
-void jsonc_object_set_unsigned(jsonc_object_t handle, const char* key, uint64_t value) JSONC_TRY {
+void JSONC_CALL jsonc_object_set_unsigned(jsonc_object_t handle, const char* key, uint64_t value) JSONC_TRY {
     invalidate_dump_cache();
     as_object(handle)->operator[](key) = value;
 }
 JSONC_CATCH()
 
-size_t jsonc_object_get_any_int(jsonc_object_t handle, char* data, size_t length, const char* key) JSONC_TRY {
+size_t JSONC_CALL jsonc_object_get_any_int(jsonc_object_t handle, char* data, size_t length, const char* key) JSONC_TRY {
     invalidate_dump_cache();
     return copy_any_integer(data, length, as_object(handle)->operator[](key));
 }
 JSONC_CATCH(SIZE_MAX)
-bool jsonc_object_set_any_int(jsonc_object_t handle, const char* key, const char* value) JSONC_TRY {
+bool JSONC_CALL jsonc_object_set_any_int(jsonc_object_t handle, const char* key, const char* value) JSONC_TRY {
     invalidate_dump_cache();
     if (value == nullptr) {
         ErrorManager::instance().setLastError("value must not be NULL");
@@ -680,25 +714,25 @@ bool jsonc_object_set_any_int(jsonc_object_t handle, const char* key, const char
 }
 JSONC_CATCH(false)
 
-long double jsonc_object_get_float(jsonc_object_t handle, const char* key) JSONC_TRY {
+double JSONC_CALL jsonc_object_get_float(jsonc_object_t handle, const char* key) JSONC_TRY {
     invalidate_dump_cache();
-    return result_or(as_object(handle)->operator[](key).get<long double>(), 0.0L);
+    return c_float_value(as_object(handle)->operator[](key));
 }
 JSONC_CATCH(0)
 
-void jsonc_object_set_float(jsonc_object_t handle, const char* key, long double value) JSONC_TRY {
+void JSONC_CALL jsonc_object_set_float(jsonc_object_t handle, const char* key, double value) JSONC_TRY {
     invalidate_dump_cache();
     as_object(handle)->operator[](key) = value;
 }
 JSONC_CATCH()
 
-size_t jsonc_object_get_any_float(jsonc_object_t handle, char* data, size_t length, const char* key) JSONC_TRY {
+size_t JSONC_CALL jsonc_object_get_any_float(jsonc_object_t handle, char* data, size_t length, const char* key) JSONC_TRY {
     invalidate_dump_cache();
     return copy_any_float(data, length, as_object(handle)->operator[](key));
 }
 JSONC_CATCH(SIZE_MAX)
 
-bool jsonc_object_set_any_float(jsonc_object_t handle, const char* key, const char* value) JSONC_TRY {
+bool JSONC_CALL jsonc_object_set_any_float(jsonc_object_t handle, const char* key, const char* value) JSONC_TRY {
     invalidate_dump_cache();
     if (value == nullptr) {
         ErrorManager::instance().setLastError("value must not be NULL");
@@ -714,13 +748,13 @@ bool jsonc_object_set_any_float(jsonc_object_t handle, const char* key, const ch
 }
 JSONC_CATCH(false)
 
-size_t jsonc_object_get_any_number(jsonc_object_t handle, char* data, size_t length, const char* key) JSONC_TRY {
+size_t JSONC_CALL jsonc_object_get_any_number(jsonc_object_t handle, char* data, size_t length, const char* key) JSONC_TRY {
     invalidate_dump_cache();
     return copy_any_number(data, length, as_object(handle)->operator[](key));
 }
 JSONC_CATCH(SIZE_MAX)
 
-bool jsonc_object_set_any_number(jsonc_object_t handle, const char* key, const char* value) JSONC_TRY {
+bool JSONC_CALL jsonc_object_set_any_number(jsonc_object_t handle, const char* key, const char* value) JSONC_TRY {
     invalidate_dump_cache();
     if (value == nullptr) {
         ErrorManager::instance().setLastError("value must not be NULL");
@@ -736,14 +770,14 @@ bool jsonc_object_set_any_number(jsonc_object_t handle, const char* key, const c
 }
 JSONC_CATCH(false)
 
-const char* jsonc_object_get_string(jsonc_object_t handle, const char* key) JSONC_TRY {
+const char* JSONC_CALL jsonc_object_get_string(jsonc_object_t handle, const char* key) JSONC_TRY {
     invalidate_dump_cache();
     auto* value = result_pointer(as_object(handle)->operator[](key).as<std::string>());
     return value ? value->c_str() : nullptr;
 }
 JSONC_CATCH(nullptr)
 
-size_t jsonc_object_get_string_copy_n(jsonc_object_t handle, const char* key, size_t key_length, char* data, size_t length) JSONC_TRY {
+size_t JSONC_CALL jsonc_object_get_string_copy_n(jsonc_object_t handle, const char* key, size_t key_length, char* data, size_t length) JSONC_TRY {
     invalidate_dump_cache();
     if (reject_null_range(key, key_length, "key must not be NULL")) { return SIZE_MAX; }
     auto* value = result_pointer(as_object(handle)->operator[](as_byte_range(key, key_length)).as<std::string>());
@@ -751,68 +785,69 @@ size_t jsonc_object_get_string_copy_n(jsonc_object_t handle, const char* key, si
 }
 JSONC_CATCH(SIZE_MAX)
 
-void jsonc_object_set_string(jsonc_object_t handle, const char* key, const char* value) JSONC_TRY {
+void JSONC_CALL jsonc_object_set_string(jsonc_object_t handle, const char* key, const char* value) JSONC_TRY {
     invalidate_dump_cache();
     if (reject_null_text(value, "value must not be NULL")) { return; }
     as_object(handle)->operator[](key) = std::string_view(value);
 }
 JSONC_CATCH()
 
-void jsonc_object_set_string_n(jsonc_object_t handle, const char* key, size_t key_length, const char* value, size_t value_length) JSONC_TRY {
+void JSONC_CALL
+jsonc_object_set_string_n(jsonc_object_t handle, const char* key, size_t key_length, const char* value, size_t value_length) JSONC_TRY {
     invalidate_dump_cache();
     if (reject_null_range(key, key_length, "key must not be NULL") || reject_null_range(value, value_length, "value must not be NULL")) { return; }
     as_object(handle)->operator[](as_byte_range(key, key_length)) = as_byte_range(value, value_length);
 }
 JSONC_CATCH()
 
-jsonc_object_t jsonc_object_get_object(jsonc_object_t handle, const char* key) JSONC_TRY {
+jsonc_object_t JSONC_CALL jsonc_object_get_object(jsonc_object_t handle, const char* key) JSONC_TRY {
     invalidate_dump_cache();
     return as_handle(result_pointer(as_object(handle)->operator[](key).as<object_type>()));
 }
 JSONC_CATCH(nullptr)
 
-jsonc_object_t jsonc_object_add_new_object(jsonc_object_t handle, const char* key) JSONC_TRY {
+jsonc_object_t JSONC_CALL jsonc_object_add_new_object(jsonc_object_t handle, const char* key) JSONC_TRY {
     invalidate_dump_cache();
     auto& res = as_object(handle)->operator[](key) = sculk::jsonc::ordered_jsonc::object_type();
     return as_handle(result_pointer(res.as<object_type>()));
 }
 JSONC_CATCH(nullptr)
 
-void jsonc_object_set_object(jsonc_object_t handle, const char* key, jsonc_object_t value) JSONC_TRY {
+void JSONC_CALL jsonc_object_set_object(jsonc_object_t handle, const char* key, jsonc_object_t value) JSONC_TRY {
     invalidate_dump_cache();
     as_object(handle)->operator[](key) = *as_object(value);
 }
 JSONC_CATCH()
 
-jsonc_array_t jsonc_object_get_array(jsonc_object_t handle, const char* key) JSONC_TRY {
+jsonc_array_t JSONC_CALL jsonc_object_get_array(jsonc_object_t handle, const char* key) JSONC_TRY {
     invalidate_dump_cache();
     return as_handle(result_pointer(as_object(handle)->operator[](key).as<array_type>()));
 }
 JSONC_CATCH(nullptr)
 
-jsonc_array_t jsonc_object_add_new_array(jsonc_object_t handle, const char* key) JSONC_TRY {
+jsonc_array_t JSONC_CALL jsonc_object_add_new_array(jsonc_object_t handle, const char* key) JSONC_TRY {
     invalidate_dump_cache();
     auto& res = as_object(handle)->operator[](key) = sculk::jsonc::ordered_jsonc::array_type();
     return as_handle(result_pointer(res.as<array_type>()));
 }
 JSONC_CATCH(nullptr)
 
-void jsonc_object_set_array(jsonc_object_t handle, const char* key, jsonc_array_t value) JSONC_TRY {
+void JSONC_CALL jsonc_object_set_array(jsonc_object_t handle, const char* key, jsonc_array_t value) JSONC_TRY {
     invalidate_dump_cache();
     as_object(handle)->operator[](key) = *as_array(value);
 }
 JSONC_CATCH()
 
-size_t jsonc_object_get_size(jsonc_object_t handle) { return as_object(handle)->size(); }
+size_t JSONC_CALL jsonc_object_get_size(jsonc_object_t handle) { return as_object(handle)->size(); }
 
-const char* jsonc_object_get_key_at_index(jsonc_object_t handle, size_t index) { return as_object(handle)->key_index(index).c_str(); }
+const char* JSONC_CALL jsonc_object_get_key_at_index(jsonc_object_t handle, size_t index) { return as_object(handle)->key_index(index).c_str(); }
 
-size_t jsonc_object_get_key_at_index_copy(jsonc_object_t handle, size_t index, char* data, size_t length) JSONC_TRY {
+size_t JSONC_CALL jsonc_object_get_key_at_index_copy(jsonc_object_t handle, size_t index, char* data, size_t length) JSONC_TRY {
     return copy_string(data, length, as_object(handle)->key_index(index));
 }
 JSONC_CATCH(SIZE_MAX)
 
-jsonc_object_iterator_t jsonc_object_iterator_begin(jsonc_object_t handle) JSONC_TRY {
+jsonc_object_iterator_t JSONC_CALL jsonc_object_iterator_begin(jsonc_object_t handle) JSONC_TRY {
     if (handle == nullptr) {
         ErrorManager::instance().setLastError("object handle must not be NULL");
         return nullptr;
@@ -823,7 +858,7 @@ jsonc_object_iterator_t jsonc_object_iterator_begin(jsonc_object_t handle) JSONC
 }
 JSONC_CATCH(nullptr)
 
-jsonc_object_iterator_t jsonc_object_iterator_end(jsonc_object_t handle) JSONC_TRY {
+jsonc_object_iterator_t JSONC_CALL jsonc_object_iterator_end(jsonc_object_t handle) JSONC_TRY {
     if (handle == nullptr) {
         ErrorManager::instance().setLastError("object handle must not be NULL");
         return nullptr;
@@ -835,25 +870,25 @@ jsonc_object_iterator_t jsonc_object_iterator_end(jsonc_object_t handle) JSONC_T
 }
 JSONC_CATCH(nullptr)
 
-bool jsonc_object_iterator_valid(jsonc_object_iterator_t iterator) {
+bool JSONC_CALL jsonc_object_iterator_valid(jsonc_object_iterator_t iterator) {
     if (iterator == nullptr) { return false; }
     auto* state = iterator;
     return state->object != nullptr && state->index < state->object->size();
 }
 
-void jsonc_object_iterator_next(jsonc_object_iterator_t iterator) {
+void JSONC_CALL jsonc_object_iterator_next(jsonc_object_iterator_t iterator) {
     if (iterator == nullptr) { return; }
     auto* state = iterator;
     if (state->index < state->object->size()) { ++state->index; }
 }
 
-const char* jsonc_object_iterator_key(jsonc_object_iterator_t iterator) {
+const char* JSONC_CALL jsonc_object_iterator_key(jsonc_object_iterator_t iterator) {
     if (!jsonc_object_iterator_valid(iterator)) { return nullptr; }
     auto* state = iterator;
     return state->object->key_index(state->index).c_str();
 }
 
-size_t jsonc_object_iterator_key_copy(jsonc_object_iterator_t iterator, char* data, size_t length) JSONC_TRY {
+size_t JSONC_CALL jsonc_object_iterator_key_copy(jsonc_object_iterator_t iterator, char* data, size_t length) JSONC_TRY {
     if (!jsonc_object_iterator_valid(iterator)) {
         ErrorManager::instance().setLastError("object iterator is not valid");
         return SIZE_MAX;
@@ -863,33 +898,33 @@ size_t jsonc_object_iterator_key_copy(jsonc_object_iterator_t iterator, char* da
 }
 JSONC_CATCH(SIZE_MAX)
 
-jsonc_variant_t jsonc_object_iterator_value(jsonc_object_iterator_t iterator) {
+jsonc_variant_t JSONC_CALL jsonc_object_iterator_value(jsonc_object_iterator_t iterator) {
     if (!jsonc_object_iterator_valid(iterator)) { return nullptr; }
     auto* state = iterator;
     return as_handle(&state->object->operator[](state->object->key_index(state->index)));
 }
 
-void jsonc_object_iterator_free(jsonc_object_iterator_t iterator) { delete iterator; }
+void JSONC_CALL jsonc_object_iterator_free(jsonc_object_iterator_t iterator) { delete iterator; }
 
-void jsonc_object_clear(jsonc_object_t handle) {
+void JSONC_CALL jsonc_object_clear(jsonc_object_t handle) {
     invalidate_dump_cache();
     as_object(handle)->clear();
 }
 
-bool jsonc_object_remove(jsonc_object_t handle, const char* key) JSONC_TRY {
+bool JSONC_CALL jsonc_object_remove(jsonc_object_t handle, const char* key) JSONC_TRY {
     invalidate_dump_cache();
     return as_object(handle)->erase(key);
 }
 JSONC_CATCH(false)
 
-bool jsonc_object_remove_n(jsonc_object_t handle, const char* key, size_t key_length) JSONC_TRY {
+bool JSONC_CALL jsonc_object_remove_n(jsonc_object_t handle, const char* key, size_t key_length) JSONC_TRY {
     invalidate_dump_cache();
     if (reject_null_range(key, key_length, "key must not be NULL")) { return false; }
     return as_object(handle)->erase(as_byte_range(key, key_length));
 }
 JSONC_CATCH(false)
 
-size_t jsonc_object_dump(
+size_t JSONC_CALL jsonc_object_dump(
     jsonc_object_t handle,
     char*          data,
     size_t         length,
@@ -913,13 +948,14 @@ size_t jsonc_object_dump(
 }
 JSONC_CATCH(SIZE_MAX)
 
-size_t jsonc_object_get_key_comments_before(jsonc_object_t handle, char* data, size_t length, const char* key) JSONC_TRY {
+size_t JSONC_CALL jsonc_object_get_key_comments_before(jsonc_object_t handle, char* data, size_t length, const char* key) JSONC_TRY {
     if (as_object(handle)->has_key_before_comments(key)) { return copy_comments(data, length, as_object(handle)->key_before_comments(key)); }
     return copy_string(data, length, "");
 }
 JSONC_CATCH(SIZE_MAX)
 
-size_t jsonc_object_get_key_comments_before_n(jsonc_object_t handle, char* data, size_t length, const char* key, size_t key_length) JSONC_TRY {
+size_t JSONC_CALL
+jsonc_object_get_key_comments_before_n(jsonc_object_t handle, char* data, size_t length, const char* key, size_t key_length) JSONC_TRY {
     if (reject_null_range(key, key_length, "key must not be NULL")) { return SIZE_MAX; }
     const auto key_view = as_byte_range(key, key_length);
     if (as_object(handle)->has_key_before_comments(key_view)) {
@@ -929,13 +965,14 @@ size_t jsonc_object_get_key_comments_before_n(jsonc_object_t handle, char* data,
 }
 JSONC_CATCH(SIZE_MAX)
 
-size_t jsonc_object_get_key_comments_after(jsonc_object_t handle, char* data, size_t length, const char* key) JSONC_TRY {
+size_t JSONC_CALL jsonc_object_get_key_comments_after(jsonc_object_t handle, char* data, size_t length, const char* key) JSONC_TRY {
     if (as_object(handle)->has_key_after_comments(key)) { return copy_comments(data, length, as_object(handle)->key_after_comments(key)); }
     return copy_string(data, length, "");
 }
 JSONC_CATCH(SIZE_MAX)
 
-size_t jsonc_object_get_key_comments_after_n(jsonc_object_t handle, char* data, size_t length, const char* key, size_t key_length) JSONC_TRY {
+size_t JSONC_CALL
+jsonc_object_get_key_comments_after_n(jsonc_object_t handle, char* data, size_t length, const char* key, size_t key_length) JSONC_TRY {
     if (reject_null_range(key, key_length, "key must not be NULL")) { return SIZE_MAX; }
     const auto key_view = as_byte_range(key, key_length);
     if (as_object(handle)->has_key_after_comments(key_view)) { return copy_comments(data, length, as_object(handle)->key_after_comments(key_view)); }
@@ -943,7 +980,7 @@ size_t jsonc_object_get_key_comments_after_n(jsonc_object_t handle, char* data, 
 }
 JSONC_CATCH(SIZE_MAX)
 
-size_t jsonc_object_get_value_comments_before(jsonc_object_t handle, char* data, size_t length, const char* key) JSONC_TRY {
+size_t JSONC_CALL jsonc_object_get_value_comments_before(jsonc_object_t handle, char* data, size_t length, const char* key) JSONC_TRY {
     invalidate_dump_cache();
     auto& value = as_object(handle)->operator[](key);
     if (value.has_before_comments()) { return copy_comments(data, length, value.before_comments()); }
@@ -951,7 +988,8 @@ size_t jsonc_object_get_value_comments_before(jsonc_object_t handle, char* data,
 }
 JSONC_CATCH(SIZE_MAX)
 
-size_t jsonc_object_get_value_comments_before_n(jsonc_object_t handle, char* data, size_t length, const char* key, size_t key_length) JSONC_TRY {
+size_t JSONC_CALL
+jsonc_object_get_value_comments_before_n(jsonc_object_t handle, char* data, size_t length, const char* key, size_t key_length) JSONC_TRY {
     invalidate_dump_cache();
     if (reject_null_range(key, key_length, "key must not be NULL")) { return SIZE_MAX; }
     auto& value = as_object(handle)->operator[](as_byte_range(key, key_length));
@@ -960,7 +998,7 @@ size_t jsonc_object_get_value_comments_before_n(jsonc_object_t handle, char* dat
 }
 JSONC_CATCH(SIZE_MAX)
 
-size_t jsonc_object_get_value_comments_after(jsonc_object_t handle, char* data, size_t length, const char* key) JSONC_TRY {
+size_t JSONC_CALL jsonc_object_get_value_comments_after(jsonc_object_t handle, char* data, size_t length, const char* key) JSONC_TRY {
     invalidate_dump_cache();
     auto& value = as_object(handle)->operator[](key);
     if (value.has_after_comments()) { return copy_comments(data, length, value.after_comments()); }
@@ -968,7 +1006,8 @@ size_t jsonc_object_get_value_comments_after(jsonc_object_t handle, char* data, 
 }
 JSONC_CATCH(SIZE_MAX)
 
-size_t jsonc_object_get_value_comments_after_n(jsonc_object_t handle, char* data, size_t length, const char* key, size_t key_length) JSONC_TRY {
+size_t JSONC_CALL
+jsonc_object_get_value_comments_after_n(jsonc_object_t handle, char* data, size_t length, const char* key, size_t key_length) JSONC_TRY {
     invalidate_dump_cache();
     if (reject_null_range(key, key_length, "key must not be NULL")) { return SIZE_MAX; }
     auto& value = as_object(handle)->operator[](as_byte_range(key, key_length));
@@ -977,7 +1016,7 @@ size_t jsonc_object_get_value_comments_after_n(jsonc_object_t handle, char* data
 }
 JSONC_CATCH(SIZE_MAX)
 
-void jsonc_object_set_key_comments_before(jsonc_object_t handle, const char* key, const char* comments) JSONC_TRY {
+void JSONC_CALL jsonc_object_set_key_comments_before(jsonc_object_t handle, const char* key, const char* comments) JSONC_TRY {
     invalidate_dump_cache();
     auto* object = as_object(handle);
     if (comments == nullptr) {
@@ -988,7 +1027,7 @@ void jsonc_object_set_key_comments_before(jsonc_object_t handle, const char* key
 }
 JSONC_CATCH()
 
-void jsonc_object_set_key_comments_before_n(jsonc_object_t handle, const char* key, size_t key_length, const char* comments) JSONC_TRY {
+void JSONC_CALL jsonc_object_set_key_comments_before_n(jsonc_object_t handle, const char* key, size_t key_length, const char* comments) JSONC_TRY {
     invalidate_dump_cache();
     if (reject_null_range(key, key_length, "key must not be NULL")) { return; }
     auto*      object   = as_object(handle);
@@ -1001,7 +1040,7 @@ void jsonc_object_set_key_comments_before_n(jsonc_object_t handle, const char* k
 }
 JSONC_CATCH()
 
-void jsonc_object_set_key_comments_after(jsonc_object_t handle, const char* key, const char* comments) JSONC_TRY {
+void JSONC_CALL jsonc_object_set_key_comments_after(jsonc_object_t handle, const char* key, const char* comments) JSONC_TRY {
     invalidate_dump_cache();
     auto* object = as_object(handle);
     if (comments == nullptr) {
@@ -1012,7 +1051,7 @@ void jsonc_object_set_key_comments_after(jsonc_object_t handle, const char* key,
 }
 JSONC_CATCH()
 
-void jsonc_object_set_key_comments_after_n(jsonc_object_t handle, const char* key, size_t key_length, const char* comments) JSONC_TRY {
+void JSONC_CALL jsonc_object_set_key_comments_after_n(jsonc_object_t handle, const char* key, size_t key_length, const char* comments) JSONC_TRY {
     invalidate_dump_cache();
     if (reject_null_range(key, key_length, "key must not be NULL")) { return; }
     auto*      object   = as_object(handle);
@@ -1025,7 +1064,7 @@ void jsonc_object_set_key_comments_after_n(jsonc_object_t handle, const char* ke
 }
 JSONC_CATCH()
 
-void jsonc_object_set_value_comments_before(jsonc_object_t handle, const char* key, const char* comments) JSONC_TRY {
+void JSONC_CALL jsonc_object_set_value_comments_before(jsonc_object_t handle, const char* key, const char* comments) JSONC_TRY {
     invalidate_dump_cache();
     auto& value = as_object(handle)->operator[](key);
     if (comments == nullptr) {
@@ -1036,7 +1075,7 @@ void jsonc_object_set_value_comments_before(jsonc_object_t handle, const char* k
 }
 JSONC_CATCH()
 
-void jsonc_object_set_value_comments_before_n(jsonc_object_t handle, const char* key, size_t key_length, const char* comments) JSONC_TRY {
+void JSONC_CALL jsonc_object_set_value_comments_before_n(jsonc_object_t handle, const char* key, size_t key_length, const char* comments) JSONC_TRY {
     invalidate_dump_cache();
     if (reject_null_range(key, key_length, "key must not be NULL")) { return; }
     auto& value = as_object(handle)->operator[](as_byte_range(key, key_length));
@@ -1048,7 +1087,7 @@ void jsonc_object_set_value_comments_before_n(jsonc_object_t handle, const char*
 }
 JSONC_CATCH()
 
-void jsonc_object_set_value_comments_after(jsonc_object_t handle, const char* key, const char* comments) JSONC_TRY {
+void JSONC_CALL jsonc_object_set_value_comments_after(jsonc_object_t handle, const char* key, const char* comments) JSONC_TRY {
     invalidate_dump_cache();
     auto& value = as_object(handle)->operator[](key);
     if (comments == nullptr) {
@@ -1059,7 +1098,7 @@ void jsonc_object_set_value_comments_after(jsonc_object_t handle, const char* ke
 }
 JSONC_CATCH()
 
-void jsonc_object_set_value_comments_after_n(jsonc_object_t handle, const char* key, size_t key_length, const char* comments) JSONC_TRY {
+void JSONC_CALL jsonc_object_set_value_comments_after_n(jsonc_object_t handle, const char* key, size_t key_length, const char* comments) JSONC_TRY {
     invalidate_dump_cache();
     if (reject_null_range(key, key_length, "key must not be NULL")) { return; }
     auto& value = as_object(handle)->operator[](as_byte_range(key, key_length));
@@ -1071,87 +1110,95 @@ void jsonc_object_set_value_comments_after_n(jsonc_object_t handle, const char* 
 }
 JSONC_CATCH()
 
-bool jsonc_object_equals(jsonc_object_t lhs, jsonc_object_t rhs) JSONC_TRY { return (*as_object(lhs)) == (*as_object(rhs)); }
+bool JSONC_CALL jsonc_object_equals(jsonc_object_t lhs, jsonc_object_t rhs) JSONC_TRY { return (*as_object(lhs)) == (*as_object(rhs)); }
 JSONC_CATCH(false)
 
-int jsonc_array_get_type(jsonc_array_t handle, size_t index) { return static_cast<int>(as_array(handle)->operator[](index).type()); }
+int JSONC_CALL jsonc_array_get_type(jsonc_array_t handle, size_t index) { return static_cast<int>(as_array(handle)->operator[](index).type()); }
 
-jsonc_variant_t jsonc_array_get_variant(jsonc_array_t handle, size_t index) JSONC_TRY { return as_handle(&as_array(handle)->operator[](index)); }
+jsonc_variant_t JSONC_CALL jsonc_array_get_variant(jsonc_array_t handle, size_t index) JSONC_TRY {
+    return as_handle(&as_array(handle)->operator[](index));
+}
 JSONC_CATCH(nullptr)
 
-bool jsonc_array_value_is_any_int_type(jsonc_array_t handle, size_t index) { return as_array(handle)->operator[](index).is_number_integer(); }
+bool JSONC_CALL jsonc_array_value_is_any_int_type(jsonc_array_t handle, size_t index) {
+    return as_array(handle)->operator[](index).is_number_integer();
+}
 
-bool jsonc_array_value_is_any_float_type(jsonc_array_t handle, size_t index) { return as_array(handle)->operator[](index).is_number_float(); }
+bool JSONC_CALL jsonc_array_value_is_any_float_type(jsonc_array_t handle, size_t index) {
+    return as_array(handle)->operator[](index).is_number_float();
+}
 
-bool jsonc_array_value_is_any_number_type(jsonc_array_t handle, size_t index) { return as_array(handle)->operator[](index).is_number(); }
+bool JSONC_CALL jsonc_array_value_is_any_number_type(jsonc_array_t handle, size_t index) { return as_array(handle)->operator[](index).is_number(); }
 
-bool jsonc_array_get_bool(jsonc_array_t handle, size_t index) JSONC_TRY { return result_or(as_array(handle)->operator[](index).get<bool>(), false); }
+bool JSONC_CALL jsonc_array_get_bool(jsonc_array_t handle, size_t index) JSONC_TRY {
+    return result_or(as_array(handle)->operator[](index).get<bool>(), false);
+}
 JSONC_CATCH(false)
 
-void jsonc_array_set_bool(jsonc_array_t handle, size_t index, bool value) JSONC_TRY {
+void JSONC_CALL jsonc_array_set_bool(jsonc_array_t handle, size_t index, bool value) JSONC_TRY {
     invalidate_dump_cache();
     as_array(handle)->operator[](index) = value;
 }
 JSONC_CATCH()
 
-void jsonc_array_set_null(jsonc_array_t handle, size_t index) JSONC_TRY {
+void JSONC_CALL jsonc_array_set_null(jsonc_array_t handle, size_t index) JSONC_TRY {
     invalidate_dump_cache();
     as_array(handle)->operator[](index) = json_type{};
 }
 JSONC_CATCH()
 
-void jsonc_array_add_bool(jsonc_array_t handle, bool value) JSONC_TRY {
+void JSONC_CALL jsonc_array_add_bool(jsonc_array_t handle, bool value) JSONC_TRY {
     invalidate_dump_cache();
     as_array(handle)->push_back(value);
 }
 JSONC_CATCH()
 
-void jsonc_array_add_null(jsonc_array_t handle) JSONC_TRY {
+void JSONC_CALL jsonc_array_add_null(jsonc_array_t handle) JSONC_TRY {
     invalidate_dump_cache();
     as_array(handle)->push_back(json_type{});
 }
 JSONC_CATCH()
 
-int64_t jsonc_array_get_signed(jsonc_array_t handle, size_t index) JSONC_TRY {
+int64_t JSONC_CALL jsonc_array_get_signed(jsonc_array_t handle, size_t index) JSONC_TRY {
     return result_or(as_array(handle)->operator[](index).get<int64_t>(), int64_t{});
 }
 JSONC_CATCH(0)
 
-void jsonc_array_set_signed(jsonc_array_t handle, size_t index, int64_t value) JSONC_TRY {
+void JSONC_CALL jsonc_array_set_signed(jsonc_array_t handle, size_t index, int64_t value) JSONC_TRY {
     invalidate_dump_cache();
     as_array(handle)->operator[](index) = value;
 }
 JSONC_CATCH()
 
-void jsonc_array_add_signed(jsonc_array_t handle, int64_t value) JSONC_TRY {
+void JSONC_CALL jsonc_array_add_signed(jsonc_array_t handle, int64_t value) JSONC_TRY {
     invalidate_dump_cache();
     as_array(handle)->push_back(value);
 }
 JSONC_CATCH()
 
-uint64_t jsonc_array_get_unsigned(jsonc_array_t handle, size_t index) JSONC_TRY {
+uint64_t JSONC_CALL jsonc_array_get_unsigned(jsonc_array_t handle, size_t index) JSONC_TRY {
     return result_or(as_array(handle)->operator[](index).get<uint64_t>(), uint64_t{});
 }
 JSONC_CATCH(0)
 
-void jsonc_array_set_unsigned(jsonc_array_t handle, size_t index, uint64_t value) JSONC_TRY {
+void JSONC_CALL jsonc_array_set_unsigned(jsonc_array_t handle, size_t index, uint64_t value) JSONC_TRY {
     invalidate_dump_cache();
     as_array(handle)->operator[](index) = value;
 }
 JSONC_CATCH()
 
-void jsonc_array_add_unsigned(jsonc_array_t handle, uint64_t value) JSONC_TRY {
+void JSONC_CALL jsonc_array_add_unsigned(jsonc_array_t handle, uint64_t value) JSONC_TRY {
     invalidate_dump_cache();
     as_array(handle)->push_back(value);
 }
 JSONC_CATCH()
 
-size_t jsonc_array_get_any_int(jsonc_array_t handle, char* data, size_t length, size_t index) JSONC_TRY {
+size_t JSONC_CALL jsonc_array_get_any_int(jsonc_array_t handle, char* data, size_t length, size_t index) JSONC_TRY {
     return copy_any_integer(data, length, as_array(handle)->operator[](index));
 }
 JSONC_CATCH(SIZE_MAX)
 
-bool jsonc_array_set_any_int(jsonc_array_t handle, size_t index, const char* value) JSONC_TRY {
+bool JSONC_CALL jsonc_array_set_any_int(jsonc_array_t handle, size_t index, const char* value) JSONC_TRY {
     invalidate_dump_cache();
     if (value == nullptr) {
         ErrorManager::instance().setLastError("value must not be NULL");
@@ -1167,7 +1214,7 @@ bool jsonc_array_set_any_int(jsonc_array_t handle, size_t index, const char* val
 }
 JSONC_CATCH(false)
 
-bool jsonc_array_add_any_int(jsonc_array_t handle, const char* value) JSONC_TRY {
+bool JSONC_CALL jsonc_array_add_any_int(jsonc_array_t handle, const char* value) JSONC_TRY {
     invalidate_dump_cache();
     if (value == nullptr) {
         ErrorManager::instance().setLastError("value must not be NULL");
@@ -1183,29 +1230,27 @@ bool jsonc_array_add_any_int(jsonc_array_t handle, const char* value) JSONC_TRY 
 }
 JSONC_CATCH(false)
 
-long double jsonc_array_get_float(jsonc_array_t handle, size_t index) JSONC_TRY {
-    return result_or(as_array(handle)->operator[](index).get<long double>(), 0.0L);
-}
+double JSONC_CALL jsonc_array_get_float(jsonc_array_t handle, size_t index) JSONC_TRY { return c_float_value(as_array(handle)->operator[](index)); }
 JSONC_CATCH(0)
 
-void jsonc_array_set_float(jsonc_array_t handle, size_t index, long double value) JSONC_TRY {
+void JSONC_CALL jsonc_array_set_float(jsonc_array_t handle, size_t index, double value) JSONC_TRY {
     invalidate_dump_cache();
     as_array(handle)->operator[](index) = value;
 }
 JSONC_CATCH()
 
-void jsonc_array_add_float(jsonc_array_t handle, long double value) JSONC_TRY {
+void JSONC_CALL jsonc_array_add_float(jsonc_array_t handle, double value) JSONC_TRY {
     invalidate_dump_cache();
     as_array(handle)->push_back(value);
 }
 JSONC_CATCH()
 
-size_t jsonc_array_get_any_float(jsonc_array_t handle, char* data, size_t length, size_t index) JSONC_TRY {
+size_t JSONC_CALL jsonc_array_get_any_float(jsonc_array_t handle, char* data, size_t length, size_t index) JSONC_TRY {
     return copy_any_float(data, length, as_array(handle)->operator[](index));
 }
 JSONC_CATCH(SIZE_MAX)
 
-bool jsonc_array_set_any_float(jsonc_array_t handle, size_t index, const char* value) JSONC_TRY {
+bool JSONC_CALL jsonc_array_set_any_float(jsonc_array_t handle, size_t index, const char* value) JSONC_TRY {
     invalidate_dump_cache();
     if (value == nullptr) {
         ErrorManager::instance().setLastError("value must not be NULL");
@@ -1221,7 +1266,7 @@ bool jsonc_array_set_any_float(jsonc_array_t handle, size_t index, const char* v
 }
 JSONC_CATCH(false)
 
-bool jsonc_array_add_any_float(jsonc_array_t handle, const char* value) JSONC_TRY {
+bool JSONC_CALL jsonc_array_add_any_float(jsonc_array_t handle, const char* value) JSONC_TRY {
     invalidate_dump_cache();
     if (value == nullptr) {
         ErrorManager::instance().setLastError("value must not be NULL");
@@ -1237,12 +1282,12 @@ bool jsonc_array_add_any_float(jsonc_array_t handle, const char* value) JSONC_TR
 }
 JSONC_CATCH(false)
 
-size_t jsonc_array_get_any_number(jsonc_array_t handle, char* data, size_t length, size_t index) JSONC_TRY {
+size_t JSONC_CALL jsonc_array_get_any_number(jsonc_array_t handle, char* data, size_t length, size_t index) JSONC_TRY {
     return copy_any_number(data, length, as_array(handle)->operator[](index));
 }
 JSONC_CATCH(SIZE_MAX)
 
-bool jsonc_array_set_any_number(jsonc_array_t handle, size_t index, const char* value) JSONC_TRY {
+bool JSONC_CALL jsonc_array_set_any_number(jsonc_array_t handle, size_t index, const char* value) JSONC_TRY {
     invalidate_dump_cache();
     if (value == nullptr) {
         ErrorManager::instance().setLastError("value must not be NULL");
@@ -1258,7 +1303,7 @@ bool jsonc_array_set_any_number(jsonc_array_t handle, size_t index, const char* 
 }
 JSONC_CATCH(false)
 
-bool jsonc_array_add_any_number(jsonc_array_t handle, const char* value) JSONC_TRY {
+bool JSONC_CALL jsonc_array_add_any_number(jsonc_array_t handle, const char* value) JSONC_TRY {
     invalidate_dump_cache();
     if (value == nullptr) {
         ErrorManager::instance().setLastError("value must not be NULL");
@@ -1274,51 +1319,51 @@ bool jsonc_array_add_any_number(jsonc_array_t handle, const char* value) JSONC_T
 }
 JSONC_CATCH(false)
 
-const char* jsonc_array_get_string(jsonc_array_t handle, size_t index) JSONC_TRY {
+const char* JSONC_CALL jsonc_array_get_string(jsonc_array_t handle, size_t index) JSONC_TRY {
     auto* value = result_pointer(as_array(handle)->operator[](index).as<std::string>());
     return value ? value->c_str() : nullptr;
 }
 JSONC_CATCH(nullptr)
 
-size_t jsonc_array_get_string_copy(jsonc_array_t handle, size_t index, char* data, size_t length) JSONC_TRY {
+size_t JSONC_CALL jsonc_array_get_string_copy(jsonc_array_t handle, size_t index, char* data, size_t length) JSONC_TRY {
     auto* value = result_pointer(as_array(handle)->operator[](index).as<std::string>());
     return value == nullptr ? SIZE_MAX : copy_string(data, length, *value);
 }
 JSONC_CATCH(SIZE_MAX)
 
-void jsonc_array_set_string(jsonc_array_t handle, size_t index, const char* value) JSONC_TRY {
+void JSONC_CALL jsonc_array_set_string(jsonc_array_t handle, size_t index, const char* value) JSONC_TRY {
     invalidate_dump_cache();
     if (reject_null_text(value, "value must not be NULL")) { return; }
     as_array(handle)->operator[](index) = std::string_view(value);
 }
 JSONC_CATCH()
 
-void jsonc_array_set_string_n(jsonc_array_t handle, size_t index, const char* value, size_t value_length) JSONC_TRY {
+void JSONC_CALL jsonc_array_set_string_n(jsonc_array_t handle, size_t index, const char* value, size_t value_length) JSONC_TRY {
     invalidate_dump_cache();
     if (reject_null_range(value, value_length, "value must not be NULL")) { return; }
     as_array(handle)->operator[](index) = as_byte_range(value, value_length);
 }
 JSONC_CATCH()
 
-void jsonc_array_add_string(jsonc_array_t handle, const char* value) JSONC_TRY {
+void JSONC_CALL jsonc_array_add_string(jsonc_array_t handle, const char* value) JSONC_TRY {
     invalidate_dump_cache();
     if (reject_null_text(value, "value must not be NULL")) { return; }
     as_array(handle)->push_back(std::string_view(value));
 }
 JSONC_CATCH()
 
-void jsonc_array_add_string_n(jsonc_array_t handle, const char* value, size_t value_length) JSONC_TRY {
+void JSONC_CALL jsonc_array_add_string_n(jsonc_array_t handle, const char* value, size_t value_length) JSONC_TRY {
     invalidate_dump_cache();
     if (reject_null_range(value, value_length, "value must not be NULL")) { return; }
     as_array(handle)->push_back(as_byte_range(value, value_length));
 }
 JSONC_CATCH()
 
-jsonc_object_t jsonc_array_get_object(jsonc_array_t handle, size_t index) JSONC_TRY {
+jsonc_object_t JSONC_CALL jsonc_array_get_object(jsonc_array_t handle, size_t index) JSONC_TRY {
     return as_handle(result_pointer(as_array(handle)->operator[](index).as<object_type>()));
 }
 JSONC_CATCH(nullptr)
-jsonc_object_t jsonc_array_add_new_object(jsonc_array_t handle) JSONC_TRY {
+jsonc_object_t JSONC_CALL jsonc_array_add_new_object(jsonc_array_t handle) JSONC_TRY {
     invalidate_dump_cache();
     auto& arr = *as_array(handle);
     arr.push_back(sculk::jsonc::ordered_jsonc::object_type());
@@ -1326,18 +1371,18 @@ jsonc_object_t jsonc_array_add_new_object(jsonc_array_t handle) JSONC_TRY {
 }
 JSONC_CATCH(nullptr)
 
-void jsonc_array_set_object(jsonc_array_t handle, size_t index, jsonc_object_t value) JSONC_TRY {
+void JSONC_CALL jsonc_array_set_object(jsonc_array_t handle, size_t index, jsonc_object_t value) JSONC_TRY {
     invalidate_dump_cache();
     as_array(handle)->operator[](index) = *as_object(value);
 }
 JSONC_CATCH()
 
-jsonc_array_t jsonc_array_get_array(jsonc_array_t handle, size_t index) JSONC_TRY {
+jsonc_array_t JSONC_CALL jsonc_array_get_array(jsonc_array_t handle, size_t index) JSONC_TRY {
     return as_handle(result_pointer(as_array(handle)->operator[](index).as<array_type>()));
 }
 JSONC_CATCH(nullptr)
 
-jsonc_array_t jsonc_array_add_new_array(jsonc_array_t handle) JSONC_TRY {
+jsonc_array_t JSONC_CALL jsonc_array_add_new_array(jsonc_array_t handle) JSONC_TRY {
     invalidate_dump_cache();
     auto& arr = *as_array(handle);
     arr.push_back(sculk::jsonc::ordered_jsonc::array_type());
@@ -1345,15 +1390,15 @@ jsonc_array_t jsonc_array_add_new_array(jsonc_array_t handle) JSONC_TRY {
 }
 JSONC_CATCH(nullptr)
 
-void jsonc_array_set_array(jsonc_array_t handle, size_t index, jsonc_array_t value) JSONC_TRY {
+void JSONC_CALL jsonc_array_set_array(jsonc_array_t handle, size_t index, jsonc_array_t value) JSONC_TRY {
     invalidate_dump_cache();
     as_array(handle)->operator[](index) = *as_array(value);
 }
 JSONC_CATCH()
 
-size_t jsonc_array_get_size(jsonc_array_t handle) { return as_array(handle)->size(); }
+size_t JSONC_CALL jsonc_array_get_size(jsonc_array_t handle) { return as_array(handle)->size(); }
 
-jsonc_array_iterator_t jsonc_array_iterator_begin(jsonc_array_t handle) JSONC_TRY {
+jsonc_array_iterator_t JSONC_CALL jsonc_array_iterator_begin(jsonc_array_t handle) JSONC_TRY {
     if (handle == nullptr) {
         ErrorManager::instance().setLastError("array handle must not be NULL");
         return nullptr;
@@ -1364,7 +1409,7 @@ jsonc_array_iterator_t jsonc_array_iterator_begin(jsonc_array_t handle) JSONC_TR
 }
 JSONC_CATCH(nullptr)
 
-jsonc_array_iterator_t jsonc_array_iterator_end(jsonc_array_t handle) JSONC_TRY {
+jsonc_array_iterator_t JSONC_CALL jsonc_array_iterator_end(jsonc_array_t handle) JSONC_TRY {
     if (handle == nullptr) {
         ErrorManager::instance().setLastError("array handle must not be NULL");
         return nullptr;
@@ -1376,38 +1421,38 @@ jsonc_array_iterator_t jsonc_array_iterator_end(jsonc_array_t handle) JSONC_TRY 
 }
 JSONC_CATCH(nullptr)
 
-bool jsonc_array_iterator_valid(jsonc_array_iterator_t iterator) {
+bool JSONC_CALL jsonc_array_iterator_valid(jsonc_array_iterator_t iterator) {
     if (iterator == nullptr) { return false; }
     auto* state = iterator;
     return state->array != nullptr && state->index < state->array->size();
 }
 
-void jsonc_array_iterator_next(jsonc_array_iterator_t iterator) {
+void JSONC_CALL jsonc_array_iterator_next(jsonc_array_iterator_t iterator) {
     if (iterator == nullptr) { return; }
     auto* state = iterator;
     if (state->index < state->array->size()) { ++state->index; }
 }
 
-jsonc_variant_t jsonc_array_iterator_value(jsonc_array_iterator_t iterator) {
+jsonc_variant_t JSONC_CALL jsonc_array_iterator_value(jsonc_array_iterator_t iterator) {
     if (!jsonc_array_iterator_valid(iterator)) { return nullptr; }
     auto* state = iterator;
     return as_handle(&state->array->operator[](state->index));
 }
 
-void jsonc_array_iterator_free(jsonc_array_iterator_t iterator) { delete iterator; }
+void JSONC_CALL jsonc_array_iterator_free(jsonc_array_iterator_t iterator) { delete iterator; }
 
-void jsonc_array_clear(jsonc_array_t handle) {
+void JSONC_CALL jsonc_array_clear(jsonc_array_t handle) {
     invalidate_dump_cache();
     return as_array(handle)->clear();
 }
 
-bool jsonc_array_remove(jsonc_array_t handle, size_t index) JSONC_TRY {
+bool JSONC_CALL jsonc_array_remove(jsonc_array_t handle, size_t index) JSONC_TRY {
     invalidate_dump_cache();
     return as_array(handle)->erase(index);
 }
 JSONC_CATCH(false)
 
-size_t jsonc_array_dump(
+size_t JSONC_CALL jsonc_array_dump(
     jsonc_array_t handle,
     char*         data,
     size_t        length,
@@ -1431,21 +1476,21 @@ size_t jsonc_array_dump(
 }
 JSONC_CATCH(SIZE_MAX)
 
-size_t jsonc_array_get_comments_before(jsonc_array_t handle, char* data, size_t length, size_t index) JSONC_TRY {
+size_t JSONC_CALL jsonc_array_get_comments_before(jsonc_array_t handle, char* data, size_t length, size_t index) JSONC_TRY {
     auto& value = as_array(handle)->operator[](index);
     if (value.has_before_comments()) { return copy_comments(data, length, value.before_comments()); }
     return copy_string(data, length, "");
 }
 JSONC_CATCH(SIZE_MAX)
 
-size_t jsonc_array_get_comments_after(jsonc_array_t handle, char* data, size_t length, size_t index) JSONC_TRY {
+size_t JSONC_CALL jsonc_array_get_comments_after(jsonc_array_t handle, char* data, size_t length, size_t index) JSONC_TRY {
     auto& value = as_array(handle)->operator[](index);
     if (value.has_after_comments()) { return copy_comments(data, length, value.after_comments()); }
     return copy_string(data, length, "");
 }
 JSONC_CATCH(SIZE_MAX)
 
-void jsonc_array_set_comments_before(jsonc_array_t handle, size_t index, const char* comments) JSONC_TRY {
+void JSONC_CALL jsonc_array_set_comments_before(jsonc_array_t handle, size_t index, const char* comments) JSONC_TRY {
     invalidate_dump_cache();
     auto& value = as_array(handle)->operator[](index);
     if (comments == nullptr) {
@@ -1456,7 +1501,7 @@ void jsonc_array_set_comments_before(jsonc_array_t handle, size_t index, const c
 }
 JSONC_CATCH()
 
-void jsonc_array_set_comments_after(jsonc_array_t handle, size_t index, const char* comments) JSONC_TRY {
+void JSONC_CALL jsonc_array_set_comments_after(jsonc_array_t handle, size_t index, const char* comments) JSONC_TRY {
     invalidate_dump_cache();
     auto& value = as_array(handle)->operator[](index);
     if (comments == nullptr) {
@@ -1467,32 +1512,32 @@ void jsonc_array_set_comments_after(jsonc_array_t handle, size_t index, const ch
 }
 JSONC_CATCH()
 
-bool jsonc_array_equals(jsonc_array_t lhs, jsonc_array_t rhs) JSONC_TRY { return (*as_array(lhs)) == (*as_array(rhs)); }
+bool JSONC_CALL jsonc_array_equals(jsonc_array_t lhs, jsonc_array_t rhs) JSONC_TRY { return (*as_array(lhs)) == (*as_array(rhs)); }
 JSONC_CATCH(false)
 
-jsonc_object_t jsonc_create_object(void) JSONC_TRY {
+jsonc_object_t JSONC_CALL jsonc_create_object(void) JSONC_TRY {
     auto* object = new (std::nothrow) sculk::jsonc::ordered_jsonc::object_type();
     if (object == nullptr) { ErrorManager::instance().setLastError("out of memory"); }
     return as_handle(object);
 }
 JSONC_CATCH(nullptr)
 
-jsonc_array_t jsonc_create_array(void) JSONC_TRY {
+jsonc_array_t JSONC_CALL jsonc_create_array(void) JSONC_TRY {
     auto* array = new (std::nothrow) sculk::jsonc::ordered_jsonc::array_type();
     if (array == nullptr) { ErrorManager::instance().setLastError("out of memory"); }
     return as_handle(array);
 }
 JSONC_CATCH(nullptr)
 
-void jsonc_free_object(jsonc_object_t handle) {
+void JSONC_CALL jsonc_free_object(jsonc_object_t handle) {
     invalidate_dump_cache();
     delete as_object(handle);
 }
-void jsonc_free_array(jsonc_array_t handle) {
+void JSONC_CALL jsonc_free_array(jsonc_array_t handle) {
     invalidate_dump_cache();
     delete as_array(handle);
 }
-void jsonc_free_type_variant(jsonc_variant_t handle) {
+void JSONC_CALL jsonc_free_type_variant(jsonc_variant_t handle) {
     invalidate_dump_cache();
     delete as_variant(handle);
 }

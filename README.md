@@ -105,6 +105,13 @@ target_link_libraries(c_app PRIVATE libjsonc::capi_static)
 #               libjsonc::capi_shared_tsl.
 ```
 
+On Windows, C API functions use the `__cdecl` calling convention.
+The C floating-point value functions use `double`; reading an internal value can
+lose precision or underflow to zero. A value outside the supported range returns
+zero and sets the last error. The `*_any_float` text functions avoid conversion
+through `double`, though values representable internally may be stored as native
+floating point rather than preserving their original text.
+
 ## Object types
 
 The main types are in the `sculk::jsonc` namespace:

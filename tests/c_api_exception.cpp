@@ -218,7 +218,7 @@ int main() {
     failure                     = allocation_failure::none;
     failures                   += check(any_number_ok, "any-number text retrieval must not allocate");
 
-    jsonc_array_add_float(array, 1.25L);
+    jsonc_array_add_float(array, 1.25);
     char float_output[32]{};
     jsonc_clear_last_error();
     failure                = allocation_failure::bad_alloc;

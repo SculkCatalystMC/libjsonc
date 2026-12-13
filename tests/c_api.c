@@ -4,11 +4,26 @@
 
 #include <sculk/cjsonc/libjsonc.h>
 
+#include <float.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
+typedef double(JSONC_CALL* variant_float_fn)(jsonc_variant_t);
+typedef double(JSONC_CALL* object_get_float_fn)(jsonc_object_t, const char*);
+typedef void(JSONC_CALL* object_set_float_fn)(jsonc_object_t, const char*, double);
+typedef double(JSONC_CALL* array_get_float_fn)(jsonc_array_t, size_t);
+typedef void(JSONC_CALL* array_set_float_fn)(jsonc_array_t, size_t, double);
+typedef void(JSONC_CALL* array_add_float_fn)(jsonc_array_t, double);
+
 #ifdef __cplusplus
 #include <type_traits>
+static_assert(std::is_same_v<decltype(&jsonc_variant_to_float), variant_float_fn>);
+static_assert(std::is_same_v<decltype(&jsonc_object_get_float), object_get_float_fn>);
+static_assert(std::is_same_v<decltype(&jsonc_object_set_float), object_set_float_fn>);
+static_assert(std::is_same_v<decltype(&jsonc_array_get_float), array_get_float_fn>);
+static_assert(std::is_same_v<decltype(&jsonc_array_set_float), array_set_float_fn>);
+static_assert(std::is_same_v<decltype(&jsonc_array_add_float), array_add_float_fn>);
 #define CHECK_DISTINCT_HANDLES(A, B) static_assert(!std::is_convertible_v<A, B> && !std::is_convertible_v<B, A>)
 CHECK_DISTINCT_HANDLES(jsonc_variant_t, jsonc_object_t);
 CHECK_DISTINCT_HANDLES(jsonc_variant_t, jsonc_array_t);
@@ -22,6 +37,12 @@ CHECK_DISTINCT_HANDLES(jsonc_array_t, jsonc_array_iterator_t);
 CHECK_DISTINCT_HANDLES(jsonc_object_iterator_t, jsonc_array_iterator_t);
 #undef CHECK_DISTINCT_HANDLES
 #else
+_Static_assert(_Generic(&jsonc_variant_to_float, variant_float_fn: 1, default: 0), "jsonc_variant_to_float must use double");
+_Static_assert(_Generic(&jsonc_object_get_float, object_get_float_fn: 1, default: 0), "jsonc_object_get_float must use double");
+_Static_assert(_Generic(&jsonc_object_set_float, object_set_float_fn: 1, default: 0), "jsonc_object_set_float must use double");
+_Static_assert(_Generic(&jsonc_array_get_float, array_get_float_fn: 1, default: 0), "jsonc_array_get_float must use double");
+_Static_assert(_Generic(&jsonc_array_set_float, array_set_float_fn: 1, default: 0), "jsonc_array_set_float must use double");
+_Static_assert(_Generic(&jsonc_array_add_float, array_add_float_fn: 1, default: 0), "jsonc_array_add_float must use double");
 #define JSONC_HANDLE_KIND(value)                                                                                                                     \
     _Generic((value), jsonc_variant_t: 1, jsonc_object_t: 2, jsonc_array_t: 3, jsonc_object_iterator_t: 4, jsonc_array_iterator_t: 5, default: 0)
 _Static_assert(JSONC_HANDLE_KIND((jsonc_variant_t)0) == 1, "variant handles must be distinct");
@@ -31,6 +52,12 @@ _Static_assert(JSONC_HANDLE_KIND((jsonc_object_iterator_t)0) == 4, "object itera
 _Static_assert(JSONC_HANDLE_KIND((jsonc_array_iterator_t)0) == 5, "array iterator handles must be distinct");
 _Static_assert(JSONC_HANDLE_KIND((void*)0) == 0, "handles must not be void pointers");
 #undef JSONC_HANDLE_KIND
+#if defined(_WIN32) && defined(_M_IX86)
+_Static_assert(
+    _Generic(&jsonc_get_variant_type, int(__cdecl*)(jsonc_variant_t): 1, default: 0),
+    "C API functions must use __cdecl even when the compiler default differs"
+);
+#endif
 #endif
 
 #ifndef JSONC_MAX_PARSE_DEPTH
@@ -45,8 +72,69 @@ static int check(bool condition, const char* message) {
     return condition ? 0 : 1;
 }
 
+static int check_float_api(void) {
+    int            failures = 0;
+    jsonc_object_t object   = jsonc_create_object();
+    jsonc_array_t  array    = jsonc_create_array();
+    if (object == NULL || array == NULL) {
+        jsonc_free_object(object);
+        jsonc_free_array(array);
+        return check(false, "float test setup must succeed");
+    }
+
+    jsonc_clear_last_error();
+    jsonc_object_set_float(object, "value", 1.25);
+    failures += check(jsonc_object_get_float(object, "value") == 1.25, "object float must round-trip");
+    failures += check(jsonc_variant_to_float(jsonc_object_get_variant_n(object, "value", 5)) == 1.25, "variant float must round-trip");
+    jsonc_array_add_float(array, -2.5);
+    failures += check(jsonc_array_get_float(array, 0) == -2.5, "appended float must round-trip");
+    jsonc_array_set_float(array, 0, DBL_MAX);
+    failures += check(jsonc_array_get_float(array, 0) == DBL_MAX, "maximum double must round-trip");
+    jsonc_array_set_float(array, 0, DBL_TRUE_MIN);
+    failures += check(jsonc_array_get_float(array, 0) == DBL_TRUE_MIN, "minimum positive double must round-trip");
+    jsonc_array_set_float(array, 0, -0.0);
+    failures += check(signbit(jsonc_array_get_float(array, 0)) != 0, "negative zero must round-trip");
+    jsonc_array_set_float(array, 0, INFINITY);
+    failures += check(isinf(jsonc_array_get_float(array, 0)) != 0, "infinity must round-trip");
+    failures += check(jsonc_get_last_error()[0] == '\0', "valid float operations must not set an error");
+
+    jsonc_variant_t precise  = jsonc_parse_content_strict("1.2345678901234567890123456789", false);
+    failures                += check(precise != NULL, "high-precision float setup must succeed");
+    if (precise != NULL) {
+        failures += check(jsonc_get_variant_type(precise) == JSONC_VALUE_TYPE_HIGH_PRECISION_FLOAT, "high-precision float must retain its text");
+        failures += check(jsonc_variant_to_float(precise) == 1.2345678901234567890123456789, "high-precision float must convert to double");
+        jsonc_free_type_variant(precise);
+    }
+
+    failures += check(jsonc_object_set_any_float(object, "value", "1e309"), "large float setup must succeed");
+    jsonc_clear_last_error();
+    failures += check(jsonc_object_get_float(object, "value") == 0.0, "out-of-range object float must return zero");
+    failures += check(strstr(jsonc_get_last_error(), "out of range for double") != NULL, "out-of-range object float must report its cause");
+    jsonc_clear_last_error();
+    failures += check(jsonc_variant_to_float(jsonc_object_get_variant_n(object, "value", 5)) == 0.0, "out-of-range variant float must return zero");
+    failures += check(strstr(jsonc_get_last_error(), "out of range for double") != NULL, "out-of-range variant float must report its cause");
+
+    failures += check(jsonc_array_set_any_float(array, 0, "-1e309"), "negative large float setup must succeed");
+    jsonc_clear_last_error();
+    failures += check(jsonc_array_get_float(array, 0) == 0.0, "out-of-range array float must return zero");
+    failures += check(strstr(jsonc_get_last_error(), "out of range for double") != NULL, "out-of-range array float must report its cause");
+    failures += check(jsonc_array_set_any_float(array, 0, "1e-99999"), "tiny high-precision float setup must succeed");
+    jsonc_clear_last_error();
+    failures      += check(jsonc_array_get_float(array, 0) == 0.0, "unconvertible tiny float must return zero");
+    failures      += check(strstr(jsonc_get_last_error(), "out of range for double") != NULL, "unconvertible tiny float must report its cause");
+    char text[32]  = {0};
+    failures      += check(
+        jsonc_array_get_any_float(array, text, sizeof(text), 0) == strlen("1e-99999") && strcmp(text, "1e-99999") == 0,
+        "text interface must preserve a float outside the native range"
+    );
+
+    jsonc_free_object(object);
+    jsonc_free_array(array);
+    return failures;
+}
+
 int main(void) {
-    int failures  = 0;
+    int failures  = check_float_api();
     failures     += check(
         jsonc_get_library_version_major() == 2 && jsonc_get_library_version_minor() == 0 && jsonc_get_library_version_patch() == 0
             && strcmp(jsonc_get_library_version_string(), "v2.0.0") == 0,
