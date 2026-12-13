@@ -98,11 +98,11 @@ static int check_float_api(void) {
     failures += check(isinf(jsonc_array_get_float(array, 0)) != 0, "infinity must round-trip");
     failures += check(jsonc_get_last_error()[0] == '\0', "valid float operations must not set an error");
 
-    jsonc_variant_t precise  = jsonc_parse_content_strict("1.2345678901234567890123456789", false);
+    jsonc_variant_t precise  = jsonc_parse_content_strict("1.2345678901234567890123456789012345678901234567890123456789", false);
     failures                += check(precise != NULL, "high-precision float setup must succeed");
     if (precise != NULL) {
         failures += check(jsonc_get_variant_type(precise) == JSONC_VALUE_TYPE_HIGH_PRECISION_FLOAT, "high-precision float must retain its text");
-        failures += check(jsonc_variant_to_float(precise) == 1.2345678901234567890123456789, "high-precision float must convert to double");
+        failures += check(jsonc_variant_to_float(precise) == 1.2345678901234567, "high-precision float must convert to double");
         jsonc_free_type_variant(precise);
     }
 
