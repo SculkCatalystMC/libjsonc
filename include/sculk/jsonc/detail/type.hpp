@@ -284,7 +284,7 @@ public:
          * @param multi_line_comments_format Format multiple comments as a multiline block.
          * @param sanitize_block_comments Remove block comment terminators from output; false reports an error instead.
          * @return Serialized text, or an expected result when JSONC_USE_EXPECTED is set.
-         * @throws serialization_error for invalid UTF-8 or comments that cannot be serialized safely.
+         * @throws serialization_error for non-finite floating-point values, invalid UTF-8, or comments that cannot be serialized safely.
          * @note With JSONC_NO_EXCEPTION alone, serialization errors abort; use try_dump to detect them.
          * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
          */
@@ -304,7 +304,7 @@ public:
          * @param ignore_comments Omit stored comments.
          * @param multi_line_comments_format Format multiple comments as a multiline block.
          * @param sanitize_block_comments Remove block comment terminators from output; false reports an error instead.
-         * @return Serialized text, or an empty optional for invalid UTF-8 or unsafe comments.
+         * @return Serialized text, or an empty optional for non-finite floating-point values, invalid UTF-8, or unsafe comments.
          * @note Allocation failures are not guaranteed to be recoverable.
          */
         [[nodiscard]] std::optional<std::string> try_dump(
@@ -807,7 +807,7 @@ public:
          * @param multi_line_comments_format Format multiple comments as a multiline block.
          * @param sanitize_block_comments Remove block comment terminators from output; false reports an error instead.
          * @return Serialized text, or an expected result when JSONC_USE_EXPECTED is set.
-         * @throws serialization_error for invalid UTF-8 or comments that cannot be serialized safely.
+         * @throws serialization_error for non-finite floating-point values, invalid UTF-8, or comments that cannot be serialized safely.
          * @note With JSONC_NO_EXCEPTION alone, serialization errors abort; use try_dump to detect them.
          * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
          */
@@ -827,7 +827,7 @@ public:
          * @param ignore_comments Omit stored comments.
          * @param multi_line_comments_format Format multiple comments as a multiline block.
          * @param sanitize_block_comments Remove block comment terminators from output; false reports an error instead.
-         * @return Serialized text, or an empty optional for invalid UTF-8 or unsafe comments.
+         * @return Serialized text, or an empty optional for non-finite floating-point values, invalid UTF-8, or unsafe comments.
          * @note Allocation failures are not guaranteed to be recoverable.
          */
         [[nodiscard]] std::optional<std::string> try_dump(
@@ -1495,7 +1495,7 @@ public:
      * @param global_comments Include this value's own before/after comments.
      * @param sanitize_block_comments Remove block comment terminators from output; false reports an error instead.
      * @return Serialized text, or an expected result when JSONC_USE_EXPECTED is set.
-     * @throws serialization_error for invalid UTF-8 or comments that cannot be serialized safely.
+     * @throws serialization_error for non-finite floating-point values, invalid UTF-8, or comments that cannot be serialized safely.
      * @note With JSONC_NO_EXCEPTION alone, serialization errors abort; use try_dump to detect them.
      * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
      */
@@ -1517,7 +1517,7 @@ public:
      * @param multi_line_comments_format Format multiple comments as a multiline block.
      * @param global_comments Include this value's own before/after comments.
      * @param sanitize_block_comments Remove block comment terminators from output; false reports an error instead.
-     * @return Serialized text, or an empty optional for invalid UTF-8 or unsafe comments.
+     * @return Serialized text, or an empty optional for non-finite floating-point values, invalid UTF-8, or unsafe comments.
      * @note Allocation failures are not guaranteed to be recoverable.
      */
     [[nodiscard]] std::optional<std::string> try_dump(

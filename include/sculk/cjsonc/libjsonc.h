@@ -378,7 +378,7 @@ JSONC_API void JSONC_CALL jsonc_variant_merge_comments(jsonc_variant_t lhs, json
  * @param ignore_comments Whether comments are omitted; retained comments may contain line breaks even in compact output.
  * @param multi_line_comments_format Whether the serializer uses its multi-line comment formatting.
  * @param sanitize_block_comments Remove block comment terminators when true; otherwise report a serialization error.
- * @return Required output text size in bytes, excluding the terminating NUL, or SIZE_MAX on serialization failure.
+ * @return Required output text size in bytes, excluding the terminating NUL, or SIZE_MAX on serialization failure, including non-finite numbers.
  * @note On success, with non-NULL @p data and nonzero @p length, at most @p length - 1 bytes are copied and a terminating NUL is written. NULL or
  * zero capacity performs no write; zero return can mean empty text.
  */
@@ -560,6 +560,7 @@ JSONC_API double JSONC_CALL jsonc_object_get_float(jsonc_object_t handle, const 
  * @param key NUL-terminated object key; it must not be NULL.
  * @param value double floating-point value to store.
  * @return No value.
+ * @note Non-finite values are rejected, leave the object unchanged, and set the thread-local diagnostic.
  */
 JSONC_API void JSONC_CALL jsonc_object_set_float(jsonc_object_t handle, const char* key, double value);
 /**
@@ -1158,6 +1159,7 @@ JSONC_API double JSONC_CALL jsonc_array_get_float(jsonc_array_t handle, size_t i
  * @param index Zero-based index of an existing array element; must be less than jsonc_array_get_size(@p handle).
  * @param value double floating-point value to store.
  * @return No value.
+ * @note Non-finite values are rejected, leave the array unchanged, and set the thread-local diagnostic.
  */
 JSONC_API void JSONC_CALL jsonc_array_set_float(jsonc_array_t handle, size_t index, double value);
 /**
@@ -1165,6 +1167,7 @@ JSONC_API void JSONC_CALL jsonc_array_set_float(jsonc_array_t handle, size_t ind
  * @param handle Valid array handle to read or modify; it must remain alive during the call.
  * @param value double floating-point value to store.
  * @return No value.
+ * @note Non-finite values are rejected and set the thread-local diagnostic; the array is unchanged.
  */
 JSONC_API void JSONC_CALL jsonc_array_add_float(jsonc_array_t handle, double value);
 /**

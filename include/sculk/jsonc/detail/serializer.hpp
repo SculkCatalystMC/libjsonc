@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <limits>
 
 namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE::detail {
@@ -73,6 +74,7 @@ class serialization_writer {
     bool             sanitize_block_comments_;
     std::size_t      invalid_byte_        = 0;
     bool             invalid_key_         = false;
+    bool             non_finite_float_    = false;
     const char*      invalid_utf8_reason_ = nullptr;
     std::string      invalid_excerpt_;
     std::string      error_path_;
@@ -457,6 +459,7 @@ public:
                 invalid_excerpt_
             );
         }
+        if (non_finite_float_) { return std::format("non-finite floating-point value at ${}", error_path_); }
         return std::format(
             "invalid UTF-8 in {} at byte offset {}: {}; at ${}; near {}",
             invalid_key_ ? "object key" : "string value",
@@ -501,6 +504,12 @@ public:
             output_.append(buffer, end);
             return true;
         } else if constexpr (std::is_arithmetic_v<T>) {
+            if constexpr (std::is_floating_point_v<T>) {
+                if (!std::isfinite(value)) {
+                    non_finite_float_ = true;
+                    return false;
+                }
+            }
             output_.append(std::format("{}", value));
             return true;
         } else {

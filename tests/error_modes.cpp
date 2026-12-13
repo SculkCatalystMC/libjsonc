@@ -898,6 +898,37 @@ int check_invalid_ascii_dump(const T& value) {
     return failures;
 }
 
+template <typename T>
+int check_non_finite_dump(const T& value, std::string_view expected_path = "$") {
+#ifdef JSONC_USE_EXPECTED
+    auto result = value.dump(-1);
+    if (result) { return check(false, "non-finite floating-point values must fail serialization"); }
+#ifdef JSONC_EXPECTED_NO_DETAIL_INFO
+    return check(result.error() == sculk::jsonc::error_code::serialization_error, "non-finite value must report a serialization error");
+#else
+    return check(
+        result.error().code() == sculk::jsonc::error_code::serialization_error
+            && result.error().message().find("non-finite floating-point value") != std::string::npos
+            && result.error().message().find(std::format("at {}", expected_path)) != std::string::npos,
+        "non-finite value must report a detailed serialization error"
+    );
+#endif
+#elif defined(JSONC_NO_EXCEPTION)
+    return check(!value.try_dump(-1), "try_dump must reject non-finite floating-point values");
+#else
+    try {
+        (void)value.dump(-1);
+        return check(false, "non-finite floating-point values must throw serialization_error");
+    } catch (const sculk::jsonc::serialization_error& error) {
+        return check(
+            std::string_view(error.what()).find("non-finite floating-point value") != std::string_view::npos
+                && std::string_view(error.what()).find(std::format("at {}", expected_path)) != std::string_view::npos,
+            "serialization error must identify the non-finite value and its path"
+        );
+    }
+#endif
+}
+
 template <typename Json>
 int check_serialization_errors() {
     int failures = 0;
@@ -926,6 +957,11 @@ int check_serialization_errors() {
     failures += check(Json("ok").validate_ascii(), "valid UTF-8 must pass validation");
     failures += check(dump_text(Json(""), -1, true) == "\"\"", "empty strings must serialize correctly");
     failures += check(dump_text(Json(), -1, true) == "null", "null must serialize correctly");
+    failures += check_non_finite_dump(Json(std::numeric_limits<long double>::quiet_NaN()));
+    failures += check_non_finite_dump(Json(std::numeric_limits<long double>::infinity()));
+    typename Json::array_type non_finite_array;
+    non_finite_array.push_back(Json(-std::numeric_limits<long double>::infinity()));
+    failures += check_non_finite_dump(non_finite_array, "$[0]");
 #if defined(JSONC_NO_EXCEPTION) && !defined(JSONC_USE_EXPECTED)
     auto valid_try_dump  = Json("ok").try_dump(-1, true);
     failures            += check(valid_try_dump && *valid_try_dump == "\"ok\"", "try_dump must serialize valid UTF-8");

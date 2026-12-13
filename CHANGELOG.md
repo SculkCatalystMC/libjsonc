@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [2.0.2]
+
+### Fixes and improvements
+
+- Reject non-finite C API floating-point writes and report non-finite values during serialization instead of emitting invalid JSON.
+
 ## [2.0.1]
 
 ### Breaking changes

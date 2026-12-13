@@ -167,6 +167,12 @@ double c_float_value(const json_type& value) {
     return static_cast<double>(converted);
 }
 
+bool reject_non_finite_float(double value) {
+    if (std::isfinite(value)) { return false; }
+    ErrorManager::instance().setLastError("floating-point value must be finite");
+    return true;
+}
+
 template <typename T>
 T* result_pointer(std::expected<std::reference_wrapper<T>, sculk::jsonc::ErrorInfo> result) {
     if (!result) {
@@ -721,6 +727,7 @@ double JSONC_CALL jsonc_object_get_float(jsonc_object_t handle, const char* key)
 JSONC_CATCH(0)
 
 void JSONC_CALL jsonc_object_set_float(jsonc_object_t handle, const char* key, double value) JSONC_TRY {
+    if (reject_non_finite_float(value)) { return; }
     invalidate_dump_cache();
     as_object(handle)->operator[](key) = value;
 }
@@ -1234,12 +1241,14 @@ double JSONC_CALL jsonc_array_get_float(jsonc_array_t handle, size_t index) JSON
 JSONC_CATCH(0)
 
 void JSONC_CALL jsonc_array_set_float(jsonc_array_t handle, size_t index, double value) JSONC_TRY {
+    if (reject_non_finite_float(value)) { return; }
     invalidate_dump_cache();
     as_array(handle)->operator[](index) = value;
 }
 JSONC_CATCH()
 
 void JSONC_CALL jsonc_array_add_float(jsonc_array_t handle, double value) JSONC_TRY {
+    if (reject_non_finite_float(value)) { return; }
     invalidate_dump_cache();
     as_array(handle)->push_back(value);
 }

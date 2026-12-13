@@ -94,9 +94,25 @@ static int check_float_api(void) {
     failures += check(jsonc_array_get_float(array, 0) == DBL_TRUE_MIN, "minimum positive double must round-trip");
     jsonc_array_set_float(array, 0, -0.0);
     failures += check(signbit(jsonc_array_get_float(array, 0)) != 0, "negative zero must round-trip");
-    jsonc_array_set_float(array, 0, INFINITY);
-    failures += check(isinf(jsonc_array_get_float(array, 0)) != 0, "infinity must round-trip");
     failures += check(jsonc_get_last_error()[0] == '\0', "valid float operations must not set an error");
+
+    jsonc_clear_last_error();
+    jsonc_object_set_float(object, "value", NAN);
+    failures += check(strstr(jsonc_get_last_error(), "must be finite") != NULL, "object setter must reject NaN");
+    failures += check(jsonc_object_get_float(object, "value") == 1.25, "rejected NaN must leave the object unchanged");
+    jsonc_clear_last_error();
+    jsonc_object_set_float(object, "value", INFINITY);
+    failures += check(strstr(jsonc_get_last_error(), "must be finite") != NULL, "object setter must reject infinity");
+    failures += check(jsonc_object_get_float(object, "value") == 1.25, "rejected infinity must leave the object unchanged");
+
+    jsonc_clear_last_error();
+    jsonc_array_set_float(array, 0, -INFINITY);
+    failures += check(strstr(jsonc_get_last_error(), "must be finite") != NULL, "array setter must reject infinity");
+    failures += check(signbit(jsonc_array_get_float(array, 0)) != 0, "rejected infinity must leave the array unchanged");
+    jsonc_clear_last_error();
+    jsonc_array_add_float(array, NAN);
+    failures += check(strstr(jsonc_get_last_error(), "must be finite") != NULL, "array append must reject NaN");
+    failures += check(jsonc_array_get_size(array) == 1, "rejected NaN must not append an array element");
 
     jsonc_variant_t precise  = jsonc_parse_content_strict("1.2345678901234567890123456789012345678901234567890123456789", false);
     failures                += check(precise != NULL, "high-precision float setup must succeed");
