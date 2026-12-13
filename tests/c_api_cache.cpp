@@ -1,7 +1,7 @@
 // Copyright © 2026 SculkCatalystMC. All rights reserved.
 // SPDX-License-Identifier: MPL-2.0
 
-#include <sculk/cjsonc/jsonc.h>
+#include <sculk/cjsonc/libjsonc.h>
 
 #include <cstdio>
 #include <cstring>

@@ -217,7 +217,7 @@ function(libjsonc_add_capi backend linkage)
 		elseif(UNIX)
 			target_compile_options(${target} PRIVATE -fvisibility=hidden -fvisibility-inlines-hidden)
 			target_link_options(${target} PRIVATE
-				-static-libstdc++ -static-libgcc -Wl,--no-undefined -Wl,--exclude-libs,ALL)
+				-Wl,--no-undefined -Wl,--exclude-libs,ALL)
 			target_link_libraries(${target} PRIVATE pthread)
 		endif()
 	endif()
@@ -288,35 +288,71 @@ if(JSONC_BUILD_ALL_VARIANTS OR JSONC_BUILD_C_API)
 endif()
 
 if(JSONC_BUILD_ALL_VARIANTS OR(JSONC_BUILD_C_API AND JSONC_BUILD_SHARED_LIBRARY))
-	set(jsonc_package_target libjsonc_capi_shared)
+	if(JSONC_BUILD_ALL_VARIANTS)
+		set(jsonc_package_targets libjsonc_capi_shared libjsonc_capi_shared_tsl)
+	else()
+		set(jsonc_package_targets "${jsonc_selected_capi}")
+	endif()
 
-	if(JSONC_USE_TSL_ORDERED_MAP)
-		string(APPEND jsonc_package_target "_tsl")
+	list(GET jsonc_package_targets 0 jsonc_primary_package_target)
+
+	set(jsonc_package_copy_commands)
+
+	foreach(jsonc_target IN LISTS jsonc_package_targets)
+		list(APPEND jsonc_package_copy_commands
+			COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_LINKER_FILE:${jsonc_target}>" "${JSONC_SHARED_OUTPUT_DIR}/lib/"
+			COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:${jsonc_target}>" "${JSONC_SHARED_OUTPUT_DIR}/bin/")
+	endforeach()
+
+	if(TARGET libjsonc_capi_shared_tsl)
+		set(jsonc_tsl_includes_argument
+			"-DJSONC_TSL_INCLUDES=${CMAKE_CURRENT_BINARY_DIR}/libjsonc-tsl-includes-$<CONFIG>.cmake")
+	else()
+		set(jsonc_tsl_includes_argument)
 	endif()
 
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+		set(jsonc_package_tsl_argument)
+
+		if(JSONC_BUILD_ALL_VARIANTS)
+			set(jsonc_package_tsl_argument "-DJSONC_TSL_LIBRARY=$<TARGET_FILE:libjsonc_capi_shared_tsl>")
+		endif()
+
 		set(jsonc_package_command
 			${CMAKE_COMMAND}
-			"-DJSONC_LIBRARY=$<TARGET_FILE:${jsonc_package_target}>"
+			"-DJSONC_LIBRARY=$<TARGET_FILE:${jsonc_primary_package_target}>"
+			${jsonc_package_tsl_argument}
 			"-DJSONC_READELF=${CMAKE_READELF}"
 			"-DJSONC_PACKAGE_DIR=${JSONC_SHARED_OUTPUT_DIR}"
 			"-DJSONC_ARTIFACTS_DIR=${JSONC_ARTIFACTS_DIR}"
 			"-DJSONC_ARCH=${JSONC_ARCH}"
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/package-linux.cmake")
 	else()
+		if(APPLE)
+			set(JSONC_PLATFORM macos)
+
+			if(CMAKE_OSX_DEPLOYMENT_TARGET)
+				set(jsonc_package_version "-min-${CMAKE_OSX_DEPLOYMENT_TARGET}")
+			endif()
+		endif()
+
 		set(jsonc_package_command
 			${CMAKE_COMMAND} -E chdir "${JSONC_SHARED_OUTPUT_DIR}"
-			${CMAKE_COMMAND} -E tar cfv "${JSONC_ARTIFACTS_DIR}/libjsonc-${JSONC_PLATFORM}-${JSONC_ARCH}.zip" --format=zip include lib bin)
+			${CMAKE_COMMAND} -E tar cfv "${JSONC_ARTIFACTS_DIR}/libjsonc-${JSONC_PLATFORM}-${JSONC_ARCH}${jsonc_package_version}.zip" --format=zip include lib bin LICENSE THIRD_PARTY_NOTICES)
 	endif()
 
 	add_custom_target(libjsonc_package
 		COMMAND ${CMAKE_COMMAND} -E make_directory "${JSONC_ARTIFACTS_DIR}"
-		COMMAND ${CMAKE_COMMAND} -E make_directory "${JSONC_SHARED_OUTPUT_DIR}/include/sculk/cjsonc" "${JSONC_SHARED_OUTPUT_DIR}/lib" "${JSONC_SHARED_OUTPUT_DIR}/bin"
-		COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/include/sculk/cjsonc" "${JSONC_SHARED_OUTPUT_DIR}/include/sculk/cjsonc"
-		COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_LINKER_FILE:${jsonc_package_target}>" "${JSONC_SHARED_OUTPUT_DIR}/lib/"
-		COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:${jsonc_package_target}>" "${JSONC_SHARED_OUTPUT_DIR}/bin/"
+		COMMAND ${CMAKE_COMMAND} -E rm -rf "${JSONC_SHARED_OUTPUT_DIR}/include" "${JSONC_SHARED_OUTPUT_DIR}/lib" "${JSONC_SHARED_OUTPUT_DIR}/bin"
+		COMMAND ${CMAKE_COMMAND} -E make_directory "${JSONC_SHARED_OUTPUT_DIR}/include" "${JSONC_SHARED_OUTPUT_DIR}/lib" "${JSONC_SHARED_OUTPUT_DIR}/bin"
+		COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/include/sculk/cjsonc/libjsonc.h" "${JSONC_SHARED_OUTPUT_DIR}/include/libjsonc.h"
+		COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE" "${JSONC_SHARED_OUTPUT_DIR}/LICENSE"
+		COMMAND ${CMAKE_COMMAND} ${jsonc_tsl_includes_argument}
+			"-DJSONC_PACKAGE_DIR=${JSONC_SHARED_OUTPUT_DIR}"
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/package-tsl-license.cmake"
+		${jsonc_package_copy_commands}
 		COMMAND ${jsonc_package_command}
-		DEPENDS ${jsonc_package_target}
+		DEPENDS ${jsonc_package_targets}
 		VERBATIM
 		COMMENT "Copying and packaging shared library artifacts")
 endif()
@@ -523,6 +559,18 @@ if(JSONC_ENABLE_TEST)
 
 			set_target_properties(libjsonc_${jsonc_c_test}_test PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 			add_test(NAME libjsonc_${jsonc_c_test}_test COMMAND libjsonc_${jsonc_c_test}_test)
+
+			if(JSONC_BUILD_ALL_VARIANTS AND JSONC_BUILD_SHARED_LIBRARY)
+				add_executable(libjsonc_${jsonc_c_test}_tsl_test ${jsonc_c_test_source})
+				target_link_libraries(libjsonc_${jsonc_c_test}_tsl_test PRIVATE libjsonc::capi_shared_tsl)
+
+				if(jsonc_c_test STREQUAL "c_api" AND NOT JSONC_MAX_PARSE_DEPTH STREQUAL "")
+					target_compile_definitions(libjsonc_${jsonc_c_test}_tsl_test PRIVATE JSONC_MAX_PARSE_DEPTH=${JSONC_MAX_PARSE_DEPTH})
+				endif()
+
+				set_target_properties(libjsonc_${jsonc_c_test}_tsl_test PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+				add_test(NAME libjsonc_${jsonc_c_test}_tsl_test COMMAND libjsonc_${jsonc_c_test}_tsl_test)
+			endif()
 		endforeach()
 
 		add_executable(libjsonc_c_api_cache_test tests/c_api_cache.cpp)

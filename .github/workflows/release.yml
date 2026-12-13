@@ -2,7 +2,7 @@ name: Release libjsonc
 
 on:
   push:
-    tags: ['v*']
+    tags: ["v*"]
 
 permissions:
   contents: read
@@ -35,8 +35,8 @@ jobs:
           import re
 
           expected = {
-              f"libjsonc-{platform}-{arch}.zip"
-              for platform in ("windows", "darwin")
+              f"libjsonc-{platform}-{arch}{suffix}.zip"
+              for platform, suffix in (("windows", ""), ("macos", "-min-13.4"))
               for arch in ("x86_64", "arm64")
           }
           packages = Path("packages")
@@ -44,7 +44,7 @@ jobs:
           for arch in ("x86_64", "arm64"):
               matches = {
                   name for name in actual
-                  if re.fullmatch(rf"libjsonc-linux-{arch}-glibc-\d+(?:\.\d+)+\.zip", name)
+                  if re.fullmatch(rf"libjsonc-linux-gnu-{arch}-glibc-\d+(?:\.\d+)+\.zip", name)
               }
               if len(matches) != 1:
                   raise SystemExit(f"Expected exactly one Linux {arch} package, found: {sorted(matches)}")

@@ -39,6 +39,8 @@ typedef struct jsonc_array_iterator_state*  jsonc_array_iterator_t;
  * These integer values are stable API identifiers and are not C enum values so
  * callers may use them in switch statements without depending on enum size.
  */
+
+#define JSONC_VALUE_TYPE_INVALID              -1
 #define JSONC_VALUE_TYPE_NULL                 0
 #define JSONC_VALUE_TYPE_BOOLEAN              1
 #define JSONC_VALUE_TYPE_SIGNED               2
@@ -95,7 +97,7 @@ typedef struct jsonc_array_iterator_state*  jsonc_array_iterator_t;
  * that may throw. Allocation failure sets "out of memory"; other exceptions
  * set "unexpected C++ exception". On exception, pointer functions return NULL,
  * bool functions return false, numeric functions return zero, and
- * jsonc_object_get_type() returns -1; void functions only set the diagnostic.
+ * jsonc_object_get_type() returns JSONC_VALUE_TYPE_INVALID; void functions only set the diagnostic.
  * Text-copy functions return SIZE_MAX as described above. Because zero and
  * false can also be valid results, clear the diagnostic before a call and
  * inspect it afterward when a failure must be distinguished from success.
@@ -420,7 +422,7 @@ JSONC_API bool jsonc_object_value_is_any_number_type(jsonc_object_t handle, cons
  * @brief Return the JSONC_VALUE_TYPE_* identifier for key.
  * @param handle Valid object handle to read or modify; it must remain alive during the call.
  * @param key NUL-terminated object key; it must not be NULL.
- * @return The JSONC_VALUE_TYPE_* identifier for the value at @p key, or -1 on exception.
+ * @return The JSONC_VALUE_TYPE_* identifier for the value at @p key, or JSONC_VALUE_TYPE_INVALID on exception.
  * @note Indexed object lookup inserts a null value if @p key is absent.
  */
 JSONC_API int jsonc_object_get_type(jsonc_object_t handle, const char* key);

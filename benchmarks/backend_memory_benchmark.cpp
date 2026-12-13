@@ -1,7 +1,7 @@
 // Copyright © 2026 SculkCatalystMC. All rights reserved.
 // SPDX-License-Identifier: MPL-2.0
 
-#include <sculk/jsonc/jsonc.hpp>
+#include <sculk/jsonc/libjsonc.hpp>
 
 #include "backend_workload.hpp"
 #include "benchmark_allocations.hpp"

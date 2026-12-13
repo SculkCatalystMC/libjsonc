@@ -1,4 +1,4 @@
-#include <sculk/cjsonc/jsonc.h>
+#include <sculk/cjsonc/libjsonc.h>
 
 int main(void) {
     jsonc_variant_t value = jsonc_parse_content("{\"value\":1}", false);

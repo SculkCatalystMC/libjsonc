@@ -6,7 +6,7 @@
 #endif
 
 #include <nlohmann/json.hpp>
-#include <sculk/jsonc/jsonc.hpp>
+#include <sculk/jsonc/libjsonc.hpp>
 
 #include <algorithm>
 #include <array>

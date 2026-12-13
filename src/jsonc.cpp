@@ -11,8 +11,8 @@
 #ifdef JSONC_EXPECTED_NO_DETAIL_INFO
 #undef JSONC_EXPECTED_NO_DETAIL_INFO
 #endif
-#include "sculk/jsonc/jsonc.hpp"
-#include "sculk/cjsonc/jsonc.h"
+#include "sculk/cjsonc/libjsonc.h"
+#include "sculk/jsonc/libjsonc.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -594,7 +594,7 @@ int jsonc_object_get_type(jsonc_object_t handle, const char* key) JSONC_TRY {
     invalidate_dump_cache();
     return static_cast<int>(as_object(handle)->operator[](key).type());
 }
-JSONC_CATCH(-1)
+JSONC_CATCH(JSONC_VALUE_TYPE_INVALID)
 
 jsonc_variant_t jsonc_object_get_variant_n(jsonc_object_t handle, const char* key, size_t key_length) JSONC_TRY {
     invalidate_dump_cache();

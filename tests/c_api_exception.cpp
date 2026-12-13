@@ -1,7 +1,7 @@
 // Copyright © 2026 SculkCatalystMC. All rights reserved.
 // SPDX-License-Identifier: MPL-2.0
 
-#include <sculk/cjsonc/jsonc.h>
+#include <sculk/cjsonc/libjsonc.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -151,7 +151,7 @@ int main() {
         "comment retrieval must not allocate or fail"
     );
     failures += check_failure(
-        [&] { return jsonc_object_get_type(object, long_text) == -1; },
+        [&] { return jsonc_object_get_type(object, long_text) == JSONC_VALUE_TYPE_INVALID; },
         "out of memory",
         "missing-key lookup must report allocation failure"
     );

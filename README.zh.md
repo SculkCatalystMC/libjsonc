@@ -43,7 +43,7 @@ C++ API 为纯头文件；也可构建编译型 C API，供 C 或混合语言项
 包含公开头文件，即可解析和写入文档：
 
 ```cpp
-#include <sculk/jsonc/jsonc.hpp>
+#include <sculk/jsonc/libjsonc.hpp>
 
 #include <iostream>
 
@@ -97,23 +97,6 @@ target_link_libraries(c_app PRIVATE libjsonc::capi_static)
 #           libjsonc::capi_shared_tsl。
 ```
 
-也可以按目标名请求组件，例如
-`find_package(libjsonc CONFIG REQUIRED COMPONENTS capi_shared)`。同一程序不能混用
-后端或 C API 链接方式；同时使用两种 API 时请选择相同后端。使用静态 C API 的 CMake
-项目需启用 C++ 以链接运行时；使用动态库时须保证运行时能够找到对应的共享库。
-错误处理模式和后端使用不同的 C++ ABI；不同配置的 C++ 值不能跨配置传递。
-C API 与 C++ API 的解析深度应分别设置，不应依赖它们共享运行时状态。
-
-完整构建优先查找 1.2 或兼容的更新版本的 `tsl-ordered-map`，找不到时才获取
-1.2.0。其头文件及其中的 MIT 许可证声明随 libjsonc 安装，使用方无需查找或下载
-TSL。若只构建一种后端和 C API 变体，可关闭 `JSONC_BUILD_ALL_VARIANTS`，
-并按需设置 `JSONC_USE_TSL_ORDERED_MAP`、`JSONC_BUILD_C_API` 和
-`JSONC_BUILD_SHARED_LIBRARY`。
-
-构建共享 C API 时，使用
-`cmake --build build --config Release --target libjsonc_package` 显式生成发布压缩包，
-保存在 `build/artifacts`。
-
 ## 对象类型
 
 主要类型位于 `sculk::jsonc` 命名空间：
@@ -131,4 +114,5 @@ TSL。若只构建一种后端和 C API 变体，可关闭 `JSONC_BUILD_ALL_VARI
 
 ## 许可证
 
-MPL-2.0，详见 [LICENSE](LICENSE)。
+MPL-2.0，详见 [LICENSE](LICENSE)。预编译压缩包还在 `THIRD_PARTY_NOTICES` 中
+包含 TSL 后端的 MIT 许可证声明。

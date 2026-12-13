@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Include both C API backends in official archives and label Linux GNU and minimum macOS versions in package names.
+- Place the prebuilt C API header at `include/libjsonc.h` in release archives.
+- Bundle the Windows and Linux C++ runtimes in prebuilt C API libraries, and target macOS 13.4 with the system libc++.
+
+## [2.0.0]
+
 ### Features
 
 - Preserve floating-point input text when conversion would change its decimal value.

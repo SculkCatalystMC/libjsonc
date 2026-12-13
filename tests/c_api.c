@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: MPL-2.0
  */
 
-#include <sculk/cjsonc/jsonc.h>
+#include <sculk/cjsonc/libjsonc.h>
 
 #include <stdio.h>
 #include <string.h>

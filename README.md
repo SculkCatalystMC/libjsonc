@@ -50,7 +50,7 @@ the benchmark document for methodology, additional workloads, and analysis.
 Include the public header and parse or write a document:
 
 ```cpp
-#include <sculk/jsonc/jsonc.hpp>
+#include <sculk/jsonc/libjsonc.hpp>
 
 #include <iostream>
 
@@ -105,27 +105,6 @@ target_link_libraries(c_app PRIVATE libjsonc::capi_static)
 #               libjsonc::capi_shared_tsl.
 ```
 
-Each target can also be requested as a component, e.g.
-`find_package(libjsonc CONFIG REQUIRED COMPONENTS capi_shared)`. A single
-program must not mix backends or C API linkage variants. When using both APIs,
-select matching backends. Static C API consumers must enable C++ to link its
-runtime; shared-library consumers must make the DLL or shared library available
-at runtime.
-Error-handling modes and backends use distinct C++ ABIs; do not pass C++ values
-between configurations. Configure the C and C++ API parse-depth limits
-separately rather than relying on shared runtime state.
-
-The full build first searches for `tsl-ordered-map` 1.2 or a compatible newer
-version and fetches 1.2.0 only if needed. Its headers, including their MIT
-license notices, are installed with libjsonc. Consumers do not need to find or
-download TSL. To build only one backend and C API variant, disable
-`JSONC_BUILD_ALL_VARIANTS` and use `JSONC_USE_TSL_ORDERED_MAP`,
-`JSONC_BUILD_C_API`, and `JSONC_BUILD_SHARED_LIBRARY` as needed.
-
-When building the shared C API, release archives are created explicitly with
-`cmake --build build --config Release --target libjsonc_package` in
-`build/artifacts`.
-
 ## Object types
 
 The main types are in the `sculk::jsonc` namespace:
@@ -144,4 +123,5 @@ comments; JSONC types do.
 
 ## License
 
-MPL-2.0. See [LICENSE](LICENSE).
+MPL-2.0. See [LICENSE](LICENSE). Prebuilt archives also include
+`THIRD_PARTY_NOTICES` with the TSL backend's MIT license notice.

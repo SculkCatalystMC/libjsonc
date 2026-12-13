@@ -121,15 +121,56 @@ jobs:
             cmake --build "build-${backend}" --target libjsonc_json_comparison_timing libjsonc_json_comparison_memory
             ctest --test-dir "build-${backend}" --output-on-failure -R "^libjsonc_json_comparison$"
           done
-      - name: Configure shared C API
-        if: matrix.platform != 'linux'
-        run: cmake -S . -B build-shared -G Ninja -DCMAKE_BUILD_TYPE=Release -DJSONC_BUILD_ALL_VARIANTS=OFF -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
+      - name: Configure Windows shared C API package
+        if: matrix.platform == 'windows'
+        run: cmake -S . -B build-shared -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DJSONC_BUILD_ALL_VARIANTS=ON -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
+      - name: Configure macOS shared C API package
+        if: matrix.platform == 'macos'
+        run: cmake -S . -B build-shared -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=13.4 -DJSONC_BUILD_ALL_VARIANTS=ON -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
       - name: Build shared C API tests
         if: matrix.platform != 'linux'
-        run: cmake --build build-shared --config Release --target libjsonc_c_api_test libjsonc_c_api_buffer_error_test libjsonc_c_api_cache_test
+        run: cmake --build build-shared --config Release --target libjsonc_c_api_test libjsonc_c_api_buffer_error_test libjsonc_c_api_cache_test libjsonc_c_api_tsl_test libjsonc_c_api_buffer_error_tsl_test
       - name: Test shared C API
         if: matrix.platform != 'linux'
         run: ctest --test-dir build-shared -C Release --output-on-failure -R "^libjsonc_c_api"
+      - name: Check Windows shared library dependencies
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          foreach ($library in @("build-shared/libjsonc.dll", "build-shared/libjsonc_tsl.dll")) {
+            $dependencies = & dumpbin /dependents $library
+            if ($LASTEXITCODE -ne 0) { throw "Failed to inspect DLL dependencies: $library" }
+            $dependencies | Write-Output
+            if ($dependencies -match '(?i)^\s*(?:vcruntime\d*(?:_\w+)?|msvcp\d*(?:_\w+)?|msvcr\d*|ucrtbase|concrt\d*|api-ms-win-crt-[\w-]+)\.dll\s*$') {
+              throw "DLL depends on a dynamic C or C++ runtime: $library"
+            }
+          }
+      - name: Check macOS shared library dependencies and deployment target
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import re
+          import subprocess
+
+          for library in ("build-shared/libjsonc.dylib", "build-shared/libjsonc_tsl.dylib"):
+              dependencies = subprocess.check_output(["otool", "-L", library], text=True)
+              commands = subprocess.check_output(["otool", "-l", library], text=True)
+              print(dependencies)
+              print(commands)
+              linked = [line.strip().split(" (", 1)[0] for line in dependencies.splitlines()[2:]]
+              allowed = {"/usr/lib/libc++.1.dylib", "/usr/lib/libSystem.B.dylib"}
+              if "/usr/lib/libc++.1.dylib" not in linked or set(linked) - allowed:
+                  raise SystemExit(f"Unexpected macOS shared library dependencies ({library}): {linked}")
+              target = re.search(
+                  r"(?ms)^\s*cmd LC_BUILD_VERSION\s+cmdsize \d+\s+platform \S+\s+minos (\d+(?:\.\d+)+)"
+                  r"|^\s*cmd LC_VERSION_MIN_MACOSX\s+cmdsize \d+\s+version (\d+(?:\.\d+)+)",
+                  commands,
+              )
+              version = next((group for group in target.groups() if group), "") if target else ""
+              if not version or tuple(map(int, version.split("."))) not in ((13, 4), (13, 4, 0)):
+                  raise SystemExit(f"macOS shared library deployment target is not 13.4: {library}")
+          PY
       - name: Package shared C API
         if: matrix.platform != 'linux'
         run: cmake --build build-shared --config Release --target libjsonc_package
@@ -141,37 +182,70 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" \
             -v "$GITHUB_WORKSPACE:/project" -w /project "$JSONC_PACKAGE_IMAGE" \
             bash -e -c '
-              cmake -S . -B build-shared -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DJSONC_BUILD_ALL_VARIANTS=OFF -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF
-              cmake --build build-shared --parallel 2 --target libjsonc_c_api_test libjsonc_c_api_buffer_error_test libjsonc_c_api_cache_test
+              tsl_args=()
+              if [ -f /project/build-tsl/_deps/tsl_ordered_map-src/CMakeLists.txt ]; then
+                tsl_args+=("-DFETCHCONTENT_SOURCE_DIR_TSL_ORDERED_MAP=/project/build-tsl/_deps/tsl_ordered_map-src")
+              fi
+              cmake -S . -B build-shared -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_SHARED_LINKER_FLAGS="-static-libstdc++ -static-libgcc" -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DJSONC_BUILD_ALL_VARIANTS=ON -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=ON -DJSONC_ENABLE_TEST=ON -DJSONC_USE_TSL_ORDERED_MAP=OFF "${tsl_args[@]}"
+              cmake --build build-shared --parallel 2 --target libjsonc_c_api_test libjsonc_c_api_buffer_error_test libjsonc_c_api_cache_test libjsonc_c_api_tsl_test libjsonc_c_api_buffer_error_tsl_test
               ctest --test-dir build-shared --output-on-failure -R "^libjsonc_c_api"
               cmake --build build-shared --parallel 2 --target libjsonc_package
             '
-      - name: Identify Linux package version
-        if: matrix.platform == 'linux'
-        id: linux_package
+      - name: Verify package contents and name
+        id: package
         shell: python
         env:
+          JSONC_PLATFORM: ${{ matrix.platform }}
           JSONC_ARCH: ${{ matrix.arch }}
         run: |
           import os
           from pathlib import Path
           import re
+          from zipfile import ZipFile
 
+          platform = os.environ["JSONC_PLATFORM"]
           arch = {"x64": "x86_64", "arm64": "arm64"}[os.environ["JSONC_ARCH"]]
           packages = list(Path("build-shared/artifacts").glob("libjsonc-*.zip"))
           if len(packages) != 1:
               raise SystemExit(f"Expected exactly one package, found: {packages}")
-          match = re.fullmatch(rf"libjsonc-linux-{arch}-(glibc-\d+(?:\.\d+)+)\.zip", packages[0].name)
-          if not match:
-              raise SystemExit(f"Unexpected Linux package name: {packages[0].name}")
-          version = tuple(map(int, match.group(1).removeprefix("glibc-").split(".")))
-          if version > (2, 28) + (0,) * max(0, len(version) - 2):
-              raise SystemExit(f"Linux package requires {match.group(1)}, above the 2.28 baseline")
+          name = packages[0].name
+          if platform == "linux":
+              match = re.fullmatch(rf"libjsonc-linux-gnu-{arch}-glibc-(\d+(?:\.\d+)+)\.zip", name)
+              if not match:
+                  raise SystemExit(f"Unexpected Linux package name: {name}")
+              version = tuple(map(int, match.group(1).split(".")))
+              if version > (2, 28) + (0,) * max(0, len(version) - 2):
+                  raise SystemExit(f"Linux package requires glibc {match.group(1)}, above the 2.28 baseline")
+              libraries = {"libjsonc.so", "libjsonc_tsl.so"}
+          elif platform == "macos":
+              if name != f"libjsonc-macos-{arch}-min-13.4.zip":
+                  raise SystemExit(f"Unexpected macOS package name: {name}")
+              libraries = {"libjsonc.dylib", "libjsonc_tsl.dylib"}
+          elif platform == "windows":
+              if name != f"libjsonc-windows-{arch}.zip":
+                  raise SystemExit(f"Unexpected Windows package name: {name}")
+              libraries = {"libjsonc.dll", "libjsonc_tsl.dll"}
+          else:
+              raise SystemExit(f"Unexpected platform: {platform}")
+          with ZipFile(packages[0]) as package:
+              files = [entry.filename for entry in package.infolist() if not entry.is_dir()]
+              expected = {"include/libjsonc.h", "LICENSE", "THIRD_PARTY_NOTICES"} | {f"bin/{library}" for library in libraries}
+              expected |= {f"lib/{library.removesuffix('.dll')}.lib" for library in libraries} if platform == "windows" else {f"lib/{library}" for library in libraries}
+              if len(files) != len(expected) or set(files) != expected:
+                  raise SystemExit(f"Unexpected package files: {files}")
+              if package.read("include/libjsonc.h") != Path("include/sculk/cjsonc/libjsonc.h").read_bytes():
+                  raise SystemExit("Packaged C header differs from the source header")
+              roots = {entry.filename.split("/", 1)[0] for entry in package.infolist()}
+              if roots != {"include", "lib", "bin", "LICENSE", "THIRD_PARTY_NOTICES"}:
+                  raise SystemExit(f"Unexpected package root entries: {roots}")
+              if b"MIT License" not in package.read("THIRD_PARTY_NOTICES"):
+                  raise SystemExit("Packaged TSL license notice is missing")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"suffix=-{match.group(1)}\n")
+              artifact = f"libjsonc-windows-{os.environ['JSONC_ARCH']}" if platform == "windows" else packages[0].stem
+              output.write(f"name={artifact}\n")
       - name: Upload shared C API package
         uses: actions/upload-artifact@v7
         with:
-          name: libjsonc-${{ matrix.platform }}-${{ matrix.arch }}${{ steps.linux_package.outputs.suffix }}-${{ github.sha }}
+          name: ${{ steps.package.outputs.name }}-${{ github.sha }}
           path: build-shared/artifacts/libjsonc-*.zip
           if-no-files-found: error

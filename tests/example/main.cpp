@@ -22,7 +22,7 @@ void jsonc_println_fallback(std::string_view, Args&&... args) {
 }
 #define JSONC_PRINTLN(...) jsonc_println_fallback(__VA_ARGS__)
 #endif
-#include <sculk/jsonc/jsonc.hpp>
+#include <sculk/jsonc/libjsonc.hpp>
 
 int main() {
     auto        file = std::ifstream("./bin/test.jsonc");
