@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [2.0.1]
+
+### Breaking changes
+
+- Change the C API floating-point value functions from `long double` to `double` and explicitly use `__cdecl` on Windows. Recompile C API consumers.
+- Change the C++ inline ABI namespace to `abi_v2_0_1`, with suffixes for error-handling modes and the TSL backend. Recompile C++ consumers and libraries that exchange JSONC types.
+- Rename the source-tree public headers to `sculk/jsonc/libjsonc.hpp` and `sculk/cjsonc/libjsonc.h`.
+
+### Build and distribution
+
+- Provide installable CMake targets for both C++ backends and the static and shared C API variants.
 - Include both C API backends in official archives and label Linux GNU and minimum macOS versions in package names.
 - Place the prebuilt C API header at `include/libjsonc.h` in release archives.
 - Bundle the Windows and Linux C++ runtimes in prebuilt C API libraries, and target macOS 13.4 with the system libc++.

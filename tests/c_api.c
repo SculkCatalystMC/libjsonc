@@ -136,9 +136,9 @@ static int check_float_api(void) {
 int main(void) {
     int failures  = check_float_api();
     failures     += check(
-        jsonc_get_library_version_major() == 2 && jsonc_get_library_version_minor() == 0 && jsonc_get_library_version_patch() == 0
-            && strcmp(jsonc_get_library_version_string(), "v2.0.0") == 0,
-        "C API version must match 2.0.0"
+        jsonc_get_library_version_major() == 2 && jsonc_get_library_version_minor() == 0 && jsonc_get_library_version_patch() == 1
+            && strcmp(jsonc_get_library_version_string(), "v2.0.1") == 0,
+        "C API version must match 2.0.1"
     );
     jsonc_clear_last_error();
     failures += check(jsonc_parse_content(NULL, false) == NULL, "NULL input must fail");
