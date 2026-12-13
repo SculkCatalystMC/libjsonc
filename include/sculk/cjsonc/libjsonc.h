@@ -40,7 +40,7 @@ typedef struct jsonc_array_iterator_state*  jsonc_array_iterator_t;
  * callers may use them in switch statements without depending on enum size.
  */
 
-#define JSONC_VALUE_TYPE_INVALID              -1
+#define JSONC_VALUE_TYPE_INVALID              (-1)
 #define JSONC_VALUE_TYPE_NULL                 0
 #define JSONC_VALUE_TYPE_BOOLEAN              1
 #define JSONC_VALUE_TYPE_SIGNED               2
