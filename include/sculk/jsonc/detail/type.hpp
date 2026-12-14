@@ -750,6 +750,15 @@ public:
         void push_back(basic_jsonc&& val);
 
         /**
+         * Construct a value at the end of the array.
+         * @param args Arguments forwarded to the value constructor.
+         * @return A reference to the appended value.
+         * @note Reallocation may invalidate references and iterators into the array.
+         */
+        template <typename... Args>
+        basic_jsonc& emplace_back(Args&&... args);
+
+        /**
          * Erase one element by position.
          * @param where Zero-based position to erase.
          * @return `true` if an element was erased, or `false` when @p where is out of range.

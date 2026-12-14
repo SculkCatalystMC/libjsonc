@@ -435,6 +435,11 @@ if(JSONC_ENABLE_TEST)
 	target_link_libraries(libjsonc_example PRIVATE libjsonc::libjsonc)
 	target_compile_definitions(libjsonc_example PRIVATE JSONC_USE_EXPECTED)
 
+	if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+		# GCC reports the historical GCC 4.4 long double union ABI change for the expected-mode test.
+		set_property(SOURCE tests/numeric_conversions.cpp APPEND PROPERTY COMPILE_OPTIONS -Wno-psabi)
+	endif()
+
 	foreach(jsonc_mode IN ITEMS exceptions no_exceptions auto_no_exceptions explicit_no_exceptions expected expected_exceptions expected_no_detail)
 		add_executable(libjsonc_error_modes_${jsonc_mode} tests/error_modes.cpp tests/numeric_conversions.cpp)
 		target_include_directories(libjsonc_error_modes_${jsonc_mode} PRIVATE "${JSONC_PUBLIC_INCLUDE_DIR}")

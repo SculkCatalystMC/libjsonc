@@ -52,6 +52,14 @@ static_assert(!std::is_same_v<sculk::jsonc::sorted_flat_jsonc, sculk::jsonc::sor
 static_assert(!std::is_constructible_v<sculk::jsonc::detail::basic_big_integer, std::string_view>);
 static_assert(!std::is_constructible_v<sculk::jsonc::detail::basic_high_precision_float, std::string_view>);
 
+#if defined(JSONC_TEST_EXPECT_FLOAT_FROM_CHARS)
+static_assert(sculk::jsonc::detail::has_float_from_chars<float>);
+static_assert(sculk::jsonc::detail::has_float_from_chars<double>);
+#elif defined(JSONC_TEST_EXPECT_FLOAT_FALLBACK)
+static_assert(!sculk::jsonc::detail::has_float_from_chars<float>);
+static_assert(!sculk::jsonc::detail::has_float_from_chars<double>);
+#endif
+
 #ifdef JSONC_USE_EXPECTED
 using dump_result  = sculk::jsonc::serialization_result<std::string>;
 using parse_result = sculk::jsonc::parse_result<sculk::jsonc::json>;
@@ -390,6 +398,31 @@ int check_allocation_failure(F&& operation, const char* message) {
     return check(caught, message);
 }
 
+#ifdef __APPLE__
+template <typename T>
+int check_float_conversion_path() {
+    constexpr std::string_view text = "1.00000000000000000000000000000000000000000000000000000000000000000000";
+    T                          value{};
+    if constexpr (sculk::jsonc::detail::has_float_from_chars<T>) {
+        bool parsed = false;
+        try {
+            fail_next_allocation = true;
+            parsed               = sculk::jsonc::detail::parse_float_compat(text, value);
+            fail_next_allocation = false;
+        } catch (const std::bad_alloc&) {
+            fail_next_allocation = false;
+            return check(false, "available from_chars must not use the allocating fallback");
+        }
+        return check(parsed && value == T{1}, "available from_chars must parse the value");
+    } else {
+        return check_allocation_failure(
+            [&] { (void)sculk::jsonc::detail::parse_float_compat(text, value); },
+            "unavailable from_chars must use the C locale fallback"
+        );
+    }
+}
+#endif
+
 int check_allocation_exceptions() {
     using sculk::jsonc::jsonc;
     using sculk::jsonc::ordered_jsonc;
@@ -402,6 +435,11 @@ int check_allocation_exceptions() {
     ordered_jsonc     source     = ordered_jsonc::array({1, 2});
     jsonc             destination;
     int               failures = 0;
+#ifdef __APPLE__
+    failures += check_float_conversion_path<float>();
+    failures += check_float_conversion_path<double>();
+    failures += check_float_conversion_path<long double>();
+#endif
     failures += check_allocation_failure([&] { (void)jsonc(std::string_view(text)); }, "string construction must propagate bad_alloc");
     failures += check_allocation_failure([&] { (void)jsonc(text); }, "string copy must propagate bad_alloc");
     failures += check_allocation_failure([&] { (void)basic_big_integer::from_text(text); }, "big integer construction must propagate bad_alloc");
@@ -1689,9 +1727,16 @@ int main(int argc, char** argv) {
         sculk::jsonc::detail::parse_float_compat("1.25e2", float_value) && float_value == 125.0L,
         "floating-point conversion must support exponents"
     );
-    failures += check(!sculk::jsonc::detail::parse_float_compat("", float_value), "empty floating-point input must fail");
-    failures += check(!sculk::jsonc::detail::parse_float_compat("1.25x", float_value), "trailing floating-point input must fail");
-    failures += check(!sculk::jsonc::detail::parse_float_compat("1e99999", float_value), "out-of-range floating-point input must fail");
+    failures       += check(!sculk::jsonc::detail::parse_float_compat("", float_value), "empty floating-point input must fail");
+    failures       += check(!sculk::jsonc::detail::parse_float_compat("1.25x", float_value), "trailing floating-point input must fail");
+    failures       += check(!sculk::jsonc::detail::parse_float_compat("1e99999", float_value), "out-of-range floating-point input must fail");
+    float  float32  = 0;
+    double float64  = 0;
+    failures       += check(
+        sculk::jsonc::detail::parse_float_compat("1.25e2", float32) && float32 == 125.0f
+            && sculk::jsonc::detail::parse_float_compat("1.25e2", float64) && float64 == 125.0,
+        "float and double parsing must use the available conversion path"
+    );
 #ifdef __APPLE__
     const auto* current_locale = std::setlocale(LC_NUMERIC, nullptr);
     if (current_locale == nullptr) { return failures + check(false, "current numeric locale must be available"); }

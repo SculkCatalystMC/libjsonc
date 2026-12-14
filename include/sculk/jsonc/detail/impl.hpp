@@ -809,6 +809,13 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+template <typename... Args>
+inline basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
+basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::emplace_back(Args&&... args) {
+    return storage_.emplace_back(std::forward<Args>(args)...);
+}
+
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 inline const basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>&
 basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::front() const noexcept {
     return storage_.front();
@@ -1475,13 +1482,17 @@ JSONC_RESULT(T) checked_numeric_text(std::string_view text) {
             JSONC_DETAIL_OUT_OF_RANGE("numeric conversion: value is outside the destination floating-point range");
         }
         T value{};
+        if constexpr (has_float_from_chars<T>) {
+            const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+            if (result.ec == std::errc{} && result.ptr == text.data() + text.size()) { return value; }
+            if (result.ec == std::errc::result_out_of_range) { return number.negative ? -T{0} : T{0}; }
+        } else {
 #if defined(__APPLE__)
-        if (parse_float_c_locale(text, value, true)) { return value; }
+            if (parse_float_c_locale(text, value, true)) { return value; }
 #else
-        const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
-        if (result.ec == std::errc{} && result.ptr == text.data() + text.size()) { return value; }
-        if (result.ec == std::errc::result_out_of_range) { return number.negative ? -T{0} : T{0}; }
+            static_assert(has_float_from_chars<T>, "Floating-point std::from_chars is required on this platform");
 #endif
+        }
         JSONC_DETAIL_OUT_OF_RANGE("numeric conversion: floating-point text cannot be converted");
     }
 }

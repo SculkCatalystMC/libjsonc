@@ -555,7 +555,7 @@ int add_array_scalar(jsonc_array_t array, T&& value) JSONC_TRY {
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
     invalidate_dump_cache();
-    as_array(array)->push_back(std::forward<T>(value));
+    as_array(array)->emplace_back(std::forward<T>(value));
     return JSONC_STATUS_OK;
 }
 JSONC_CATCH_STATUS

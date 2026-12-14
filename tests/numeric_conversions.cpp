@@ -217,6 +217,14 @@ int check_numeric_conversions() {
     check(get<double>(decimal("5e-324")) == std::numeric_limits<double>::denorm_min(), "text conversion preserves double subnormal");
     check(get<float>(decimal("1e-999999999999999999999")) == 0, "allowed extreme underflow");
     check(std::signbit(get<float>(decimal("-1e-999999999999999999999"))), "underflow preserves sign");
+    check(
+        get<double>(decimal("-1e-999999999999999999999")) == 0 && std::signbit(get<double>(decimal("-1e-999999999999999999999"))),
+        "double underflow preserves sign"
+    );
+    check(
+        get<long double>(decimal("-1e-999999999999999999999")) == 0 && std::signbit(get<long double>(decimal("-1e-999999999999999999999"))),
+        "long double underflow preserves sign"
+    );
     check(get<float>(decimal("340282346638528859811704183484516925440.0")) == std::numeric_limits<float>::max(), "exact float maximum");
     rejected<unsigned>(json(-0.5), "negative floating to unsigned");
     rejected<unsigned>(decimal("-0.5"), "negative textual floating to unsigned");

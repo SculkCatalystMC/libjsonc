@@ -390,19 +390,27 @@ inline bool parse_float_c_locale(std::string_view num_str, T& out, bool allow_un
 }
 #endif
 
+template <typename T>
+concept has_float_from_chars = requires(const char* first, const char* last, T& value) { std::from_chars(first, last, value); };
+
 /**
- * Parse all of @p num_str as a finite long double.
+ * Parse all of @p num_str as a finite floating-point value.
  * @param out Destination for the parsed value.
  * @return True if conversion consumed the input and produced a finite value.
  */
-inline bool parse_float_compat(std::string_view num_str, long double& out) {
+template <std::floating_point T>
+inline bool parse_float_compat(std::string_view num_str, T& out) {
     if (num_str.empty()) { return false; }
+    if constexpr (has_float_from_chars<T>) {
+        auto [ptr, ec] = std::from_chars(num_str.data(), num_str.data() + num_str.size(), out);
+        return ec == std::errc() && ptr == num_str.data() + num_str.size() && std::isfinite(out);
+    } else {
 #if defined(__APPLE__)
-    return parse_float_c_locale(num_str, out);
+        return parse_float_c_locale(num_str, out);
 #else
-    auto [ptr, ec] = std::from_chars(num_str.data(), num_str.data() + num_str.size(), out);
-    return ec == std::errc() && ptr == num_str.data() + num_str.size() && std::isfinite(out);
+        static_assert(has_float_from_chars<T>, "Floating-point std::from_chars is required on this platform");
 #endif
+    }
 }
 
 struct normalized_decimal {
