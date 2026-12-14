@@ -33,8 +33,10 @@ int main() {
         std::cerr << res.error().message() << '\n';
         return 1;
     }
-    auto json              = *res;
-    json["new"]->get()     = 3.233;
+    auto json = *res;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): JSON object-key subscript inserts a missing key.
+    json["new"]->get() = 3.233;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): JSON object-key subscript inserts a missing key.
     json["new_map"]->get() = {
         {"5", 6},
         {"7", 8},
@@ -42,14 +44,17 @@ int main() {
         {"3", 4},
     };
     std::map<int, int> a{};
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): JSON object-key subscript inserts a missing key.
     json["new_vec"]->get() = sculk::jsonc::jsonc::array({1, 2, 3, 4, 5, 6, 7, 8});
-    auto& new_map          = json["new_map"]->get();
-    auto  new_map_items    = new_map.items();
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): this key was inserted above.
+    auto& new_map       = json["new_map"]->get();
+    auto  new_map_items = new_map.items();
     if (!new_map_items) {
         std::cerr << new_map_items.error().message() << '\n';
         return 1;
     }
     auto map = new_map.get<std::map<std::string, int>>();
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): this key was inserted above.
     auto vec = json["new_vec"]->get().get<std::vector<int>>();
     if (!map || !vec) {
         std::cerr << (!map ? map.error().message() : vec.error().message()) << '\n';

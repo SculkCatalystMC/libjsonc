@@ -75,6 +75,7 @@ public:
         // NOLINTNEXTLINE(google-explicit-constructor)
         entry_iterator(const entry_iterator<OtherConst>& other) noexcept : owner_(other.owner_),
                                                                            index_(other.index_) {}
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): valid iterator; vectors have equal sizes.
         [[nodiscard]] reference operator*() const noexcept { return {owner_->keys_[index_], owner_->values_[index_]}; }
         [[nodiscard]] pointer   operator->() const noexcept { return {**this}; }
         entry_iterator&         operator++() noexcept {
@@ -143,10 +144,12 @@ public:
     [[nodiscard]] const_reverse_iterator crend() const noexcept { return rend(); }
     [[nodiscard]] iterator               find(std::string_view key) noexcept {
         const auto position = lower_index(key);
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): the size check precedes indexing.
         return {this, position < size() && keys_[position] == key ? position : size()};
     }
     [[nodiscard]] const_iterator find(std::string_view key) const noexcept {
         const auto position = lower_index(key);
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): the size check precedes indexing.
         return {this, position < size() && keys_[position] == key ? position : size()};
     }
     [[nodiscard]] bool contains(std::string_view key) const noexcept { return find(key) != end(); }
@@ -156,6 +159,7 @@ private:
     std::pair<iterator, bool> try_emplace_impl(Key&& key, Args&&... args) {
         const std::string_view view(key);
         const auto             position = !keys_.empty() && keys_.back() < view ? size() : lower_index(view);
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): the size check precedes indexing.
         if (position < size() && keys_[position] == view) { return {iterator(this, position), false}; }
         std::string new_key(std::forward<Key>(key));
         T           new_value(std::forward<Args>(args)...);
@@ -200,6 +204,7 @@ public:
     }
     [[nodiscard]] const std::string& key_index(std::size_t index) const noexcept {
         if (index >= size()) { std::abort(); }
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): index was checked above.
         return keys_[index];
     }
     [[nodiscard]] bool operator==(const flat_string_map& other) const { return keys_ == other.keys_ && values_ == other.values_; }
@@ -367,6 +372,7 @@ public:
             auto it = owner_->storage_.nth(index_);
             return {it.key(), it.value()};
 #else
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): dereference requires a valid iterator.
             auto& entry = owner_->storage_[index_];
             return {*entry.key, entry.value};
 #endif
@@ -404,6 +410,7 @@ public:
 #else
     ordered_string_map(const ordered_string_map& other) : index_(other.index_), storage_(other.storage_) {
         for (auto& [key, index] : index_) {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): copied index entries refer to copied storage positions.
             auto& entry = storage_[index];
             entry.key   = &key;
             entry.index = &index;
@@ -460,6 +467,7 @@ public:
 #else
         index_.erase(index_.find(key));
         storage_.erase(storage_.begin() + static_cast<typename storage_type::difference_type>(position));
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): the loop bounds each storage index.
         for (auto i = position; i < storage_.size(); ++i) { *storage_[i].index = i; }
 #endif
         guard.active = false;
@@ -528,6 +536,7 @@ public:
 #if defined(JSONC_USE_TSL_ORDERED_MAP)
         return storage_.nth(index).key();
 #else
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): index was checked above.
         return *storage_[index].key;
 #endif
     }

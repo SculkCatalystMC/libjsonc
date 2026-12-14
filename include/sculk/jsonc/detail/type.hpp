@@ -7,6 +7,7 @@
 
 #pragma once
 #include "container.hpp"
+#include "exception.hpp"
 #include <cmath>
 #include <cstdint>
 #include <format>
@@ -80,6 +81,25 @@ constexpr bool emplace_variant(Var& v, std::size_t idx) {
     return emplace_variant_impl(v, idx, std::make_index_sequence<N>{});
 }
 
+template <typename Visitor, typename Variant>
+constexpr decltype(auto) visit_valid_storage(
+    Visitor&&   visitor,
+    Variant&&   storage,
+    const char* operation = "cannot access JSON value: a failed mutation left the value without an active alternative"
+) {
+    if (storage.valueless_by_exception()) {
+#ifndef JSONC_NO_EXCEPTION
+        throw invalid_state(operation);
+#else
+        std::abort();
+#endif
+    }
+#ifdef JSONC_NO_EXCEPTION
+    (void)operation;
+#endif
+    return std::visit(std::forward<Visitor>(visitor), std::forward<Variant>(storage));
+}
+
 /** Owned, validated textual representation of an integer. */
 struct basic_big_integer {
     /**
@@ -145,10 +165,14 @@ private:
  * JSONC_RESULT operations report errors by exception, std::expected, or abort,
  * depending on configuration. References and iterators borrow this value and
  * can be invalidated by destruction or mutations of their underlying storage.
+ * A failed type-changing mutation may leave the value without an active
+ * alternative. Use is_valueless() to check this state in any error mode, or
+ * check_valid() for a structured error. Size and range queries throw
+ * invalid_state in exception mode and abort in the other modes.
  *
  * Error handling:
  * - With exceptions enabled, documented error conditions throw the corresponding
- *   type_error, key_error, out_of_range, parse_error,
+ *   type_error, key_error, out_of_range, invalid_state, parse_error,
  *   or serialization_error.
  * - With JSONC_USE_EXPECTED, operations return std::unexpected containing
  *   generic_error_info, parse_error_info, or serialization_error_info according
@@ -1028,9 +1052,9 @@ public:
 
         /// Build the beginning iterator for @p var, in reverse order when Reserve is true.
         template <bool Reserve>
-        [[nodiscard]] static basic_iterator make_begin(auto& var) noexcept {
+        [[nodiscard]] static basic_iterator make_begin(auto& var) {
             basic_iterator result{};
-            std::visit(
+            visit_valid_storage(
                 [&](auto& val) {
                     using T = std::decay_t<decltype(val)>;
                     if constexpr (std::is_same_v<T, basic_object>) {
@@ -1046,21 +1070,25 @@ public:
                             result.iterator_.template emplace<2>(val.begin());
                         }
                     } else if constexpr (std::is_same_v<T, std::monostate>) {
-                        result.iterator_.template emplace<0>(std::addressof(var) + 1);
+                        result.iterator_.template emplace<0>(
+                            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): scalar/null end sentinel is one past this value.
+                            std::addressof(var) + 1
+                        );
                     } else {
                         result.iterator_.template emplace<0>(std::addressof(var));
                     }
                 },
-                var.storage_
+                var.storage_,
+                "cannot begin JSON value range: a failed mutation left the value without an active alternative"
             );
             return result;
         }
 
         /// Build the end iterator for @p var, in reverse order when Reserve is true.
         template <bool Reserve>
-        [[nodiscard]] static basic_iterator make_end(auto& var) noexcept {
+        [[nodiscard]] static basic_iterator make_end(auto& var) {
             basic_iterator result{};
-            std::visit(
+            visit_valid_storage(
                 [&](auto& val) {
                     using T = std::decay_t<decltype(val)>;
                     if constexpr (std::is_same_v<T, basic_object>) {
@@ -1076,10 +1104,14 @@ public:
                             result.iterator_.template emplace<2>(val.end());
                         }
                     } else {
-                        result.iterator_.template emplace<0>(std::addressof(var) + 1);
+                        result.iterator_.template emplace<0>(
+                            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): scalar end sentinel is one past this value.
+                            std::addressof(var) + 1
+                        );
                     }
                 },
-                var.storage_
+                var.storage_,
+                "cannot end JSON value range: a failed mutation left the value without an active alternative"
             );
             return result;
         }
@@ -1123,6 +1155,7 @@ public:
          * @pre The iterator is not the end iterator.
          */
         basic_iterator& operator++() noexcept {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): scalar iterators advance from the value to its one-past sentinel.
             std::visit([](auto& val) { ++val; }, iterator_);
             return *this;
         }
@@ -1144,6 +1177,7 @@ public:
          * @pre The iterator is decrementable within its range.
          */
         basic_iterator& operator--() noexcept {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the decrementable scalar position is the one-past sentinel.
             std::visit([](auto& val) { --val; }, iterator_);
             return *this;
         }
@@ -1501,10 +1535,32 @@ public:
     [[nodiscard]] constexpr bool is_structured() const noexcept;
 
     /**
+     * Test whether a failed mutation left this value without an active alternative.
+     * @return True if the value has no active alternative.
+     */
+    [[nodiscard]] constexpr bool is_valueless() const noexcept { return storage_.valueless_by_exception(); }
+
+    /**
+     * Check whether this value has an active alternative.
+     * @return An empty successful result in expected mode.
+     * @throws invalid_state in exception mode when the value is valueless.
+     * @note In expected mode, a valueless value reports error_type::invalid_state.
+     * In pure no-exception mode it aborts; use is_valueless() for a non-terminating check.
+     */
+    JSONC_RESULT(void) check_valid() const {
+        if (is_valueless()) { JSONC_DETAIL_THROW_EXCEPTION(invalid_state, "JSON value has no active alternative after a failed mutation"); }
+#ifdef JSONC_USE_EXPECTED
+        return JSONC_DETAIL_MAKE_VOID_RESULT();
+#endif
+    }
+
+    /**
      * Get the value's range size.
      * @return Object member count or array element count; zero for null and one for any other scalar.
+     * @throws invalid_state in exception mode if a failed mutation left the value without an active alternative.
+     * @note In expected and no-exception modes, a valueless value aborts; check is_valueless() first.
      */
-    [[nodiscard]] constexpr std::size_t size() const noexcept;
+    [[nodiscard]] constexpr std::size_t size() const;
 
     /**
      * Serialize this value.
@@ -1702,6 +1758,7 @@ public:
      */
     template <std::size_t N>
     [[nodiscard]] JSONC_RESULT(basic_jsonc&) operator[](char const (&index)[N]) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): this forwards to object-key lookup, not array indexing.
         return operator[](std::string_view{index, N - 1});
     }
     /**
@@ -1905,68 +1962,80 @@ public:
      * @return An iterator to the first value, or end() for null or an empty container.
      * @note A non-null scalar is represented as a one-element range. The iterator borrows this value and can be
      * invalidated by storage mutation.
+     * @throws invalid_state in exception mode if the value is valueless; other error modes abort.
      */
-    [[nodiscard]] iterator begin() noexcept;
+    [[nodiscard]] iterator begin();
     /**
      * Get the mutable end sentinel of this value's range.
      * @return An iterator one past the last value (or the sole scalar position).
+     * @throws invalid_state in exception mode if the value is valueless; other error modes abort.
      */
-    [[nodiscard]] iterator end() noexcept;
+    [[nodiscard]] iterator end();
 
     /**
      * Get the const beginning of this value's range.
      * @return A const iterator to the first value, or end() for null or an empty container.
+     * @throws invalid_state in exception mode if the value is valueless; other error modes abort.
      */
-    [[nodiscard]] const_iterator begin() const noexcept;
+    [[nodiscard]] const_iterator begin() const;
     /**
      * Get the const end sentinel of this value's range.
      * @return A const iterator one past the last value.
+     * @throws invalid_state in exception mode if the value is valueless; other error modes abort.
      */
-    [[nodiscard]] const_iterator end() const noexcept;
+    [[nodiscard]] const_iterator end() const;
 
     /**
      * Get the const beginning of this value's range.
      * @return A const iterator to the first value, or cend() for null or an empty container.
+     * @throws invalid_state in exception mode if the value is valueless; other error modes abort.
      */
-    [[nodiscard]] const_iterator cbegin() const noexcept;
+    [[nodiscard]] const_iterator cbegin() const;
     /**
      * Get the const end sentinel of this value's range.
      * @return A const iterator one past the last value.
+     * @throws invalid_state in exception mode if the value is valueless; other error modes abort.
      */
-    [[nodiscard]] const_iterator cend() const noexcept;
+    [[nodiscard]] const_iterator cend() const;
 
     /**
      * Get the mutable beginning of the reverse value range.
      * @return A reverse iterator to the last value, or rend() for null or an empty container.
+     * @throws invalid_state in exception mode if the value is valueless; other error modes abort.
      */
-    [[nodiscard]] reverse_iterator rbegin() noexcept;
+    [[nodiscard]] reverse_iterator rbegin();
     /**
      * Get the mutable reverse end sentinel.
      * @return A reverse iterator one past the first value in reverse traversal.
+     * @throws invalid_state in exception mode if the value is valueless; other error modes abort.
      */
-    [[nodiscard]] reverse_iterator rend() noexcept;
+    [[nodiscard]] reverse_iterator rend();
 
     /**
      * Get the const beginning of the reverse value range.
      * @return A const reverse iterator to the last value, or rend() for null or an empty container.
+     * @throws invalid_state in exception mode if the value is valueless; other error modes abort.
      */
-    [[nodiscard]] const_reverse_iterator rbegin() const noexcept;
+    [[nodiscard]] const_reverse_iterator rbegin() const;
     /**
      * Get the const reverse end sentinel.
      * @return A const reverse iterator one past the first value in reverse traversal.
+     * @throws invalid_state in exception mode if the value is valueless; other error modes abort.
      */
-    [[nodiscard]] const_reverse_iterator rend() const noexcept;
+    [[nodiscard]] const_reverse_iterator rend() const;
 
     /**
      * Get the const beginning of the reverse value range.
      * @return A const reverse iterator to the last value, or crend() for null or an empty container.
+     * @throws invalid_state in exception mode if the value is valueless; other error modes abort.
      */
-    [[nodiscard]] const_reverse_iterator crbegin() const noexcept;
+    [[nodiscard]] const_reverse_iterator crbegin() const;
     /**
      * Get the const reverse end sentinel.
      * @return A const reverse iterator one past the first value in reverse traversal.
+     * @throws invalid_state in exception mode if the value is valueless; other error modes abort.
      */
-    [[nodiscard]] const_reverse_iterator crend() const noexcept;
+    [[nodiscard]] const_reverse_iterator crend() const;
 
     /**
      * Recursively merge values, retaining null members as values.
@@ -2431,6 +2500,7 @@ public:
      * Check a complete input using the parser and the same options as parse.
      * @return True if parsing succeeds and no input remains.
      * @note This constructs and discards a value; it is not a strict JSON standards validator.
+     * @note Parse failures return false in every error mode; unrelated exceptions still propagate when exceptions are enabled.
      * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
      * @note Uses the same runtime depth limit as parse_full.
      */

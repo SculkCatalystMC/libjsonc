@@ -4,9 +4,18 @@
 
 ## [2.1.0]
 
+### Features
+
+- Add independently owned deep-copy operations for C API value, object, and array handles.
+
+### Fixes and improvements
+
+- Validate input without catching parse exceptions while preserving the parser's syntax and options.
+
 ### Breaking changes
 
 - Replace C++ expected errors with independent generic, parse, and serialization error information and stable detailed error codes.
+- Report valueless value visitation with `invalid_state` and provide `is_valueless()` and `check_valid()` for state checks.
 - Check numeric conversions for invalid values and range errors, and disable implicit value conversions in expected mode.
 - Redesign the C API around status codes, output parameters, non-mutating reads, and explicit value creation.
 - Update the C++ ABI namespace to `abi_v2_1_0`. Recompile C and C++ consumers.

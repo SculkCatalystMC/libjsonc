@@ -75,6 +75,14 @@ diagnostic messages. Expected mode uses `get<T>()` rather than implicit value
 conversions. In pure no-exception mode, check the type and numeric range before
 conversion: invalid conversions abort.
 
+A failed type-changing mutation can leave a value without an active alternative.
+Check `is_valueless()` in any mode; `check_valid()` throws `invalid_state` in
+exception mode or returns `error_type::invalid_state` in expected mode. In pure
+no-exception mode `check_valid()` aborts instead. Operations that visit the
+value, including range access, `size()`, `as()`, `clear()`, and serialization,
+throw `invalid_state` in exception mode and abort in the other modes; check the
+value before using them. A successful `emplace()` can restore the value.
+
 ## Use with CMake
 
 Add the repository to your project and choose a header-only C++ target:
@@ -118,6 +126,11 @@ an error status without changing the output. C API errors also provide a
 thread-local diagnostic through `jsonc_get_last_error()`. The `*_any_float` text
 functions avoid conversion through `double`, though values representable internally
 may be stored as native floating point rather than preserving their original text.
+Use `jsonc_value_clone`, `jsonc_object_clone`, or `jsonc_array_clone` to deep-copy
+an owned or borrowed handle. Each result is independently owned, includes nested
+values and comments, and must be released separately with the matching
+`jsonc_free_*` function. To preserve comments attached to an enclosing value,
+clone the value handle rather than its borrowed object or array view.
 
 ## Object types
 

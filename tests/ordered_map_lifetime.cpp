@@ -96,6 +96,7 @@ bool duplicate_preserves_argument() {
 int main() {
     if (!duplicate_preserves_argument<sculk::jsonc::detail::flat_string_map<move_probe>>()
         || !duplicate_preserves_argument<sculk::jsonc::detail::ordered_string_map<move_probe>>()) {
+        // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
         std::fprintf(stderr, "duplicate insertion must not consume the mapped argument\n");
         return 1;
     }
@@ -109,6 +110,7 @@ int main() {
             destination = std::move(source);
         }
         if (tracked::alive != 1 || !destination.contains("source")) {
+            // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
             std::fprintf(stderr, "move assignment must destroy the destination's previous value\n");
             return 1;
         }
@@ -127,6 +129,7 @@ int main() {
         if (!original.erase("0") || original.find("64")->second.value != 64 || moved.find("64")->second.value != 999
             || assigned.find("64")->second.value != 64 || copied.find("reused")->second.value != 7 || original.begin()->first != "1"
             || original.rbegin()->first != "127") {
+            // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
             std::fprintf(stderr, "copy, move, growth and erasure must preserve independent entries\n");
             return 1;
         }
@@ -139,17 +142,20 @@ int main() {
         const auto copies_before_iteration = tracked::copies;
         auto       last                    = *original.rbegin();
         if (last.first != "127" || last.second.value != 127) {
+            // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
             std::fprintf(stderr, "entry proxies must reference entries after temporary reverse iterators are destroyed\n");
             return 1;
         }
         auto [key, value] = *original.begin();
         value.value       = 123;
         if (key != "1" || original.find("1")->second.value != 123 || tracked::copies != copies_before_iteration) {
+            // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
             std::fprintf(stderr, "copied entry proxies must refer to the original values\n");
             return 1;
         }
     }
     if (tracked::alive != 0) {
+        // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
         std::fprintf(stderr, "all mapped values must be destroyed\n");
         return 1;
     }
@@ -167,6 +173,7 @@ int main() {
         for (int i = 6; i < 512; ++i) {
             const auto key = std::string(80, 'x') + std::to_string(i);
             if (!moved.contains(key) || moved.find(key)->second != i) {
+                // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
                 std::fprintf(stderr, "ordered map indexes must survive copy, rehash, move and erase\n");
                 return 1;
             }
@@ -184,12 +191,14 @@ int main() {
             expected.try_emplace(key, i);
         }
         if (map.try_emplace("10", 999).second || map.find("10")->second != 10 || map.contains("missing")) {
+            // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
             std::fprintf(stderr, "flat map lookup and duplicate insertion failed\n");
             return 1;
         }
         auto it = map.begin();
         for (const auto& [key, value] : expected) {
             if (it == map.end() || it->first != key || it->second != value) {
+                // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
                 std::fprintf(stderr, "flat map entries must follow sorted key order\n");
                 return 1;
             }
@@ -225,6 +234,7 @@ int main() {
         } catch (const std::runtime_error&) { caught = true; }
         throwing_value::fail_move = false;
         if (!caught || map.size() != 2 || map.contains("failed") || map.find("a")->second.value != 1) {
+            // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
             std::fprintf(stderr, "failed ordered insertion must roll back its index\n");
             return 1;
         }
@@ -237,6 +247,7 @@ int main() {
         } catch (const std::runtime_error&) { caught = true; }
         throwing_value::fail_copy = false;
         if (!caught || !destination.contains("kept") || map.find("b")->second.value != 2) {
+            // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
             std::fprintf(stderr, "failed ordered copy assignment must preserve both maps\n");
             return 1;
         }
@@ -247,6 +258,7 @@ int main() {
         } catch (const std::runtime_error&) { caught = true; }
         throwing_value::fail_move = false;
         if (!caught || !map.empty()) {
+            // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
             std::fprintf(stderr, "failed ordered erase must leave valid empty storage\n");
             return 1;
         }
@@ -265,6 +277,7 @@ int main() {
         } catch (const std::runtime_error&) { caught = true; }
         throwing_value::fail_move = false;
         if (!caught || !map.empty()) {
+            // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
             std::fprintf(stderr, "failed flat map insertion must leave valid empty storage\n");
             return 1;
         }
@@ -277,6 +290,7 @@ int main() {
         } catch (const std::runtime_error&) { caught = true; }
         throwing_value::fail_move = false;
         if (!caught || !map.empty()) {
+            // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
             std::fprintf(stderr, "failed flat map erase must leave valid empty storage\n");
             return 1;
         }

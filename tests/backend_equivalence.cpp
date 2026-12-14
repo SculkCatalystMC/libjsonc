@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <ranges>
 #include <string>
@@ -28,12 +29,12 @@ int main() {
     for (int step = 0; step < 600; ++step) {
         const auto  first  = next() % objects.size();
         const auto  second = next() % objects.size();
-        const auto& key    = keys[next() % keys.size()];
-        auto&       object = objects[first];
+        const auto& key    = keys.at(next() % keys.size());
+        auto&       object = objects.at(first);
         switch (next() % 9U) {
         case 0:
         case 1:
-            object[key] = step;
+            object.at(key, json{}) = step;
             break;
         case 2:
             std::cout << "erase:" << object.erase(key) << '\n';
@@ -42,13 +43,13 @@ int main() {
             std::cout << "contains:" << object.contains(key) << '\n';
             break;
         case 4:
-            object = objects[second];
+            object = objects.at(second);
             break;
         case 5:
-            if (first != second) { object = std::move(objects[second]); }
+            if (first != second) { object = std::move(objects.at(second)); }
             break;
         case 6:
-            object[key] = json::array({step, true, nullptr});
+            object.at(key, json{}) = json::array({step, true, nullptr});
             break;
         case 7:
             std::cout << "comment:" << object.add_key_before_comment(key, "key comment") << '\n';
@@ -56,6 +57,8 @@ int main() {
         case 8:
             object.at(key, json(step)) = step;
             break;
+        default:
+            std::abort();
         }
 
         for (const auto& current : objects) {

@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include <sculk/cjsonc/libjsonc.h>
+#include <sculk/jsonc/libjsonc.hpp>
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <new>
+#include <string>
 #include <thread>
+#include <variant>
 
 namespace {
 enum class allocation_failure { none, bad_alloc, unexpected };
@@ -29,9 +32,12 @@ void operator delete(void* memory, std::size_t) noexcept { std::free(memory); } 
 
 namespace {
 int check(bool condition, const char* message) {
+    // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
     if (!condition) { std::fprintf(stderr, "%s\n", message); }
     return condition ? 0 : 1;
 }
+
+bool last_error_empty() { return std::strcmp(jsonc_get_last_error(), "") == 0; }
 
 template <typename F>
 int check_failure(F operation, const char* expected_error, const char* message, allocation_failure mode = allocation_failure::bad_alloc) {
@@ -40,7 +46,7 @@ int check_failure(F operation, const char* expected_error, const char* message, 
     const bool result     = operation();
     const bool diagnostic = std::strcmp(jsonc_get_last_error(), expected_error) == 0;
     jsonc_clear_last_error();
-    const bool cleared = jsonc_get_last_error()[0] == '\0';
+    const bool cleared = last_error_empty();
     failure            = allocation_failure::none;
     return check(result && diagnostic && cleared, message);
 }
@@ -125,9 +131,67 @@ int check_value_dump_cache(jsonc_value_t value, const char* expected) {
 int main() {
     failure = allocation_failure::bad_alloc;
     jsonc_clear_last_error();
-    const bool diagnostic_initialized = jsonc_get_last_error()[0] == '\0';
+    const bool diagnostic_initialized = last_error_empty();
     failure                           = allocation_failure::none;
     int failures                      = check(diagnostic_initialized, "diagnostic initialization must not allocate");
+#ifdef _MSC_VER
+    {
+        sculk::jsonc::ordered_jsonc value(42);
+        bool                        emplace_failed = false;
+        failure                                    = allocation_failure::bad_alloc;
+        try {
+            value.emplace(sculk::jsonc::value_type::object);
+        } catch (const std::bad_alloc&) { emplace_failed = true; }
+        failure   = allocation_failure::none;
+        failures += check(emplace_failed && value.is_valueless(), "failed object emplacement must reproduce a valueless variant");
+
+        bool check_threw = false;
+        try {
+            value.check_valid();
+        } catch (const sculk::jsonc::invalid_state& error) {
+            check_threw =
+                error.category() == sculk::jsonc::error_type::invalid_state && std::strstr(error.what(), "no active alternative") != nullptr;
+        }
+        failures += check(check_threw, "check_valid must report the JSON invalid-state error");
+
+        bool size_threw = false;
+        try {
+            (void)value.size();
+        } catch (const sculk::jsonc::invalid_state& error) { size_threw = std::strstr(error.what(), "size") != nullptr; }
+        failures += check(size_threw, "size must report the JSON invalid-state error");
+
+        bool begin_threw = false;
+        try {
+            (void)value.begin();
+        } catch (const sculk::jsonc::invalid_state& error) { begin_threw = std::strstr(error.what(), "begin") != nullptr; }
+        failures += check(begin_threw, "begin must report the JSON invalid-state error");
+
+        bool end_threw = false;
+        try {
+            (void)value.end();
+        } catch (const sculk::jsonc::invalid_state& error) { end_threw = std::strstr(error.what(), "end") != nullptr; }
+        failures += check(end_threw, "end must report the JSON invalid-state error");
+
+        bool reverse_threw = false;
+        try {
+            (void)std::as_const(value).crend();
+        } catch (const sculk::jsonc::invalid_state&) { reverse_threw = true; }
+        failures += check(reverse_threw, "const reverse range must report the JSON invalid-state error");
+
+        const auto reports_invalid_state = [](auto&& operation) {
+            try {
+                operation();
+            } catch (const sculk::jsonc::invalid_state&) { return true; }
+            return false;
+        };
+        failures += check(reports_invalid_state([&] { (void)value.dump(); }), "dump must report the JSON invalid-state error");
+        failures += check(reports_invalid_state([&] { (void)value.as<std::int64_t>(); }), "as must report the JSON invalid-state error");
+        failures += check(reports_invalid_state([&] { (void)value.clear(); }), "clear must report the JSON invalid-state error");
+        value.emplace(sculk::jsonc::value_type::null);
+        value.check_valid();
+        failures += check(!value.is_valueless() && value.is_null(), "emplacement must restore a valid value");
+    }
+#endif
 
     const char*    long_text = "this text is deliberately longer than the small-string optimization and requires a memory allocation";
     const char*    long_json = "\"this text is deliberately longer than the small-string optimization and requires a memory allocation\"";
@@ -138,6 +202,7 @@ int main() {
     (void)jsonc_create_object(&object);
     (void)jsonc_create_array(&array);
     if (value == nullptr || object == nullptr || array == nullptr) {
+        // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
         std::fprintf(stderr, "test setup failed: %s\n", jsonc_get_last_error());
         return 1;
     }
@@ -154,6 +219,27 @@ int main() {
         [&] { return jsonc_create_array(&array) == JSONC_ERROR_OUT_OF_MEMORY && array == original_array; },
         "out of memory",
         "array creation must report allocation failure without changing output"
+    );
+    failures += check_failure(
+        [&] { return jsonc_value_clone(&value, original_value) == JSONC_ERROR_OUT_OF_MEMORY && value == original_value; },
+        "out of memory",
+        "value clone must report allocation failure without changing output"
+    );
+    failures += check_failure(
+        [&] { return jsonc_object_clone(&object, original_object) == JSONC_ERROR_OUT_OF_MEMORY && object == original_object; },
+        "out of memory",
+        "object clone must report allocation failure without changing output"
+    );
+    failures += check_failure(
+        [&] { return jsonc_array_clone(&array, original_array) == JSONC_ERROR_OUT_OF_MEMORY && array == original_array; },
+        "out of memory",
+        "array clone must report allocation failure without changing output"
+    );
+    failures += check_failure(
+        [&] { return jsonc_value_clone(&value, original_value) == JSONC_ERROR_UNKNOWN_ERROR && value == original_value; },
+        "unknown error",
+        "value clone must translate unexpected exceptions",
+        allocation_failure::unexpected
     );
     failures += check_failure(
         [&] { return jsonc_parse_content(&value, long_json, false) == JSONC_ERROR_OUT_OF_MEMORY && value == original_value; },
@@ -249,7 +335,7 @@ int main() {
     failure                       = allocation_failure::bad_alloc;
     const bool missing_queries_ok = jsonc_object_get_type(object, long_text) == JSONC_VALUE_TYPE_INVALID
                                  && !jsonc_object_value_is_any_int_type(object, long_text) && !jsonc_object_value_is_any_float_type(object, long_text)
-                                 && !jsonc_object_value_is_any_number_type(object, long_text) && jsonc_get_last_error()[0] == '\0';
+                                 && !jsonc_object_value_is_any_number_type(object, long_text) && last_error_empty();
     failure                       = allocation_failure::none;
     failures += check(missing_queries_ok && !jsonc_object_contains(object, long_text), "missing-key queries must not insert or allocate");
     const char* missing_string  = "unchanged";
@@ -279,7 +365,7 @@ int main() {
     failure                    = allocation_failure::bad_alloc;
     const int  big_int_status  = jsonc_array_get_any_int(&big_int_size, array, numeric_buffer, sizeof(numeric_buffer), 0);
     const bool big_int_ok      = big_int_status == JSONC_STATUS_OK && big_int_size == std::strlen(big_integer_text)
-                              && std::strcmp(numeric_buffer, big_integer_text) == 0 && jsonc_get_last_error()[0] == '\0';
+                              && std::strcmp(numeric_buffer, big_integer_text) == 0 && last_error_empty();
     failure                    = allocation_failure::none;
     failures                  += check(big_int_ok, "big-integer text retrieval must not allocate");
 
@@ -288,7 +374,7 @@ int main() {
     failure                   = allocation_failure::bad_alloc;
     const int  signed_status  = jsonc_array_get_any_int(&signed_size, array, numeric_buffer, sizeof(numeric_buffer), 1);
     const bool signed_ok      = signed_status == JSONC_STATUS_OK && signed_size == std::strlen("-9223372036854775808")
-                             && std::strcmp(numeric_buffer, "-9223372036854775808") == 0 && jsonc_get_last_error()[0] == '\0';
+                             && std::strcmp(numeric_buffer, "-9223372036854775808") == 0 && last_error_empty();
     failure                   = allocation_failure::none;
     failures                 += check(signed_ok, "built-in integer text retrieval must not allocate");
 
@@ -296,11 +382,13 @@ int main() {
     jsonc_value_t         high_precision_value = nullptr;
     (void)jsonc_parse_content(&high_precision_value, "[1.2345678901234567890123456789]", false);
     if (high_precision_value == nullptr) {
+        // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
         std::fprintf(stderr, "high-precision float setup failed: %s\n", jsonc_get_last_error());
         return 1;
     }
     jsonc_array_t high_precision_array = nullptr;
     if (jsonc_value_as_array(&high_precision_array, high_precision_value) != JSONC_STATUS_OK || high_precision_array == nullptr) {
+        // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
         std::fprintf(stderr, "high-precision array setup failed: %s\n", jsonc_get_last_error());
         return 1;
     }
@@ -310,7 +398,7 @@ int main() {
     const int high_float_status =
         jsonc_array_get_any_float(&high_float_size, high_precision_array, high_precision_output, sizeof(high_precision_output), 0);
     const bool high_float_ok  = high_float_status == JSONC_STATUS_OK && high_float_size == std::strlen(high_precision_text)
-                             && std::strcmp(high_precision_output, high_precision_text) == 0 && jsonc_get_last_error()[0] == '\0';
+                             && std::strcmp(high_precision_output, high_precision_text) == 0 && last_error_empty();
     failure                   = allocation_failure::none;
     failures                 += check(high_float_ok, "high-precision float text retrieval must not allocate");
 
@@ -319,7 +407,7 @@ int main() {
     failure                     = allocation_failure::bad_alloc;
     const int any_number_status = jsonc_array_get_any_number(&any_number_size, high_precision_array, any_number_output, sizeof(any_number_output), 0);
     const bool any_number_ok    = any_number_status == JSONC_STATUS_OK && any_number_size == std::strlen(high_precision_text)
-                               && std::strcmp(any_number_output, high_precision_text) == 0 && jsonc_get_last_error()[0] == '\0';
+                               && std::strcmp(any_number_output, high_precision_text) == 0 && last_error_empty();
     failure                     = allocation_failure::none;
     failures += check(any_number_ok, "any-number text retrieval must not allocate");
 
@@ -327,20 +415,20 @@ int main() {
     char   float_output[32]{};
     size_t float_size = 0;
     jsonc_clear_last_error();
-    failure                  = allocation_failure::bad_alloc;
-    const int  float_status  = jsonc_array_get_any_float(&float_size, array, float_output, sizeof(float_output), 2);
-    const bool float_ok      = (float_status == JSONC_STATUS_OK && float_size == std::strlen("1.25") && std::strcmp(float_output, "1.25") == 0
-                                && jsonc_get_last_error()[0] == '\0')
-                            || (float_status == JSONC_ERROR_OUT_OF_MEMORY && float_size == 0 && float_output[0] == '\0'
-                                && std::strcmp(jsonc_get_last_error(), "out of memory") == 0);
-    failure                  = allocation_failure::none;
-    failures                += check(float_ok, "built-in float text retrieval must report allocation failure");
+    failure                 = allocation_failure::bad_alloc;
+    const int  float_status = jsonc_array_get_any_float(&float_size, array, float_output, sizeof(float_output), 2);
+    const bool float_ok =
+        (float_status == JSONC_STATUS_OK && float_size == std::strlen("1.25") && std::strcmp(float_output, "1.25") == 0 && last_error_empty())
+        || (float_status == JSONC_ERROR_OUT_OF_MEMORY && float_size == 0 && float_output[0] == '\0'
+            && std::strcmp(jsonc_get_last_error(), "out of memory") == 0);
+    failure   = allocation_failure::none;
+    failures += check(float_ok, "built-in float text retrieval must report allocation failure");
     jsonc_clear_last_error();
     size_t    float_retry_size    = 0;
     const int float_retry_status  = jsonc_array_get_any_float(&float_retry_size, array, float_output, sizeof(float_output), 2);
     failures                     += check(
         float_retry_status == JSONC_STATUS_OK && float_retry_size == std::strlen("1.25") && std::strcmp(float_output, "1.25") == 0
-            && jsonc_get_last_error()[0] == '\0',
+            && last_error_empty(),
         "built-in float text retrieval must succeed after allocation is restored"
     );
 
@@ -348,24 +436,23 @@ int main() {
     jsonc_free_value(high_precision_value);
     failures += check_value_dump_cache(value, long_json);
     jsonc_object_set_string(object, "cache", long_text);
-    char expected_object[256]{};
-    std::snprintf(expected_object, sizeof(expected_object), "{\"cache\":%s}", long_json);
-    failures += check_dump_cache(
+    const std::string expected_object  = std::string("{\"cache\":") + long_json + "}";
+    failures                          += check_dump_cache(
         [&](size_t* written, char* out, size_t size) { return jsonc_object_dump(written, object, out, size, -1, false, true, false, true); },
-        expected_object
+        expected_object.c_str()
     );
     jsonc_array_clear(array);
     jsonc_array_add_string(array, long_text);
-    char expected_array[256]{};
-    std::snprintf(expected_array, sizeof(expected_array), "[%s]", long_json);
-    failures += check_dump_cache(
+    const std::string expected_array  = std::string("[") + long_json + "]";
+    failures                         += check_dump_cache(
         [&](size_t* written, char* out, size_t size) { return jsonc_array_dump(written, array, out, size, -1, false, true, false, true); },
-        expected_array
+        expected_array.c_str()
     );
 
     jsonc_value_t other_value = nullptr;
     (void)jsonc_parse_content(&other_value, long_json, false);
     if (other_value == nullptr) {
+        // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
         std::fprintf(stderr, "second variant setup failed: %s\n", jsonc_get_last_error());
         return 1;
     }
@@ -490,7 +577,7 @@ int main() {
     error_thread.join();
     failures += check(thread_error_ok && std::strcmp(jsonc_get_last_error(), "value must not be NULL") == 0, "diagnostics must be thread-local");
     jsonc_clear_last_error();
-    failures += check(jsonc_get_last_error()[0] == '\0', "clearing the diagnostic must succeed");
+    failures += check(last_error_empty(), "clearing the diagnostic must succeed");
     jsonc_free_value(value);
     jsonc_free_object(object);
     jsonc_free_array(array);

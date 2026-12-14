@@ -66,10 +66,183 @@ _Static_assert(
 
 static int check(bool condition, const char* message) {
     if (!condition) {
+        // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
         fputs(message, stderr);
+        // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
         fputc('\n', stderr);
     }
     return condition ? 0 : 1;
+}
+
+static int check_handle_clones(void) {
+    int            failures             = 0;
+    jsonc_value_t  root                 = NULL;
+    jsonc_value_t  borrowed_value       = NULL;
+    jsonc_value_t  value_copy           = NULL;
+    jsonc_object_t root_object          = NULL;
+    jsonc_object_t borrowed_object      = NULL;
+    jsonc_object_t object_copy          = NULL;
+    jsonc_object_t value_copy_object    = NULL;
+    jsonc_object_t object_copy_nested   = NULL;
+    jsonc_object_t source_nested        = NULL;
+    jsonc_object_t array_copy_element   = NULL;
+    jsonc_object_t source_array_element = NULL;
+    jsonc_array_t  borrowed_array       = NULL;
+    jsonc_array_t  array_copy           = NULL;
+    int            status               = jsonc_parse_content(&root, "{\"object\":{\"nested\":{\"n\":1}},\"array\":[{\"n\":2}]}", false);
+    if (status != JSONC_STATUS_OK) { return check(false, "clone test input must parse"); }
+
+    status = jsonc_value_as_object(&root_object, root);
+    if (status == JSONC_STATUS_OK) { status = jsonc_object_get_value(&borrowed_value, root_object, "object"); }
+    if (status == JSONC_STATUS_OK) { status = jsonc_object_get_object(&borrowed_object, root_object, "object"); }
+    if (status == JSONC_STATUS_OK) { status = jsonc_object_get_array(&borrowed_array, root_object, "array"); }
+    if (status != JSONC_STATUS_OK) {
+        jsonc_free_value(root);
+        return check(false, "clone test borrowed handles must be available");
+    }
+
+    jsonc_value_t  unchanged_value   = root;
+    jsonc_object_t unchanged_object  = root_object;
+    jsonc_array_t  unchanged_array   = borrowed_array;
+    failures                        += check(
+        jsonc_value_clone(&unchanged_value, NULL) == JSONC_ERROR_INVALID_ARGUMENT && unchanged_value == root,
+        "failed value clone must preserve output"
+    );
+    failures += check(
+        jsonc_object_clone(&unchanged_object, NULL) == JSONC_ERROR_INVALID_ARGUMENT && unchanged_object == root_object,
+        "failed object clone must preserve output"
+    );
+    failures += check(
+        jsonc_array_clone(&unchanged_array, NULL) == JSONC_ERROR_INVALID_ARGUMENT && unchanged_array == borrowed_array,
+        "failed array clone must preserve output"
+    );
+    failures += check(
+        jsonc_value_clone(NULL, borrowed_value) == JSONC_ERROR_INVALID_ARGUMENT
+            && jsonc_object_clone(NULL, borrowed_object) == JSONC_ERROR_INVALID_ARGUMENT
+            && jsonc_array_clone(NULL, borrowed_array) == JSONC_ERROR_INVALID_ARGUMENT,
+        "clone functions must reject NULL output pointers"
+    );
+
+    failures += check(
+        jsonc_value_set_comments_before(borrowed_value, "value comment") == JSONC_STATUS_OK
+            && jsonc_object_set_key_comments_before(borrowed_object, "nested", "key comment") == JSONC_STATUS_OK
+            && jsonc_array_set_comments_before(borrowed_array, 0, "element comment") == JSONC_STATUS_OK,
+        "clone source comments must be set"
+    );
+    failures += check(jsonc_value_clone(&value_copy, borrowed_value) == JSONC_STATUS_OK, "borrowed value must clone");
+    failures += check(jsonc_object_clone(&object_copy, borrowed_object) == JSONC_STATUS_OK, "borrowed object must clone");
+    failures += check(jsonc_array_clone(&array_copy, borrowed_array) == JSONC_STATUS_OK, "borrowed array must clone");
+    if (value_copy == NULL || object_copy == NULL || array_copy == NULL) {
+        jsonc_free_value(value_copy);
+        jsonc_free_object(object_copy);
+        jsonc_free_array(array_copy);
+        jsonc_free_value(root);
+        return failures + check(false, "successful clones must return owned handles");
+    }
+
+    failures += check(jsonc_object_set_signed(object_copy, "object-copy", 20) == JSONC_STATUS_OK, "object clone must be mutable");
+    status    = jsonc_value_as_object(&value_copy_object, value_copy);
+    if (status == JSONC_STATUS_OK) { status = jsonc_object_get_object(&object_copy_nested, object_copy, "nested"); }
+    if (status == JSONC_STATUS_OK) { status = jsonc_object_get_object(&source_nested, borrowed_object, "nested"); }
+    if (status == JSONC_STATUS_OK) { status = jsonc_array_get_object(&array_copy_element, array_copy, 0); }
+    if (status == JSONC_STATUS_OK) { status = jsonc_array_get_object(&source_array_element, borrowed_array, 0); }
+    if (status != JSONC_STATUS_OK) {
+        jsonc_free_value(value_copy);
+        jsonc_free_object(object_copy);
+        jsonc_free_array(array_copy);
+        jsonc_free_value(root);
+        return failures + check(false, "clone test nested handles must be available");
+    }
+
+    failures += check(jsonc_object_set_signed(value_copy_object, "value-copy", 10) == JSONC_STATUS_OK, "value clone must be mutable");
+    failures += check(jsonc_object_set_signed(object_copy_nested, "n", 11) == JSONC_STATUS_OK, "object clone must deep-copy nested values");
+    failures += check(jsonc_object_set_signed(array_copy_element, "n", 22) == JSONC_STATUS_OK, "array clone must deep-copy nested values");
+
+    int64_t number  = 0;
+    failures       += check(
+        jsonc_object_get_signed(&number, borrowed_object, "value-copy") == JSONC_KEY_ERROR
+            && jsonc_object_get_signed(&number, borrowed_object, "object-copy") == JSONC_KEY_ERROR,
+        "mutating clones must not change the source object"
+    );
+    failures += check(
+        jsonc_object_get_signed(&number, source_nested, "n") == JSONC_STATUS_OK && number == 1,
+        "mutating an object clone must not change its nested source"
+    );
+    failures += check(
+        jsonc_object_get_signed(&number, source_array_element, "n") == JSONC_STATUS_OK && number == 2,
+        "mutating an array clone must not change its nested source"
+    );
+    failures += check(
+        jsonc_object_get_signed(&number, object_copy_nested, "n") == JSONC_STATUS_OK && number == 11,
+        "object clone must retain its independent nested mutation"
+    );
+    failures += check(
+        jsonc_object_get_signed(&number, array_copy_element, "n") == JSONC_STATUS_OK && number == 22,
+        "array clone must retain its independent nested mutation"
+    );
+    failures += check(jsonc_object_set_signed(source_nested, "n", 99) == JSONC_STATUS_OK, "source nested value must be mutable");
+    failures += check(
+        jsonc_object_get_signed(&number, object_copy_nested, "n") == JSONC_STATUS_OK && number == 11,
+        "mutating the source must not change its clone"
+    );
+
+    jsonc_free_value(root);
+    failures += check(
+        jsonc_object_get_signed(&number, value_copy_object, "value-copy") == JSONC_STATUS_OK && number == 10,
+        "value clone must remain valid after its source is freed"
+    );
+    failures += check(
+        jsonc_object_get_signed(&number, object_copy_nested, "n") == JSONC_STATUS_OK && number == 11,
+        "object clone must remain valid after its source is freed"
+    );
+    failures += check(
+        jsonc_object_get_signed(&number, array_copy_element, "n") == JSONC_STATUS_OK && number == 22,
+        "array clone must remain valid after its source is freed"
+    );
+    char   comments[64];
+    size_t comment_length  = 0;
+    failures              += check(
+        jsonc_value_get_comments_before(&comment_length, value_copy, comments, sizeof(comments)) == JSONC_STATUS_OK
+            && strcmp(comments, "value comment") == 0,
+        "value clone must preserve comments"
+    );
+    failures += check(
+        jsonc_object_get_key_comments_before(&comment_length, object_copy, comments, sizeof(comments), "nested") == JSONC_STATUS_OK
+            && strcmp(comments, "key comment") == 0,
+        "object clone must preserve key comments"
+    );
+    failures += check(
+        jsonc_array_get_comments_before(&comment_length, array_copy, comments, sizeof(comments), 0) == JSONC_STATUS_OK
+            && strcmp(comments, "element comment") == 0,
+        "array clone must preserve element comments"
+    );
+    jsonc_value_t  owned_value_copy   = NULL;
+    jsonc_object_t owned_object_copy  = NULL;
+    jsonc_array_t  owned_array_copy   = NULL;
+    failures                         += check(jsonc_value_clone(&owned_value_copy, value_copy) == JSONC_STATUS_OK, "owned value must clone");
+    failures                         += check(jsonc_object_clone(&owned_object_copy, object_copy) == JSONC_STATUS_OK, "owned object must clone");
+    failures                         += check(jsonc_array_clone(&owned_array_copy, array_copy) == JSONC_STATUS_OK, "owned array must clone");
+    jsonc_free_value(value_copy);
+    jsonc_free_object(object_copy);
+    jsonc_free_array(array_copy);
+    failures += check(
+        owned_value_copy != NULL && jsonc_value_as_object(&value_copy_object, owned_value_copy) == JSONC_STATUS_OK
+            && jsonc_object_get_signed(&number, value_copy_object, "value-copy") == JSONC_STATUS_OK && number == 10,
+        "value clone of an owned handle must outlive its source"
+    );
+    failures += check(
+        owned_object_copy != NULL && jsonc_object_get_signed(&number, owned_object_copy, "object-copy") == JSONC_STATUS_OK && number == 20,
+        "object clone of an owned handle must outlive its source"
+    );
+    failures += check(
+        owned_array_copy != NULL && jsonc_array_get_object(&array_copy_element, owned_array_copy, 0) == JSONC_STATUS_OK
+            && jsonc_object_get_signed(&number, array_copy_element, "n") == JSONC_STATUS_OK && number == 22,
+        "array clone of an owned handle must outlive its source"
+    );
+    jsonc_free_value(owned_value_copy);
+    jsonc_free_object(owned_object_copy);
+    jsonc_free_array(owned_array_copy);
+    return failures;
 }
 
 static int check_query_diagnostics(void) {
@@ -274,6 +447,7 @@ static int check_float_api(void) {
 int main(void) {
     int failures  = check_float_api();
     failures     += check_query_diagnostics();
+    failures     += check_handle_clones();
     failures     += check(
         jsonc_get_library_version_major() == 2 && jsonc_get_library_version_minor() == 1 && jsonc_get_library_version_patch() == 0
             && strcmp(jsonc_get_library_version_string(), "v2.1.0") == 0,

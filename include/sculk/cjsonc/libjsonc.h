@@ -112,8 +112,12 @@ typedef struct jsonc_array_iterator_state*  jsonc_array_iterator_t;
  * still be stored as native floating point rather than preserving their original text.
  *
  * Fallible functions return a status and write ordinary output parameters
- * only on success. Creation and parsing return owned handles. A failure leaves
- * output unchanged and sets the thread-local diagnostic; successful calls
+ * only on success. Creation, parsing, and clone functions return owned
+ * handles. Clone functions make deep copies, including nested values and their
+ * comments; the result shares no data with its source and must be released
+ * separately. Object and array views do not include comments attached to their
+ * enclosing value. A failure leaves output unchanged and sets the thread-local
+ * diagnostic; successful calls
  * preserve the previous diagnostic. Release each owned handle exactly once
  * with its matching free function. Handles obtained from
  * value/object/array accessors are borrowed views into their parent and must
@@ -1608,6 +1612,36 @@ JSONC_API int JSONC_CALL jsonc_array_set_comments_after(jsonc_array_t handle, si
 JSONC_API int JSONC_CALL jsonc_array_equals(bool* out, jsonc_array_t lhs, jsonc_array_t rhs);
 
 /**
+ * @brief Deep-copy a value handle into a new independently owned value.
+ * @param out Receives the owned copy on success; unchanged on failure.
+ * @param handle Live owned or borrowed value handle to copy.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT, JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note Nested values and comments are copied. The result shares no data with the source and must be released with
+ * jsonc_free_value().
+ */
+JSONC_API int JSONC_CALL jsonc_value_clone(jsonc_value_t* out, jsonc_value_t handle);
+/**
+ * @brief Deep-copy an object handle into a new independently owned object.
+ * @param out Receives the owned copy on success; unchanged on failure.
+ * @param handle Live owned or borrowed object handle to copy.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT, JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note Nested values and comments are copied. The result shares no data with the source and must be released with
+ * jsonc_free_object().
+ * @note A borrowed object view does not include comments attached to its enclosing value; clone that value to retain them.
+ */
+JSONC_API int JSONC_CALL jsonc_object_clone(jsonc_object_t* out, jsonc_object_t handle);
+/**
+ * @brief Deep-copy an array handle into a new independently owned array.
+ * @param out Receives the owned copy on success; unchanged on failure.
+ * @param handle Live owned or borrowed array handle to copy.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT, JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note Nested values and comments are copied. The result shares no data with the source and must be released with
+ * jsonc_free_array().
+ * @note A borrowed array view does not include comments attached to its enclosing value; clone that value to retain them.
+ */
+JSONC_API int JSONC_CALL jsonc_array_clone(jsonc_array_t* out, jsonc_array_t handle);
+
+/**
  * @brief Create an empty owned object; release it with jsonc_free_object().
  * @param out Receives the owned object on success; unchanged on failure.
  * @return JSONC_STATUS_OK.
@@ -1622,22 +1656,24 @@ JSONC_API int JSONC_CALL jsonc_create_array(jsonc_array_t* out);
 
 /**
  * @brief Destroy an owned object handle; NULL is accepted, but borrowed views must not be passed.
- * @param handle Owned object handle returned by jsonc_create_object(); NULL is accepted. Borrowed views and handles already freed must not be passed.
+ * @param handle Owned object handle returned by jsonc_create_object() or jsonc_object_clone(); NULL is accepted.
+ * Borrowed views and handles already freed must not be passed.
  * @return No value.
  * @note NULL is accepted; borrowed views and already-freed handles must not be passed.
  */
 JSONC_API void JSONC_CALL jsonc_free_object(jsonc_object_t handle);
 /**
  * @brief Destroy an owned array handle; NULL is accepted, but borrowed views must not be passed.
- * @param handle Owned array handle returned by jsonc_create_array(); NULL is accepted. Borrowed views and handles already freed must not be passed.
+ * @param handle Owned array handle returned by jsonc_create_array() or jsonc_array_clone(); NULL is accepted.
+ * Borrowed views and handles already freed must not be passed.
  * @return No value.
  * @note NULL is accepted; borrowed views and already-freed handles must not be passed.
  */
 JSONC_API void JSONC_CALL jsonc_free_array(jsonc_array_t handle);
 /**
  * @brief Destroy an owned variant handle; NULL is accepted, but borrowed views must not be passed.
- * @param handle Owned variant handle returned by a parse function; NULL is accepted. Borrowed views and handles already freed must not be
- * passed.
+ * @param handle Owned variant handle returned by a parse or clone function; NULL is accepted. Borrowed views and handles already freed must not
+ * be passed.
  * @return No value.
  * @note NULL is accepted; borrowed views and already-freed handles must not be passed.
  */

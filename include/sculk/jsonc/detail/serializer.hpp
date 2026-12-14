@@ -27,6 +27,7 @@ struct utf8_validation {
     std::size_t pos = 0;
     while (pos < text.size()) {
         const auto start = pos;
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): the loop checks pos against text.size().
         const auto first = static_cast<std::uint8_t>(text[pos++]);
         if (first < 0x80) { continue; }
 
@@ -50,6 +51,7 @@ struct utf8_validation {
         }
         if (count > text.size() - pos) { return {start, "truncated sequence"}; }
         for (std::size_t i = 0; i < count; ++i) {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): count was checked against the remaining length.
             const auto next = static_cast<std::uint8_t>(text[pos++]);
             if ((next & 0xC0u) != 0x80u) { return {pos - 1, "invalid continuation byte"}; }
             codepoint = (codepoint << 6u) | (next & 0x3Fu);
@@ -176,6 +178,7 @@ class serialization_writer {
                 const auto pos = remaining.find_first_of("\r\n");
                 lines.push_back(remaining.substr(0, pos));
                 if (pos == std::string_view::npos) { break; }
+                // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): find returned pos in bounds; pos + 1 is checked.
                 const auto width = remaining[pos] == '\r' && pos + 1 < remaining.size() && remaining[pos + 1] == '\n' ? 2u : 1u;
                 remaining.remove_prefix(pos + width);
             }
@@ -246,13 +249,16 @@ class serialization_writer {
         while (pos < text.size()) {
             const auto start = pos;
             while (pos < text.size()) {
+                // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): the loop checks pos against text.size().
                 const auto c = static_cast<std::uint8_t>(text[pos]);
                 if (c < 0x20 || c == '"' || c == '\\' || (ensure_ascii_ && c >= 0x80)) { break; }
                 ++pos;
             }
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): start is within the string and pos bounds the slice.
             output_.append(text.data() + start, pos - start);
             if (pos == text.size()) { break; }
 
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): pos == text.size() was handled above.
             const auto c = static_cast<std::uint8_t>(text[pos++]);
             switch (c) {
             case '"':
@@ -282,6 +288,7 @@ class serialization_writer {
                 } else {
                     const std::size_t length    = c >= 0xF0 ? 4u : c >= 0xE0 ? 3u : 2u;
                     std::uint32_t     codepoint = c & (0xFFu >> (length + 1));
+                    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): validate_utf8 verified the complete sequence.
                     for (std::size_t i = 1; i < length; ++i) { codepoint = (codepoint << 6u) | (static_cast<std::uint8_t>(text[pos++]) & 0x3Fu); }
                     if (codepoint <= 0xFFFF) {
                         append_hex(codepoint);
@@ -299,7 +306,7 @@ class serialization_writer {
 
     template <bool B, bool A, bool N>
     bool write_value(const basic_jsonc<B, A, N>& value, std::size_t prefix) {
-        return std::visit([&](const auto& stored) { return write_typed<B, A, N>(stored, prefix); }, value.storage_);
+        return visit_valid_storage([&](const auto& stored) { return write_typed<B, A, N>(stored, prefix); }, value.storage_);
     }
 
     template <bool B, bool A, bool N>

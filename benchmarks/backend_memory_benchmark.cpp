@@ -21,6 +21,7 @@ bool benchmark(std::size_t count, std::size_t length) {
     std::size_t peak     = 0;
     {
         object_type object;
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): i is bounded and object subscripts insert keys.
         for (std::size_t i = 0; i < keys.size(); ++i) { object[keys[i]] = static_cast<int>(i); }
         if (object.size() != count) {
             std::cerr << "memory benchmark object has incorrect size\n";

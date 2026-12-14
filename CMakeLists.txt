@@ -440,6 +440,14 @@ if(JSONC_ENABLE_TEST)
 		set_property(SOURCE tests/numeric_conversions.cpp APPEND PROPERTY COMPILE_OPTIONS -Wno-psabi)
 	endif()
 
+	if(MSVC)
+		add_library(libjsonc_expected_exception_fixture OBJECT tests/expected_exception_fixture.cpp)
+		target_compile_options(libjsonc_expected_exception_fixture PRIVATE /EHsc)
+		if(CMAKE_CXX_CLANG_TIDY)
+			set_property(TARGET libjsonc_expected_exception_fixture APPEND PROPERTY CXX_CLANG_TIDY "--extra-arg=/EHsc")
+		endif()
+	endif()
+
 	foreach(jsonc_mode IN ITEMS exceptions no_exceptions auto_no_exceptions explicit_no_exceptions expected expected_exceptions expected_no_detail)
 		add_executable(libjsonc_error_modes_${jsonc_mode} tests/error_modes.cpp tests/numeric_conversions.cpp)
 		target_include_directories(libjsonc_error_modes_${jsonc_mode} PRIVATE "${JSONC_PUBLIC_INCLUDE_DIR}")
@@ -462,6 +470,13 @@ if(JSONC_ENABLE_TEST)
 			target_compile_definitions(libjsonc_error_modes_${jsonc_mode} PRIVATE JSONC_TEST_DEFAULT_EXCEPTIONS)
 		elseif(jsonc_mode STREQUAL "expected" OR jsonc_mode STREQUAL "expected_exceptions" OR jsonc_mode STREQUAL "expected_no_detail")
 			target_compile_definitions(libjsonc_error_modes_${jsonc_mode} PRIVATE JSONC_USE_EXPECTED)
+
+			if(jsonc_mode STREQUAL "expected_exceptions")
+				target_compile_definitions(libjsonc_error_modes_${jsonc_mode} PRIVATE JSONC_TEST_EXPECTED_EXCEPTIONS)
+				if(MSVC)
+					target_sources(libjsonc_error_modes_${jsonc_mode} PRIVATE $<TARGET_OBJECTS:libjsonc_expected_exception_fixture>)
+				endif()
+			endif()
 
 			if(jsonc_mode STREQUAL "expected_no_detail")
 				target_compile_definitions(libjsonc_error_modes_${jsonc_mode} PRIVATE JSONC_EXPECTED_NO_DETAIL_INFO)
@@ -543,6 +558,16 @@ if(JSONC_ENABLE_TEST)
 		-DTEST_EXECUTABLE=$<TARGET_FILE:libjsonc_error_modes_no_exceptions>
 		-DTEST_CASE=jsonc-comment
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/error_abort.cmake")
+
+	if(MSVC)
+		foreach(jsonc_invalid_case IN ITEMS size begin end dump as clear)
+			add_test(NAME libjsonc_abort_invalid_state_${jsonc_invalid_case}
+				COMMAND ${CMAKE_COMMAND}
+				-DTEST_EXECUTABLE=$<TARGET_FILE:libjsonc_error_modes_expected_exceptions>
+				-DTEST_CASE=invalid-${jsonc_invalid_case}
+				-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/error_abort.cmake")
+		endforeach()
+	endif()
 
 	foreach(jsonc_numeric_abort IN ITEMS negative-unsigned nonfinite-bool text-overflow implicit-overflow)
 		add_test(NAME libjsonc_abort_numeric_${jsonc_numeric_abort}

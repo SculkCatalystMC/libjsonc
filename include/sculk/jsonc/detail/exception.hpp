@@ -77,6 +77,7 @@ enum class error_type : std::uint8_t {
     key_error           = 2,
     parse_error         = 3,
     serialization_error = 4,
+    invalid_state       = 5,
 };
 
 /** Stable reasons for the point at which parsing stopped. */
@@ -144,6 +145,13 @@ public:
     [[nodiscard]] error_type category() const noexcept { return error_type::key_error; }
 };
 
+/** Exception reported when a failed mutation leaves a JSON value without an active alternative. */
+class invalid_state : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+    [[nodiscard]] error_type category() const noexcept { return error_type::invalid_state; }
+};
+
 /**
  * Exception reported for malformed input, with a specific parse error code.
  */
@@ -179,7 +187,7 @@ private:
 #define JSONC_DETAIL_MAKE_RESULT(...)                 __VA_ARGS__
 #define JSONC_DETAIL_MAKE_VOID_RESULT()
 #elif defined(JSONC_USE_EXPECTED)
-/** Error information for type, key, and range errors. */
+/** Error information for type, key, range, and invalid-state errors. */
 class generic_error_info {
 public:
 #ifndef JSONC_EXPECTED_NO_DETAIL_INFO

@@ -10,6 +10,7 @@
 #include <limits>
 #include <map>
 #include <new>
+#include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -40,6 +41,10 @@ void operator delete(void* memory) noexcept { std::free(memory); }
 void operator delete(void* memory, std::size_t) noexcept { std::free(memory); }
 #endif
 
+#if defined(JSONC_TEST_EXPECTED_EXCEPTIONS) && defined(_MSC_VER)
+bool fail_allocation_during(void (*operation)(void*), void* context);
+#endif
+
 namespace {
 
 static_assert(std::is_nothrow_default_constructible_v<sculk::jsonc::json>);
@@ -51,6 +56,7 @@ static_assert(std::is_same_v<sculk::jsonc::ordered_jsonc, sculk::jsonc::ordered_
 static_assert(!std::is_same_v<sculk::jsonc::sorted_flat_jsonc, sculk::jsonc::sorted_node_jsonc>);
 static_assert(!std::is_constructible_v<sculk::jsonc::detail::basic_big_integer, std::string_view>);
 static_assert(!std::is_constructible_v<sculk::jsonc::detail::basic_high_precision_float, std::string_view>);
+static_assert(noexcept(std::declval<const sculk::jsonc::json&>().is_valueless()));
 
 #if defined(JSONC_TEST_EXPECT_FLOAT_FROM_CHARS)
 static_assert(sculk::jsonc::detail::has_float_from_chars<float>);
@@ -105,6 +111,7 @@ static_assert(sizeof(sculk::jsonc::serialization_error_info) == 1);
 #endif
 
 int check(bool condition, const char* message) {
+    // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
     if (!condition) { std::fprintf(stderr, "%s\n", message); }
     return condition ? 0 : 1;
 }
@@ -130,6 +137,7 @@ int check_diagnostic(F&& operation, std::initializer_list<std::string_view> frag
 #if !defined(JSONC_NO_EXCEPTION) || (defined(JSONC_USE_EXPECTED) && !defined(JSONC_EXPECTED_NO_DETAIL_INFO))
     for (const auto fragment : fragments) {
         if (message.find(fragment) == std::string::npos) {
+            // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
             std::fprintf(
                 stderr,
                 "missing diagnostic fragment '%.*s' in '%s'\n",
@@ -144,6 +152,11 @@ int check_diagnostic(F&& operation, std::initializer_list<std::string_view> frag
     (void)fragments;
 #endif
     return 0;
+}
+
+template <typename Object>
+auto member_or_insert(Object& object, std::string_view key) -> typename Object::jsonc_type& {
+    return object.at(key, typename Object::jsonc_type{});
 }
 
 template <typename Json>
@@ -190,6 +203,7 @@ int check_parse_diagnostics() {
     int failures = 0;
     for (const auto& test : cases) {
         failures += check_diagnostic([&] { return Json::parse_full(test.input, false, true); }, {test.location, test.reason});
+        failures += check(!Json::validate(test.input, false, true), "validation must reject the same malformed input as parse_full");
     }
     failures += check_diagnostic([] { return Json::parse_full(""); }, {R"(near ">>EOF<<")"});
     failures += check_diagnostic([] { return Json::parse_full("@abc"); }, {R"(near ">>@<<abc")"});
@@ -226,15 +240,15 @@ int check_value_diagnostics() {
     failures += check_diagnostic([&] { return scalar.template get<int>(); }, {"get<T>() conversion", "signed", "actual type is string"});
     failures += check_diagnostic([&] { return scalar.template as<bool>(); }, {"as<T>() exact access", "expected boolean", "actual type is string"});
     if constexpr (requires { object.get_key_before_comment("x", 0); }) {
-        object["x"] = 1;
+        member_or_insert(object, "x") = 1;
         object.add_key_before_comment("x", "comment");
         failures += check_diagnostic([&] { return object.get_key_before_comment("x", 2); }, {"before-comment index 2", "\"x\"", "count: 1"});
         failures += check_diagnostic([&] { return std::as_const(object).key_after_comments("missing"); }, {"no after-comment record", "\"missing\""});
     }
-    const Json text               = std::string("ok\xe2\x28\xa1");
-    failures                     += check_diagnostic([&] { return text.dump(-1, true); }, {"invalid UTF-8 in string value at byte offset 3"});
-    object[std::string("k\xf0")]  = Json(1);
-    failures                     += check_diagnostic([&] { return object.dump(-1, true); }, {"invalid UTF-8 in object key at byte offset 1"});
+    const Json text  = std::string("ok\xe2\x28\xa1");
+    failures        += check_diagnostic([&] { return text.dump(-1, true); }, {"invalid UTF-8 in string value at byte offset 3"});
+    member_or_insert(object, std::string("k\xf0")) = Json(1);
+    failures += check_diagnostic([&] { return object.dump(-1, true); }, {"invalid UTF-8 in object key at byte offset 1"});
 #endif
     return failures;
 }
@@ -244,8 +258,9 @@ std::string dump_text(const T& value, Args... args) {
 #ifdef JSONC_USE_EXPECTED
     auto result = value.dump(args...);
     if (!result) {
+        // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
         std::fprintf(stderr, "unexpected serialization error\n");
-        std::exit(EXIT_FAILURE);
+        std::_Exit(EXIT_FAILURE);
     }
     return std::move(*result);
 #else
@@ -322,24 +337,24 @@ int check_merge_operations() {
     }
 
     typename Json::object_type object;
-    object["nested"] = Json::object({
+    member_or_insert(object, "nested") = Json::object({
         {"nested", nullptr},
         {"added",  3      }
     });
 #ifdef JSONC_USE_EXPECTED
-    failures += check(object.merge_patch(object["nested"]).has_value(), "aliased object patch must succeed");
+    failures += check(object.merge_patch(member_or_insert(object, "nested")).has_value(), "aliased object patch must succeed");
 #else
-    object.merge_patch(object["nested"]);
+    object.merge_patch(member_or_insert(object, "nested"));
 #endif
-    failures         += check(!object.contains("nested") && object.contains("added"), "object patch may be stored inside its destination");
-    object["nested"]  = Json::object({
+    failures += check(!object.contains("nested") && object.contains("added"), "object patch may be stored inside its destination");
+    member_or_insert(object, "nested") = Json::object({
         {"added", 4},
         {"new",   5}
     });
 #ifdef JSONC_USE_EXPECTED
-    failures += check(object.deep_merge(object["nested"]).has_value(), "aliased object deep merge must succeed");
+    failures += check(object.deep_merge(member_or_insert(object, "nested")).has_value(), "aliased object deep merge must succeed");
 #else
-    object.deep_merge(object["nested"]);
+    object.deep_merge(member_or_insert(object, "nested"));
 #endif
     failures += check(object.contains("nested") && object.contains("new"), "deep merge source may be stored inside its destination");
 #if !defined(JSONC_NO_EXCEPTION) || defined(JSONC_USE_EXPECTED)
@@ -353,17 +368,17 @@ int check_merge_operations() {
 
     if constexpr (requires(typename Json::object_type& obj) { obj.add_key_before_comment("a", "note"); }) {
         typename Json::object_type comments;
-        comments["keep"]   = 1;
-        comments["remove"] = 2;
+        member_or_insert(comments, "keep")   = 1;
+        member_or_insert(comments, "remove") = 2;
         comments.add_key_before_comment("keep", "keep key");
         comments.add_key_before_comment("remove", "remove key");
-        comments["keep"].before_comments() = {"old value"};
-        Json commented                     = comments;
-        commented.before_comments()        = {"root"};
+        member_or_insert(comments, "keep").before_comments() = {"old value"};
+        Json commented                                       = comments;
+        commented.before_comments()                          = {"root"};
         typename Json::object_type patch_comments;
-        patch_comments["keep"]                   = 3;
-        patch_comments["keep"].before_comments() = {"new value"};
-        patch_comments["remove"]                 = nullptr;
+        member_or_insert(patch_comments, "keep")                   = 3;
+        member_or_insert(patch_comments, "keep").before_comments() = {"new value"};
+        member_or_insert(patch_comments, "remove")                 = nullptr;
         patch_comments.add_key_before_comment("keep", "patch key");
         Json comment_patch              = patch_comments;
         comment_patch.before_comments() = {"patch root"};
@@ -460,15 +475,15 @@ int check_allocation_exceptions() {
     failures += check_allocation_failure([&] { (void)jsonc(value_type::object); }, "object construction must propagate bad_alloc");
     failures += check_allocation_failure([&] { destination.emplace(value_type::object); }, "object emplacement must propagate bad_alloc");
     ordered_jsonc::object_type object;
-    object["first"]  = 1;
-    object["second"] = ordered_jsonc::object({
+    member_or_insert(object, "first")  = 1;
+    member_or_insert(object, "second") = ordered_jsonc::object({
         {"child", 2}
     });
     object.add_key_before_comment("second", "comment");
-    failures         += check_allocation_failure([&] { (void)object.erase("first"); }, "ordered object erase must propagate bad_alloc");
-    failures         += check(object.empty() && !object.has_key_before_comments("second"), "failed ordered object erase must leave an empty object");
-    object["reused"]  = 3;
-    failures         += check(object.contains("reused"), "ordered object must remain usable after a failed erase");
+    failures += check_allocation_failure([&] { (void)object.erase("first"); }, "ordered object erase must propagate bad_alloc");
+    failures += check(object.empty() && !object.has_key_before_comments("second"), "failed ordered object erase must leave an empty object");
+    member_or_insert(object, "reused")  = 3;
+    failures                           += check(object.contains("reused"), "ordered object must remain usable after a failed erase");
 #endif
     using map_type = sculk::jsonc::detail::ordered_string_map<int>;
     if constexpr (!std::is_nothrow_move_constructible_v<map_type>) {
@@ -499,7 +514,7 @@ int check_order_conversion() {
     using sculk::jsonc::jsonc;
     using sculk::jsonc::ordered_jsonc;
     ordered_jsonc::object_type object;
-    object["key"] = ordered_jsonc::array({1, 2});
+    member_or_insert(object, "key") = ordered_jsonc::array({1, 2});
     object.add_key_before_comment("key", "before key");
     object.add_key_after_comment("key", "after key");
     const ordered_jsonc source = object;
@@ -552,13 +567,13 @@ int check_order_conversion() {
 int check_node_iterator_stability() {
     using json = sculk::jsonc::sorted_node_jsonc;
     json::object_type object;
-    object["b"]  = 2;
-    object["d"]  = 4;
-    auto  it     = object.begin();
-    auto  entry  = *it;
-    auto* value  = &it->second;
-    object["a"]  = 1;
-    object["c"]  = 3;
+    member_or_insert(object, "b") = 2;
+    member_or_insert(object, "d") = 4;
+    auto  it                      = object.begin();
+    auto  entry                   = *it;
+    auto* value                   = &it->second;
+    member_or_insert(object, "a") = 1;
+    member_or_insert(object, "c") = 3;
     int failures = check(it->first == "b" && &it->second == value && &entry.second == value, "node insertion must preserve iterators and references");
     object.erase("d");
     failures += check(it->first == "b" && &it->second == value, "erasing another node must preserve iterators and references");
@@ -642,12 +657,20 @@ int check_parse_validation() {
     failures     += check(!Json::validate("/* *", false, true), "an incomplete comment must fail validation");
     failures     += check(!Json::validate(R"({"a":["\uZZZZ"]})"), "invalid nested Unicode must fail validation");
     failures     += check(!Json::validate(R"({"\uZZZZ":1})"), "an invalid Unicode key must fail validation");
+    failures     += check(Json::validate(R"(["\uD834\uDD1E"])"), "a valid surrogate pair must validate");
+    failures     += check(!Json::validate(R"(["\uD834\u0041"])"), "an invalid low surrogate must fail validation");
     failures     += check(!Json::validate("[1,/*", false, true), "an incomplete comma comment must fail validation");
     failures     += check(!Json::validate("[1 2]"), "array elements require a comma");
     failures     += check(!Json::validate(R"({"a":1 "b":2})"), "object members require a comma");
     failures     += check(!Json::validate("[1,]"), "trailing commas must be rejected by default");
     failures     += check(Json::validate("[1,]", true), "trailing commas must be accepted when enabled");
     failures     += check(Json::validate("{} // comment", false, true), "ignored comments must be accepted");
+#ifndef JSONC_NO_EXCEPTION
+    failures += check_allocation_failure(
+        [] { (void)Json::validate(R"("a string long enough to require an allocation during parsing")"); },
+        "validation must propagate allocation failures"
+    );
+#endif
 
 #ifdef JSONC_NO_EXCEPTION
     auto parsed_full    = Json::parse_full("{} \n");
@@ -700,8 +723,11 @@ int check_objects(bool ordered) {
     using sculk::jsonc::value_type;
     int                        failures = 0;
     typename Json::object_type object;
-    object["z"]  = 1;
-    object["a"]  = true;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): object-key subscript inserts a missing member.
+    object["z"] = 1;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): object-key subscript inserts a missing member.
+    object["a"] = true;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): object-key subscript inserts a missing member.
     object["m"]  = "value";
     failures    += check(object.size() == 3, "insert must add all keys");
     static_assert(std::is_same_v<decltype((object.begin()->first)), const std::string&>);
@@ -714,7 +740,7 @@ int check_objects(bool ordered) {
         object.size() == 3 && object.contains("z") && object.contains("a") && object.contains("m"),
         "reserving object capacity must preserve entries"
     );
-    for (int i = 0; i < 128; ++i) { object["temporary_" + std::to_string(i)] = i; }
+    for (int i = 0; i < 128; ++i) { member_or_insert(object, "temporary_" + std::to_string(i)) = i; }
     for (int i = 0; i < 128; ++i) { failures += check(object.erase("temporary_" + std::to_string(i)), "temporary entry must be erased"); }
     for (auto&& [key, value] : object) {
         static_assert(std::is_const_v<std::remove_reference_t<decltype(key)>>);
@@ -806,22 +832,22 @@ int check_objects(bool ordered) {
 #endif
     auto value_last = converted_source.end();
     --value_last;
-    failures    += check(value_last->type() == value_type::number_integer_signed, "value iterator must support decrement");
-    failures    += check(object.key_index(0) == (ordered ? "z" : "a"), "first key must follow the configured order");
-    failures    += check(object.key_index(1) == (ordered ? "a" : "m"), "second key must follow the configured order");
-    failures    += check(object.contains("a", value_type::boolean), "typed lookup must match an existing value");
-    failures    += check(!object.contains("a", value_type::string), "typed lookup must reject a different type");
-    failures    += check(!object.contains("missing", value_type::boolean), "typed lookup must reject a missing key");
-    object["a"]  = false;
-    failures    += check(object.size() == 3 && object.key_index(ordered ? 1 : 0) == "a", "updating a key must not move or duplicate it");
+    failures                      += check(value_last->type() == value_type::number_integer_signed, "value iterator must support decrement");
+    failures                      += check(object.key_index(0) == (ordered ? "z" : "a"), "first key must follow the configured order");
+    failures                      += check(object.key_index(1) == (ordered ? "a" : "m"), "second key must follow the configured order");
+    failures                      += check(object.contains("a", value_type::boolean), "typed lookup must match an existing value");
+    failures                      += check(!object.contains("a", value_type::string), "typed lookup must reject a different type");
+    failures                      += check(!object.contains("missing", value_type::boolean), "typed lookup must reject a missing key");
+    member_or_insert(object, "a")  = false;
+    failures += check(object.size() == 3 && object.key_index(ordered ? 1 : 0) == "a", "updating a key must not move or duplicate it");
     typename Json::object_type same;
-    same["m"]  = "value";
-    same["a"]  = false;
-    same["z"]  = 1;
-    failures  += check(object == same, "object equality must not depend on insertion order");
-    failures  += check(object == Json(same), "object-to-value equality must not depend on insertion order");
-    same["z"]  = 8;
-    failures  += check(!(object == same), "objects with different values must not compare equal");
+    member_or_insert(same, "m")  = "value";
+    member_or_insert(same, "a")  = false;
+    member_or_insert(same, "z")  = 1;
+    failures                    += check(object == same, "object equality must not depend on insertion order");
+    failures                    += check(object == Json(same), "object-to-value equality must not depend on insertion order");
+    member_or_insert(same, "z")  = 8;
+    failures                    += check(!(object == same), "objects with different values must not compare equal");
     if constexpr (requires(typename Json::object_type& obj) { obj.add_key_before_comment("a", "note"); }) {
         failures            += check(object.add_key_before_comment("a", "note"), "existing keys must accept comments");
         failures            += check(!object.add_key_before_comment("missing", "note"), "missing keys must reject comments");
@@ -835,9 +861,9 @@ int check_objects(bool ordered) {
             "serialization must retain multiple key after comments"
         );
         typename Json::object_type comment_source;
-        comment_source["a"]       = false;
-        comment_source["missing"] = 0;
-        comment_source["a"].before_comments().push_back("value note");
+        member_or_insert(comment_source, "a")       = false;
+        member_or_insert(comment_source, "missing") = 0;
+        member_or_insert(comment_source, "a").before_comments().push_back("value note");
         failures += check(comment_source.add_key_after_comment("a", "key note"), "source key comment must be added");
         failures += check(comment_source.add_key_before_comment("missing", "missing note"), "missing key comment must be added to source");
         object.merge_comments(comment_source);
@@ -852,21 +878,21 @@ int check_objects(bool ordered) {
             "merging comments must not add missing keys"
         );
     }
-    auto copy   = object;
-    failures   += check(copy.erase("a") && !copy.contains("a") && object.contains("a"), "copy and erase must be independent");
-    copy["a"]   = true;
-    failures   += check(copy.key_index(ordered ? 2 : 0) == "a", "reinsertion must follow the configured order");
-    copy        = copy;
-    failures   += check(copy.size() == 3 && copy.contains("z"), "self-assignment must preserve entries");
-    auto moved  = std::move(copy);
-    failures   += check(moved.size() == 3 && moved.contains("a") && moved.contains("z"), "moving an object must preserve entries");
+    auto copy                    = object;
+    failures                    += check(copy.erase("a") && !copy.contains("a") && object.contains("a"), "copy and erase must be independent");
+    member_or_insert(copy, "a")  = true;
+    failures                    += check(copy.key_index(ordered ? 2 : 0) == "a", "reinsertion must follow the configured order");
+    copy                         = copy;
+    failures                    += check(copy.size() == 3 && copy.contains("z"), "self-assignment must preserve entries");
+    auto moved                   = std::move(copy);
+    failures                    += check(moved.size() == 3 && moved.contains("a") && moved.contains("z"), "moving an object must preserve entries");
     moved.clear();
     failures += check(moved.empty() && object.size() == 3, "clearing a moved copy must not affect its source");
     failures += check(object.at("new", Json(42)).type() == value_type::number_integer_signed, "fallback lookup must insert the supplied value");
     failures += check(object.contains("new") && dump_text(object.at("new", Json(7)), -1) == "42", "fallback lookup must preserve an existing value");
 
     typename Json::object_type many;
-    for (int i = 0; i < 256; ++i) { many[std::to_string(i)] = i; }
+    for (int i = 0; i < 256; ++i) { member_or_insert(many, std::to_string(i)) = i; }
     for (int i = 0; i < 256; i += 2) { failures += check(many.erase(std::to_string(i)), "existing key must be erased"); }
     for (int i = 0; i < 256; ++i) {
         failures += check(many.contains(std::to_string(i)) == (i % 2 != 0), "lookup must remain correct after repeated insertions and erasures");
@@ -914,7 +940,7 @@ void trigger_abort(std::string_view test) {
         (void)Json(std::string("\xf0")).dump(-1, false);
     } else if (test == "object_utf8") {
         typename Json::object_type object;
-        object[std::string("\xf0")] = 1;
+        member_or_insert(object, std::string("\xf0")) = 1;
         (void)object.dump(-1, true);
     } else if (test == "array_utf8") {
         typename Json::array_type array;
@@ -1005,8 +1031,8 @@ int check_serialization_errors() {
         failures   += check_invalid_ascii_dump(value);
     }
     typename Json::object_type object;
-    object[std::string("\xf0")]  = 1;
-    failures                    += check_invalid_ascii_dump(object);
+    member_or_insert(object, std::string("\xf0"))  = 1;
+    failures                                      += check_invalid_ascii_dump(object);
     typename Json::array_type array;
     array.push_back(Json(42));
     array.push_back(Json(object));
@@ -1016,8 +1042,8 @@ int check_serialization_errors() {
     });
     failures    += check_invalid_ascii_dump(nested);
     object.clear();
-    object["value"]  = std::string("\xe2\x82");
-    failures        += check_invalid_ascii_dump(object);
+    member_or_insert(object, "value")  = std::string("\xe2\x82");
+    failures                          += check_invalid_ascii_dump(object);
     array.clear();
     array.push_back(Json(object));
     failures += check_invalid_ascii_dump(array);
@@ -1117,7 +1143,7 @@ int check_comment_serialization_safety() {
     failures += check(parsed.template get<int>() == 1, "nested terminators must not escape block comments");
 #endif
     typename Json::object_type object;
-    object["key"] = 1;
+    member_or_insert(object, "key") = 1;
     object.set_key_after_comments("key", {"bad */ text"});
     Json                      nested = object;
     typename Json::array_type array;
@@ -1226,8 +1252,8 @@ try {
         {"invalid UTF-8 in string value", "$[\"outer\"][0]", "byte offset 2", "invalid continuation byte", "\\xE2"}
     );
     typename Json::object_type invalid_key;
-    invalid_key[std::string("key\x80", 4)]  = 1;
-    failures                               += check_diagnostic(
+    member_or_insert(invalid_key, std::string("key\x80", 4))  = 1;
+    failures                                                 += check_diagnostic(
         [&] { return diagnostic_dump(invalid_key); },
         {"invalid UTF-8 in object key", R"($["key\x80"])", "byte offset 3", "invalid leading byte"}
     );
@@ -1243,9 +1269,9 @@ try {
     object.set_key_before_comments("key", {std::string("\x80", 1)});
     failures += check_diagnostic([&] { return diagnostic_dump(object); }, {R"($["key"])", "before key comment", "invalid UTF-8"});
     object.set_key_before_comments("key", {});
-    object["key"].set_before_comments({std::string("\x80", 1)});
+    member_or_insert(object, "key").set_before_comments({std::string("\x80", 1)});
     failures += check_diagnostic([&] { return diagnostic_dump(object); }, {R"($["key"])", "before value comment", "invalid UTF-8"});
-    object["key"].clear_before_comments();
+    member_or_insert(object, "key").clear_before_comments();
     object.set_key_after_comments("key", {"bad */ text"});
     failures += check_diagnostic(
         [&] { return diagnostic_dump(object, -1, false, false, true, false); },
@@ -1257,27 +1283,27 @@ try {
 template <typename Json>
 int check_nested_comment_serialization() {
     typename Json::object_type object;
-    object["a"]                         = Json::array({
+    member_or_insert(object, "a")                   = Json::array({
         1,
         Json::object({{"x", "line\n"}}
         )
     });
-    object["a"].before_comments()       = {"v\none", "two"};
-    object["a"].after_comments()        = {"end\none", "two"};
-    object.key_before_comments("a")     = {"key\nfirst", "second"};
-    object.key_after_comments("a")      = {"suffix\nfirst", "second"};
-    Json value                          = object;
-    value.before_comments()             = {"global\none", "two"};
-    constexpr std::string_view expected = "// global\n// one\n// two\n"
-                                          "{\n"
-                                          "  // key\n  // first\n  // second\n"
-                                          "  \"a\" /*\n  * suffix\n  * first\n  * second\n  */  : "
-                                          "/*\n    * v\n    * one\n    * two\n    */ [\n"
-                                          "    1,\n"
-                                          "    {\n      \"x\": \"line\\n\"\n    }\n"
-                                          "  ] // end\n  // one\n  // two\n"
-                                          "}";
-    int                        failures = check(
+    member_or_insert(object, "a").before_comments() = {"v\none", "two"};
+    member_or_insert(object, "a").after_comments()  = {"end\none", "two"};
+    object.key_before_comments("a")                 = {"key\nfirst", "second"};
+    object.key_after_comments("a")                  = {"suffix\nfirst", "second"};
+    Json value                                      = object;
+    value.before_comments()                         = {"global\none", "two"};
+    constexpr std::string_view expected             = "// global\n// one\n// two\n"
+                                                      "{\n"
+                                                      "  // key\n  // first\n  // second\n"
+                                                      "  \"a\" /*\n  * suffix\n  * first\n  * second\n  */  : "
+                                                      "/*\n    * v\n    * one\n    * two\n    */ [\n"
+                                                      "    1,\n"
+                                                      "    {\n      \"x\": \"line\\n\"\n    }\n"
+                                                      "  ] // end\n  // one\n  // two\n"
+                                                      "}";
+    int                        failures             = check(
         dump_text(value, 2, false, false, false) == expected,
         "nested serialization must preserve the exact indentation of multiline comment content"
     );
@@ -1334,7 +1360,7 @@ int check_empty_comment_lines() {
         failures += check(result.before_comments() == expected, "parser must discard edge blanks and retain interior blanks");
     }
     typename Json::object_type object;
-    object["k"] = 1;
+    member_or_insert(object, "k") = 1;
     object.add_key_before_comment("k", "111");
     object.add_key_before_comment("k", "");
     object.add_key_before_comment("k", "333");
@@ -1395,12 +1421,12 @@ int check_block_comment_roundtrip() {
     }
 
     typename Json::object_type object;
-    object["k"] = 1;
+    member_or_insert(object, "k") = 1;
     object.add_key_before_comment("k", "key");
     object.add_key_after_comment("k", "key after ");
-    object["k"].before_comments() = {"note"};
-    object["k"].after_comments()  = {"after "};
-    std::string text              = dump_text(Json(object), -1);
+    member_or_insert(object, "k").before_comments() = {"note"};
+    member_or_insert(object, "k").after_comments()  = {"after "};
+    std::string text                                = dump_text(Json(object), -1);
     for (int i = 0; i < 3; ++i) {
         auto parsed = Json::parse_full(text);
 #ifdef JSONC_NO_EXCEPTION
@@ -1463,6 +1489,7 @@ int check_scientific_number_parsing() {
             const auto& value = parsed;
 #endif
             if (dump_text(value, -1) != dump_text(*reference, -1)) {
+                // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
                 std::fprintf(stderr, "scientific number changed during parsing: %.*s\n", static_cast<int>(input.size()), input.data());
                 ++failures;
             }
@@ -1510,6 +1537,7 @@ int check_float_precision() {
             const auto check_value = [&](const Json& value) {
                 const bool should_preserve = keep_precision && test.high_precision;
                 if (value.is_number_high_precision_float() != should_preserve) {
+                    // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
                     std::fprintf(
                         stderr,
                         "incorrect float representation: %.*s (keep=%d)\n",
@@ -1671,19 +1699,39 @@ int main(int argc, char** argv) {
     diagnostic.clear();
     if (error.category() != sculk::jsonc::error_type::parse_error || error.error_code() != sculk::jsonc::parse_error_code::trailing_input
         || error.message() != "owned diagnostic") {
+        // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
         std::fprintf(stderr, "error accessors must return the category and owned message\n");
         return 1;
     }
 #endif
 #if defined(JSONC_NO_EXCEPTION)
     if (argc == 2) {
-        std::signal(SIGABRT, [](int) { std::_Exit(86); });
-        const std::string_view     test      = argv[1];
+        if (std::signal(SIGABRT, [](int) { std::_Exit(86); }) == SIG_ERR) { return 1; }
+        const std::string_view     test      = std::span(argv, static_cast<std::size_t>(argc)).subspan(1).front();
         constexpr std::string_view prefix    = "--abort-";
         const auto                 separator = test.find('-', prefix.size());
         if (!test.starts_with(prefix) || separator == std::string_view::npos) { return 1; }
         const auto value_type = test.substr(prefix.size(), separator - prefix.size());
         const auto error      = test.substr(separator + 1);
+#if defined(JSONC_TEST_EXPECTED_EXCEPTIONS) && defined(_MSC_VER)
+        if (value_type == "invalid") {
+            sculk::jsonc::ordered_jsonc value(42);
+            if (!fail_allocation_during(
+                    +[](void* context) { static_cast<sculk::jsonc::ordered_jsonc*>(context)->emplace(sculk::jsonc::value_type::object); },
+                    &value
+                )
+                || !value.is_valueless()) {
+                return 1;
+            }
+            if (error == "size") { (void)value.size(); }
+            if (error == "begin") { (void)value.begin(); }
+            if (error == "end") { (void)std::as_const(value).crend(); }
+            if (error == "dump") { return value.dump().has_value() ? 1 : 2; }
+            if (error == "as") { return value.as<std::int64_t>().has_value() ? 1 : 2; }
+            if (error == "clear") { return value.clear().has_value() ? 1 : 2; }
+            return 1;
+        }
+#endif
         if (value_type == "numeric") {
             trigger_numeric_abort(error);
         } else if (value_type == "ordered_json") {
@@ -1701,11 +1749,38 @@ int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
 #endif
-    using json    = sculk::jsonc::ordered_json;
-    int failures  = 0;
-    failures     += check_numeric_conversions();
-    failures     += check_parse_error_codes();
-    failures     += check(
+    using json   = sculk::jsonc::ordered_json;
+    int failures = 0;
+    {
+        json value;
+        failures += check(!value.is_valueless(), "a default value must have an active alternative");
+#ifdef JSONC_USE_EXPECTED
+        failures += check(value.check_valid().has_value(), "check_valid must succeed for a valid value");
+#else
+        value.check_valid();
+#endif
+    }
+#if defined(JSONC_TEST_EXPECTED_EXCEPTIONS) && defined(_MSC_VER)
+    {
+        sculk::jsonc::ordered_jsonc value(42);
+        const bool                  failed = fail_allocation_during(
+            +[](void* context) { static_cast<sculk::jsonc::ordered_jsonc*>(context)->emplace(sculk::jsonc::value_type::object); },
+            &value
+        );
+        failures    += check(failed && value.is_valueless(), "failed emplacement must leave the value valueless");
+        auto result  = value.check_valid();
+        failures    += check(
+            !result && result.error().category() == sculk::jsonc::error_type::invalid_state
+                && result.error().message().find("no active alternative") != std::string::npos,
+            "check_valid must report the expected invalid-state error"
+        );
+        value.emplace(sculk::jsonc::value_type::null);
+        failures += check(!value.is_valueless() && value.check_valid().has_value(), "emplacement must restore a valid value");
+    }
+#endif
+    failures += check_numeric_conversions();
+    failures += check_parse_error_codes();
+    failures += check(
         sculk::jsonc::detail::same_decimal_value("1.0e+9223372036854775807", "1e9223372036854775807")
             && sculk::jsonc::detail::same_decimal_value("0e999999999999999999999", "-0.0e-999999999999999999999"),
         "decimal comparison must handle extreme exponents and zero"
@@ -1871,19 +1946,19 @@ int main(int argc, char** argv) {
     failures += check_string_escaping<sculk::jsonc::ordered_jsonc>();
     failures += check_string_escaping<sculk::jsonc::jsonc>();
     json::object_type object;
-    object["first"]   = 1;
-    object["second"]  = 2;
-    failures         += check(object.erase("first"), "existing key must be reported as removed");
-    failures         += check(!object.erase("missing"), "missing key must not be reported as removed");
-    failures         += check(object.size() == 1 && object.key_index(0) == "second", "removal must preserve remaining order");
-    auto copied       = object;
-    copied["third"]   = 3;
-    failures         += check(object.size() == 1 && copied.key_index(1) == "third", "copied objects must be independent and ordered");
+    member_or_insert(object, "first")   = 1;
+    member_or_insert(object, "second")  = 2;
+    failures                           += check(object.erase("first"), "existing key must be reported as removed");
+    failures                           += check(!object.erase("missing"), "missing key must not be reported as removed");
+    failures                           += check(object.size() == 1 && object.key_index(0) == "second", "removal must preserve remaining order");
+    auto copied                         = object;
+    member_or_insert(copied, "third")   = 3;
+    failures += check(object.size() == 1 && copied.key_index(1) == "third", "copied objects must be independent and ordered");
     copied.clear();
     failures += check(copied.empty() && object.size() == 1, "clearing a copy must not affect its source");
     json::object_type unicode;
-    unicode["\xc3\xa9"]  = 1;
-    failures            += check(
+    member_or_insert(unicode, "\xc3\xa9")  = 1;
+    failures                              += check(
         dump_text(unicode, -1, false, true).find("\xc3\xa9") != std::string::npos,
         "non-ASCII object keys must remain UTF-8 when ensure_ascii is false"
     );

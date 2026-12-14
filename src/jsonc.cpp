@@ -60,6 +60,7 @@ inline size_t copy_string(char* data, size_t length, std::string_view str) {
     if (data != nullptr && length != 0) {
         const size_t copied = (length - 1 < str.size()) ? length - 1 : str.size();
         if (copied != 0) { std::memcpy(data, str.data(), copied); }
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): copied < length.
         data[copied] = '\0';
     }
     return str.size();
@@ -73,6 +74,7 @@ struct ErrorManager {
     void setLastError(std::string_view error) noexcept {
         if (error.size() >= mLastError.size()) { error = "error message exceeds buffer capacity"; }
         if (!error.empty()) { std::memcpy(mLastError.data(), error.data(), error.size()); }
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): oversized errors were replaced above.
         mLastError[error.size()] = '\0';
     }
 
@@ -83,6 +85,7 @@ struct ErrorManager {
         }
         constexpr auto prefix_size = std::tuple_size_v<decltype(mLastError)> - 4;
         std::memcpy(mLastError.data(), error.data(), prefix_size);
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): four bytes remain in mLastError.
         std::memcpy(mLastError.data() + prefix_size, "...", 4);
     }
 
@@ -109,6 +112,7 @@ size_t copy_comments(char* data, size_t length, const std::vector<std::string>& 
     constexpr size_t max_size = (std::numeric_limits<size_t>::max)();
     size_t           required = 0;
     for (size_t i = 0; i < comments.size(); ++i) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): the loop bounds i.
         const size_t comment_size = comments[i].size();
         if (comment_size > max_size - required) {
             ErrorManager::instance().setLastError("comment text exceeds maximum size");
@@ -128,14 +132,18 @@ size_t copy_comments(char* data, size_t length, const std::vector<std::string>& 
         const size_t capacity = length - 1;
         size_t       copied   = 0;
         for (size_t i = 0; i < comments.size() && copied < capacity; ++i) {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): the loop bounds i.
             const auto&  comment      = comments[i];
             const size_t comment_copy = (std::min)(comment.size(), capacity - copied);
             if (comment_copy != 0) {
+                // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): comment_copy fits the remaining output capacity.
                 std::memcpy(data + copied, comment.data(), comment_copy);
                 copied += comment_copy;
             }
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): copied < capacity.
             if (i + 1 < comments.size() && copied < capacity) { data[copied++] = '\n'; }
         }
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): copied <= capacity < length.
         data[copied] = '\0';
     }
     return required;
@@ -168,7 +176,8 @@ size_t copy_result(char* data, size_t length, Result result) {
 template <typename Integer>
 size_t copy_integer(char* data, size_t length, Integer value) {
     std::array<char, 32> buffer{};
-    const auto           result = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the endpoint is one past the buffer.
+    const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
     if (result.ec != std::errc{}) {
         ErrorManager::instance().setLastError("numeric text formatting failed");
         return SIZE_MAX;
@@ -405,6 +414,7 @@ int copy_text_status(size_t* out_length, char* data, size_t length, std::string_
         return JSONC_ERROR_BUFFER_TOO_SMALL;
     }
     if (!text.empty()) { std::memcpy(data, text.data(), text.size()); }
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): length exceeds text.size().
     data[text.size()] = '\0';
     return JSONC_STATUS_OK;
 }
@@ -527,6 +537,7 @@ int set_object_scalar(jsonc_object_t object, const char* key, T&& value) JSONC_T
     }
     const std::string key_copy(key);
     invalidate_dump_cache();
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): object-key subscript inserts absent keys.
     as_object(object)->operator[](key_copy) = std::forward<T>(value);
     return JSONC_STATUS_OK;
 }
@@ -543,6 +554,7 @@ int set_array_scalar(jsonc_array_t array, size_t index, T&& value) JSONC_TRY {
         return JSONC_OUT_OF_RANGE;
     }
     invalidate_dump_cache();
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): index was checked against array size.
     as_array(array)->operator[](index) = std::forward<T>(value);
     return JSONC_STATUS_OK;
 }
@@ -1064,6 +1076,7 @@ int JSONC_CALL jsonc_object_get_or_create_n(jsonc_value_t* out, jsonc_object_t h
     }
     const std::string key_copy(key_view);
     invalidate_dump_cache();
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): object-key subscript inserts the missing key.
     *out = as_handle(&as_object(handle)->operator[](key_copy));
     return JSONC_STATUS_OK;
 }
@@ -1085,6 +1098,7 @@ int JSONC_CALL jsonc_object_set_value_n(jsonc_object_t handle, const char* key, 
     const std::string key_copy(as_byte_range(key, key_length));
     json_type         snapshot = *as_variant(value);
     invalidate_dump_cache();
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): object-key subscript inserts absent keys.
     as_object(handle)->operator[](key_copy) = std::move(snapshot);
     return JSONC_STATUS_OK;
 }
@@ -1103,6 +1117,7 @@ int JSONC_CALL jsonc_object_set_null_n(jsonc_object_t handle, const char* key, s
     }
     const std::string key_copy(as_byte_range(key, key_length));
     invalidate_dump_cache();
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): object-key subscript inserts absent keys.
     as_object(handle)->operator[](key_copy) = json_type{};
     return JSONC_STATUS_OK;
 }
@@ -1183,6 +1198,7 @@ jsonc_object_set_string_n(jsonc_object_t handle, const char* key, size_t key_len
     invalidate_dump_cache();
     const std::string key_copy(as_byte_range(key, key_length));
     const std::string value_copy(as_byte_range(value, value_length));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): object-key subscript inserts absent keys.
     as_object(handle)->operator[](key_copy) = std::string_view(value_copy);
     return JSONC_STATUS_OK;
 }
@@ -1486,6 +1502,7 @@ JSONC_CATCH_STATUS
 
 int JSONC_CALL jsonc_array_get_type(jsonc_array_t handle, size_t index) {
     if (!valid_array_query(handle) || index >= as_array(handle)->size()) { return JSONC_VALUE_TYPE_INVALID; }
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): index was checked against array size.
     return static_cast<int>(as_array(handle)->operator[](index).type());
 }
 
@@ -1498,19 +1515,23 @@ int JSONC_CALL jsonc_array_get_value(jsonc_value_t* out, jsonc_array_t handle, s
         ErrorManager::instance().setLastError("array index is out of range");
         return JSONC_OUT_OF_RANGE;
     }
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): index was checked against array size.
     *out = as_handle(&as_array(handle)->operator[](index));
     return JSONC_STATUS_OK;
 }
 
 bool JSONC_CALL jsonc_array_value_is_any_int_type(jsonc_array_t handle, size_t index) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): short-circuit evaluation checks the index first.
     return valid_array_query(handle) && index < as_array(handle)->size() && as_array(handle)->operator[](index).is_number_integer();
 }
 
 bool JSONC_CALL jsonc_array_value_is_any_float_type(jsonc_array_t handle, size_t index) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): short-circuit evaluation checks the index first.
     return valid_array_query(handle) && index < as_array(handle)->size() && as_array(handle)->operator[](index).is_number_float();
 }
 
 bool JSONC_CALL jsonc_array_value_is_any_number_type(jsonc_array_t handle, size_t index) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): short-circuit evaluation checks the index first.
     return valid_array_query(handle) && index < as_array(handle)->size() && as_array(handle)->operator[](index).is_number();
 }
 
@@ -1621,6 +1642,7 @@ int JSONC_CALL jsonc_array_set_string_n(jsonc_array_t handle, size_t index, cons
     }
     invalidate_dump_cache();
     const std::string value_copy(as_byte_range(value, value_length));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): index was checked against array size.
     as_array(handle)->operator[](index) = std::string_view(value_copy);
     return JSONC_STATUS_OK;
 }
@@ -1772,6 +1794,7 @@ int JSONC_CALL jsonc_array_iterator_value(jsonc_value_t* out, jsonc_array_iterat
         ErrorManager::instance().setLastError("array iterator is at end");
         return JSONC_OUT_OF_RANGE;
     }
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): iterator validity checks index against array size.
     *out = as_handle(&iterator->array->operator[](iterator->index));
     return JSONC_STATUS_OK;
 }
@@ -1870,6 +1893,39 @@ int JSONC_CALL jsonc_array_equals(bool* out, jsonc_array_t lhs, jsonc_array_t rh
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
     *out = (*as_array(lhs)) == (*as_array(rhs));
+    return JSONC_STATUS_OK;
+}
+JSONC_CATCH_STATUS
+
+int JSONC_CALL jsonc_value_clone(jsonc_value_t* out, jsonc_value_t handle) JSONC_TRY {
+    if (out == nullptr || handle == nullptr) {
+        ErrorManager::instance().setLastError("invalid output or value");
+        return JSONC_ERROR_INVALID_ARGUMENT;
+    }
+    auto* copy = new json_type(*as_variant(handle));
+    *out       = as_handle(copy);
+    return JSONC_STATUS_OK;
+}
+JSONC_CATCH_STATUS
+
+int JSONC_CALL jsonc_object_clone(jsonc_object_t* out, jsonc_object_t handle) JSONC_TRY {
+    if (out == nullptr || handle == nullptr) {
+        ErrorManager::instance().setLastError("invalid output or object");
+        return JSONC_ERROR_INVALID_ARGUMENT;
+    }
+    auto* copy = new object_type(*as_object(handle));
+    *out       = as_handle(copy);
+    return JSONC_STATUS_OK;
+}
+JSONC_CATCH_STATUS
+
+int JSONC_CALL jsonc_array_clone(jsonc_array_t* out, jsonc_array_t handle) JSONC_TRY {
+    if (out == nullptr || handle == nullptr) {
+        ErrorManager::instance().setLastError("invalid output or array");
+        return JSONC_ERROR_INVALID_ARGUMENT;
+    }
+    auto* copy = new array_type(*as_array(handle));
+    *out       = as_handle(copy);
     return JSONC_STATUS_OK;
 }
 JSONC_CATCH_STATUS

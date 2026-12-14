@@ -49,6 +49,7 @@ struct range_only {
 
 void check(bool valid, const char* name) {
     if (!valid) {
+        // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
         std::fprintf(stderr, "%s\n", name);
         ++failures;
     }
@@ -170,7 +171,7 @@ int check_numeric_conversions() {
     const auto fallback = array.get<range_only>();
     check(
         fallback && fallback->values.size() == 2
-            && fallback->values[1]
+            && fallback->values.at(1)
                    == json::object({
                        {"a", 2}
     }),
