@@ -12,6 +12,7 @@
 #include "type.hpp"
 #include <algorithm>
 #include <climits>
+#include <iterator>
 #include <limits>
 #include <ranges>
 
@@ -174,7 +175,7 @@ inline void basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
-inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::dump(
+inline JSONC_SERIALIZATION_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_object::dump(
     int  indent,
     bool ensure_ascii,
     bool ignore_comments,
@@ -832,7 +833,7 @@ basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::back
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
-inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::dump(
+inline JSONC_SERIALIZATION_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::basic_array::dump(
     int  indent,
     bool ensure_ascii,
     bool ignore_comments,
@@ -1348,58 +1349,235 @@ inline JSONC_RESULT(bool) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncN
     JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an array, but is {}", type_name()));
 }
 
-template <typename T>
-    requires(std::is_arithmetic_v<T> && !std::same_as<T, bool>)
-constexpr T truncate_high_precision_number(std::string_view num_str) {
-    T value{};
-    if constexpr (std::is_floating_point_v<T>) {
-        long double parsed{};
-        if (parse_float_compat(num_str, parsed)) { return static_cast<T>(parsed); }
-    } else {
-        auto [ptr, ec] = std::from_chars(num_str.data(), num_str.data() + num_str.size(), value);
-        if (ec == std::errc{} && ptr == num_str.data() + num_str.size()) { return value; }
+// Decimal order and significand comparisons retain every input digit. In particular,
+// rounding a textual boundary through long double before checking it is not safe.
+struct numeric_decimal {
+    std::string  digits;
+    std::int64_t order    = 0;
+    bool         negative = false;
+
+    explicit numeric_decimal(std::string_view text) {
+        negative = text.starts_with('-');
+        if (negative) { text.remove_prefix(1); }
+        const auto   exponent_pos = text.find_first_of("eE");
+        const auto   mantissa     = text.substr(0, exponent_pos);
+        std::int64_t point        = 0;
+        bool         fractional   = false;
+        for (const char ch : mantissa) {
+            if (ch == '.') {
+                fractional = true;
+            } else {
+                digits.push_back(ch);
+                if (!fractional) { ++point; }
+            }
+        }
+        std::int64_t exponent = 0;
+        if (exponent_pos != std::string_view::npos) {
+            auto       suffix = text.substr(exponent_pos + 1);
+            const bool minus  = suffix.starts_with('-');
+            if (minus || suffix.starts_with('+')) { suffix.remove_prefix(1); }
+            const auto cap =
+                static_cast<std::int64_t>(std::min<std::size_t>(text.size(), static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max() / 4)))
+                + std::numeric_limits<long double>::max_exponent + 1024;
+            for (const char ch : suffix) {
+                const auto digit = ch - '0';
+                exponent         = exponent > (cap - digit) / 10 ? cap : exponent * 10 + digit;
+            }
+            if (minus) { exponent = -exponent; }
+        }
+        const auto first = digits.find_first_not_of('0');
+        if (first == std::string::npos) {
+            digits.clear();
+            return;
+        }
+        order = exponent + point - static_cast<std::int64_t>(first);
+        digits.erase(0, first);
+        digits.erase(digits.find_last_not_of('0') + 1);
     }
-    return num_str.starts_with('-') ? std::numeric_limits<T>::lowest() : std::numeric_limits<T>::max();
+};
+
+inline int compare_numeric_magnitude(const numeric_decimal& lhs, const numeric_decimal& rhs) {
+    if (lhs.digits.empty() || rhs.digits.empty()) { return lhs.digits.empty() ? (rhs.digits.empty() ? 0 : -1) : 1; }
+    if (lhs.order != rhs.order) { return lhs.order < rhs.order ? -1 : 1; }
+    const auto count = std::max(lhs.digits.size(), rhs.digits.size());
+    for (std::size_t i = 0; i < count; ++i) {
+        const char left  = i < lhs.digits.size() ? lhs.digits[i] : '0';
+        const char right = i < rhs.digits.size() ? rhs.digits[i] : '0';
+        if (left != right) { return left < right ? -1 : 1; }
+    }
+    return 0;
 }
 
+template <typename T>
+std::string numeric_integer_text(T value) {
+    char       buffer[std::numeric_limits<T>::digits10 + 4]{};
+    const auto result = std::to_chars(std::begin(buffer), std::end(buffer), value);
+    return std::string(buffer, result.ptr);
+}
+
+template <typename T>
+const numeric_decimal& numeric_float_max() {
+    static const numeric_decimal bound = [] {
+        // max = (radix^digits - 1) * radix^(max_exponent - digits).
+        std::string digits   = "1";
+        const auto  multiply = [&] {
+            unsigned carry = 0;
+            for (auto& digit : std::views::reverse(digits)) {
+                const unsigned value = static_cast<unsigned>(digit - '0') * std::numeric_limits<T>::radix + carry;
+                digit                = static_cast<char>('0' + value % 10);
+                carry                = value / 10;
+            }
+            while (carry) {
+                digits.insert(digits.begin(), static_cast<char>('0' + carry % 10));
+                carry /= 10;
+            }
+        };
+        for (int i = 0; i < std::numeric_limits<T>::digits; ++i) { multiply(); }
+        for (auto& digit : std::views::reverse(digits)) {
+            if (digit != '0') {
+                --digit;
+                break;
+            }
+            digit = '9';
+        }
+        for (int i = std::numeric_limits<T>::digits; i < std::numeric_limits<T>::max_exponent; ++i) { multiply(); }
+        return numeric_decimal(digits);
+    }();
+    return bound;
+}
+
+template <typename T>
+JSONC_RESULT(T) checked_numeric_text(std::string_view text) {
+    const numeric_decimal number(text);
+    if constexpr (std::same_as<T, bool>) {
+        return !number.digits.empty();
+    } else if constexpr (std::is_integral_v<T>) {
+        const numeric_decimal bound(
+            numeric_integer_text(number.negative && std::is_signed_v<T> ? std::numeric_limits<T>::lowest() : std::numeric_limits<T>::max())
+        );
+        if ((!std::is_signed_v<T> && number.negative && !number.digits.empty()) || compare_numeric_magnitude(number, bound) > 0) {
+            JSONC_DETAIL_OUT_OF_RANGE("numeric conversion: value is outside the destination integer range");
+        }
+        using Unsigned     = std::make_unsigned_t<T>;
+        Unsigned magnitude = 0;
+        if (!number.digits.empty()) {
+            for (std::int64_t i = 0; i < number.order; ++i) {
+                const auto digit = static_cast<std::size_t>(i) < number.digits.size() ? number.digits[static_cast<std::size_t>(i)] - '0' : 0;
+                magnitude        = static_cast<Unsigned>(magnitude * 10 + digit);
+            }
+        }
+        if constexpr (std::is_signed_v<T>) {
+            if (number.negative && magnitude != 0) { return static_cast<T>(-static_cast<T>(magnitude - 1) - 1); }
+        }
+        return static_cast<T>(magnitude);
+    } else {
+        if (compare_numeric_magnitude(number, numeric_float_max<T>()) > 0) {
+            JSONC_DETAIL_OUT_OF_RANGE("numeric conversion: value is outside the destination floating-point range");
+        }
+        T value{};
+#if defined(__APPLE__)
+        if constexpr (std::same_as<T, long double>) {
+            if (parse_float_compat(text, value)) { return value; }
+            // Validated text inside the finite range can fail here only on underflow.
+            return number.negative ? -T{0} : T{0};
+        } else
+#endif
+        {
+            const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+            if (result.ec == std::errc{} && result.ptr == text.data() + text.size()) { return value; }
+            if (result.ec == std::errc::result_out_of_range) { return number.negative ? -T{0} : T{0}; }
+        }
+        JSONC_DETAIL_OUT_OF_RANGE("numeric conversion: floating-point text cannot be converted");
+    }
+}
+
+template <typename T, typename Source>
+constexpr JSONC_RESULT(T) checked_numeric_value(Source value) {
+    if constexpr (std::same_as<T, Source>) {
+        return value;
+    } else if constexpr (std::same_as<Source, bool>) {
+        return static_cast<T>(value);
+    } else if constexpr (std::is_integral_v<Source>) {
+        if constexpr (std::same_as<T, bool>) {
+            return value != 0;
+        } else if constexpr (std::is_integral_v<T>) {
+            if constexpr (std::is_signed_v<Source> && !std::is_signed_v<T>) {
+                if (value < 0) { JSONC_DETAIL_OUT_OF_RANGE("numeric conversion: negative value cannot convert to unsigned"); }
+            }
+            if constexpr (std::numeric_limits<T>::digits < std::numeric_limits<Source>::digits) {
+                if (value > static_cast<Source>(std::numeric_limits<T>::max())) {
+                    JSONC_DETAIL_OUT_OF_RANGE("numeric conversion: value is outside the destination integer range");
+                }
+                if constexpr (std::is_signed_v<T> && std::is_signed_v<Source>) {
+                    if (value < static_cast<Source>(std::numeric_limits<T>::lowest())) {
+                        JSONC_DETAIL_OUT_OF_RANGE("numeric conversion: value is outside the destination integer range");
+                    }
+                }
+            }
+            return static_cast<T>(value);
+        } else {
+            // Every standard floating type covers the range of the stored 64-bit integers.
+            return static_cast<T>(value);
+        }
+    } else {
+        if (!std::isfinite(value)) { JSONC_DETAIL_OUT_OF_RANGE("numeric conversion: non-finite value cannot be converted"); }
+        if constexpr (std::same_as<T, bool>) {
+            return value != 0;
+        } else if constexpr (std::is_integral_v<T>) {
+            const auto low  = static_cast<Source>(std::numeric_limits<T>::lowest());
+            const auto high = static_cast<Source>(std::numeric_limits<T>::max());
+            bool       too_high;
+            if constexpr (std::numeric_limits<T>::digits > std::numeric_limits<Source>::digits) {
+                // The rounded upper bound is one past max; never cast that value.
+                too_high = value >= high;
+            } else {
+                too_high = value > high;
+            }
+            if (value < low || too_high) { JSONC_DETAIL_OUT_OF_RANGE("numeric conversion: value is outside the destination integer range"); }
+            return static_cast<T>(value);
+        } else {
+            if constexpr (
+                std::numeric_limits<T>::max_exponent < std::numeric_limits<Source>::max_exponent
+                || (std::numeric_limits<T>::max_exponent == std::numeric_limits<Source>::max_exponent
+                    && std::numeric_limits<T>::digits < std::numeric_limits<Source>::digits)
+            ) {
+                if (value > static_cast<Source>(std::numeric_limits<T>::max()) || value < -static_cast<Source>(std::numeric_limits<T>::max())) {
+                    JSONC_DETAIL_OUT_OF_RANGE("numeric conversion: value is outside the destination floating-point range");
+                }
+            }
+            return static_cast<T>(value);
+        }
+    }
+}
+
+template <typename T, typename Json, typename Storage>
+constexpr JSONC_RESULT(T) checked_numeric_storage(const Storage& storage) {
+    return std::visit(
+        [](const auto& val) -> JSONC_RESULT(T) {
+            using Type = std::decay_t<decltype(val)>;
+            if constexpr (std::is_arithmetic_v<Type>) {
+                return checked_numeric_value<T>(val);
+            } else if constexpr (std::same_as<Type, basic_big_integer> || std::same_as<Type, basic_high_precision_float>) {
+                return checked_numeric_text<T>(val.text());
+            } else {
+                JSONC_DETAIL_TYPE_ERROR((diagnostic_conversion_error<T, Json>("get<T>() conversion", diagnostic_type_name<Type, Json>())));
+            }
+        },
+        storage
+    );
+}
+
+#ifndef JSONC_USE_EXPECTED
 template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 template <typename T>
     requires std::is_arithmetic_v<T>
 inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::operator T() const {
-    return std::visit(
-        [](const auto& val) -> T {
-            using Type = std::decay_t<decltype(val)>;
-            if constexpr (std::is_convertible_v<Type, T>) {
-                return static_cast<T>(val);
-            } else if constexpr (std::same_as<Type, basic_big_integer>) {
-                if constexpr (std::same_as<T, bool>) {
-                    return val.text() != "0";
-                } else {
-                    return truncate_high_precision_number<T>(val.text());
-                }
-            } else if constexpr (std::same_as<Type, basic_high_precision_float>) {
-                if constexpr (std::same_as<T, bool>) {
-                    return val.text() != "0";
-                } else {
-                    return static_cast<T>(truncate_high_precision_number<long double>(val.text()));
-                }
-            } else {
-#ifdef JSONC_NO_EXCEPTION
-                std::abort();
-#else
-                JSONC_DETAIL_TYPE_ERROR(
-                    (diagnostic_conversion_error<T, basic_jsonc>("numeric conversion", diagnostic_type_name<Type, basic_jsonc>()))
-                );
-#endif
-            }
-        },
-        storage_
-    );
+    return checked_numeric_storage<T, basic_jsonc>(storage_);
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 template <typename T>
-    requires std::is_convertible_v<T, std::string>
+    requires(!is_basic_jsonc_specialization<T> && std::is_convertible_v<T, std::string>)
 inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::operator T() const {
     if (auto* storage = std::get_if<std::string>(&storage_)) { return *storage; }
 #ifdef JSONC_NO_EXCEPTION
@@ -1411,6 +1589,7 @@ inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 template <is_array_like T>
+    requires(!is_basic_jsonc_specialization<T>)
 inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::operator T() const {
     if (auto* storage = std::get_if<basic_array>(&storage_)) { return T(storage->begin(), storage->end()); }
 #ifdef JSONC_NO_EXCEPTION
@@ -1422,6 +1601,7 @@ inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 template <is_object_like T>
+    requires(!is_basic_jsonc_specialization<T>)
 inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::operator T() const {
     if (auto* storage = std::get_if<basic_object>(&storage_)) { return T(storage->begin(), storage->end()); }
 #ifdef JSONC_NO_EXCEPTION
@@ -1430,16 +1610,17 @@ inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::
     JSONC_DETAIL_TYPE_ERROR((diagnostic_conversion_error<T, basic_jsonc>("object conversion", type_name())));
 #endif
 }
+#endif // JSONC_USE_EXPECTED
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 template <bool IsOrdered, bool AllowComments, bool NodeMap>
 [[nodiscard]] inline constexpr basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::
-operator basic_jsonc<IsOrdered, AllowComments, NodeMap>() {
-    return basic_jsonc<IsOrdered, AllowComments, NodeMap>(std::as_const(*this));
+operator basic_jsonc<IsOrdered, AllowComments, NodeMap>() const {
+    return basic_jsonc<IsOrdered, AllowComments, NodeMap>(*this);
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
-inline JSONC_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::dump(
+inline JSONC_SERIALIZATION_RESULT(std::string) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::dump(
     int  indent,
     bool ensure_ascii,
     bool ignore_comments,
@@ -1626,31 +1807,7 @@ template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 template <typename T>
     requires std::is_arithmetic_v<T>
 inline JSONC_RESULT(T) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::get() const {
-    return std::visit(
-        [](const auto& val) -> JSONC_RESULT(T) {
-            using Type = std::decay_t<decltype(val)>;
-            if constexpr (std::is_convertible_v<Type, T>) {
-                return static_cast<T>(val);
-            } else if constexpr (std::same_as<Type, basic_big_integer>) {
-                if constexpr (std::same_as<T, bool>) {
-                    return val.text() != "0";
-                } else {
-                    return truncate_high_precision_number<T>(val.text());
-                }
-            } else if constexpr (std::same_as<Type, basic_high_precision_float>) {
-                if constexpr (std::same_as<T, bool>) {
-                    return val.text() != "0";
-                } else {
-                    return static_cast<T>(truncate_high_precision_number<long double>(val.text()));
-                }
-            } else {
-                JSONC_DETAIL_TYPE_ERROR(
-                    (diagnostic_conversion_error<T, basic_jsonc>("get<T>() conversion", diagnostic_type_name<Type, basic_jsonc>()))
-                );
-            }
-        },
-        storage_
-    );
+    return checked_numeric_storage<T, basic_jsonc>(storage_);
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
@@ -1664,14 +1821,67 @@ inline JSONC_RESULT(T) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNode
 template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 template <is_array_like T>
 inline JSONC_RESULT(T) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::get() const {
-    if (auto* storage = std::get_if<basic_array>(&storage_)) { return T(storage->begin(), storage->end()); }
+    if (auto* storage = std::get_if<basic_array>(&storage_)) {
+#ifdef JSONC_USE_EXPECTED
+        if constexpr (requires { typename T::value_type; }) {
+            using Element         = typename T::value_type;
+            using ElementIterator = std::move_iterator<typename std::vector<Element>::iterator>;
+            if constexpr (
+                std::is_constructible_v<T, ElementIterator, ElementIterator>
+                && (is_basic_jsonc_specialization<Element> || requires(const basic_jsonc& value) { value.template get<Element>(); })
+            ) {
+                std::vector<Element> elements;
+                for (const auto& value : *storage) {
+                    if constexpr (is_basic_jsonc_specialization<Element>) {
+                        elements.push_back(value);
+                    } else {
+                        auto converted = value.template get<Element>();
+                        if (!converted) { return std::unexpected(std::move(converted.error())); }
+                        elements.push_back(std::move(*converted));
+                    }
+                }
+                return T(std::make_move_iterator(elements.begin()), std::make_move_iterator(elements.end()));
+            } else {
+                return T(storage->begin(), storage->end());
+            }
+        } else
+#endif
+        {
+            return T(storage->begin(), storage->end());
+        }
+    }
     JSONC_DETAIL_TYPE_ERROR((diagnostic_conversion_error<T, basic_jsonc>("get<T>() conversion", type_name())));
 }
 
 template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
 template <is_object_like T>
 inline JSONC_RESULT(T) basic_jsonc<JsoncIsOrdered, JsoncAllowComments, JsoncNodeMap>::get() const {
-    if (auto* storage = std::get_if<basic_object>(&storage_)) { return T(storage->begin(), storage->end()); }
+    if (auto* storage = std::get_if<basic_object>(&storage_)) {
+#ifdef JSONC_USE_EXPECTED
+        using Key           = typename T::key_type;
+        using Mapped        = typename T::mapped_type;
+        using EntryIterator = std::move_iterator<typename std::vector<std::pair<Key, Mapped>>::iterator>;
+        if constexpr (
+            std::is_constructible_v<T, EntryIterator, EntryIterator>
+            && (is_basic_jsonc_specialization<Mapped> || requires(const basic_jsonc& value) { value.template get<Mapped>(); })
+        ) {
+            std::vector<std::pair<Key, Mapped>> elements;
+            for (const auto& [key, value] : *storage) {
+                if constexpr (is_basic_jsonc_specialization<Mapped>) {
+                    elements.emplace_back(key, value);
+                } else {
+                    auto converted = value.template get<Mapped>();
+                    if (!converted) { return std::unexpected(std::move(converted.error())); }
+                    elements.emplace_back(key, std::move(*converted));
+                }
+            }
+            return T(std::make_move_iterator(elements.begin()), std::make_move_iterator(elements.end()));
+        } else
+#endif
+        {
+            return T(storage->begin(), storage->end());
+        }
+    }
     JSONC_DETAIL_TYPE_ERROR((diagnostic_conversion_error<T, basic_jsonc>("get<T>() conversion", type_name())));
 }
 
@@ -2540,6 +2750,7 @@ inline JSONC_PARSE_RESULT(
 #endif
     if (!content.empty()) {
         JSONC_DETAIL_PARSE_ERROR_AT(
+            trailing_input,
             context,
             content,
             std::format("unexpected trailing input; expected end of input, found {}", diagnostic_token(content))

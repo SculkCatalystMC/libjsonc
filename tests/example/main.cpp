@@ -49,9 +49,13 @@ int main() {
         std::cerr << new_map_items.error().message() << '\n';
         return 1;
     }
-    std::map<std::string, int> map      = json["new_map"]->get();
-    auto                       vec      = *json["new_vec"]->get().get<std::vector<int>>();
-    auto                       rendered = json.dump();
+    auto map = new_map.get<std::map<std::string, int>>();
+    auto vec = json["new_vec"]->get().get<std::vector<int>>();
+    if (!map || !vec) {
+        std::cerr << (!map ? map.error().message() : vec.error().message()) << '\n';
+        return 1;
+    }
+    auto rendered = json.dump();
     if (!rendered) {
         std::cerr << rendered.error().message() << '\n';
         return 1;
@@ -59,8 +63,7 @@ int main() {
     JSONC_PRINTLN("{}", *rendered);
     JSONC_PRINTLN("{}", "map");
     JSONC_PRINTLN("{}", "vec");
-    const auto& vec_value = json["new_vec"];
-    for (int val : vec_value->get()) { JSONC_PRINTLN("{}", val); }
+    for (int val : *vec) { JSONC_PRINTLN("{}", val); }
     for (auto&& [k, v] : *new_map_items) {
         int mapped_value = *v.template get<int>();
         JSONC_PRINTLN("{}: {}", k, mapped_value);

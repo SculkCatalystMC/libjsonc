@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [2.1.0]
+
+### Breaking changes
+
+- Replace C++ expected errors with independent generic, parse, and serialization error information and stable detailed error codes.
+- Check numeric conversions for invalid values and range errors, and disable implicit value conversions in expected mode.
+- Redesign the C API around status codes, output parameters, non-mutating reads, and explicit value creation.
+- Update the C++ ABI namespace to `abi_v2_1_0`. Recompile C and C++ consumers.
+
 ## [2.0.2]
 
 ### Fixes and improvements

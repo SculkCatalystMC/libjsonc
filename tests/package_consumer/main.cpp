@@ -19,9 +19,9 @@ int main() {
     if (value.size() != 1) return 1;
 #endif
 #ifdef JSONC_TEST_C_API
-    auto parsed = jsonc_parse_content("{\"value\":1}", false);
-    if (parsed == nullptr) return 1;
-    jsonc_free_type_variant(parsed);
+    jsonc_value_t parsed = nullptr;
+    if (jsonc_parse_content(&parsed, "{\"value\":1}", false) != JSONC_STATUS_OK || parsed == nullptr) return 1;
+    jsonc_free_value(parsed);
 #endif
     return 0;
 }

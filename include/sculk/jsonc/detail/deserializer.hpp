@@ -152,7 +152,9 @@ namespace {
  * @note Unterminated block comments and invalid input report a parse error.
  */
 inline JSONC_PARSE_RESULT(std::string_view) extract_comment(std::string_view& s, const parse_context& context) {
-    if (s.empty()) { JSONC_DETAIL_PARSE_ERROR_AT(context, s, "expected '*' or '/' after '/' to start a comment; found end of input"); }
+    if (s.empty()) {
+        JSONC_DETAIL_PARSE_ERROR_AT(invalid_comment, context, s, "expected '*' or '/' after '/' to start a comment; found end of input");
+    }
     std::size_t      i = 0;
     std::string_view result;
     switch (s[i++]) {
@@ -161,9 +163,11 @@ inline JSONC_PARSE_RESULT(std::string_view) extract_comment(std::string_view& s,
             switch (s[i++]) {
             case static_cast<char>(std::char_traits<char>::eof()):
             case '\0':
-                JSONC_DETAIL_PARSE_ERROR_AT(context, s.substr(i - 1), "unexpected end marker in block comment; expected '*/'");
+                JSONC_DETAIL_PARSE_ERROR_AT(unexpected_end_marker, context, s.substr(i - 1), "unexpected end marker in block comment; expected '*/'");
             case '*': {
-                if (i == s.size()) { JSONC_DETAIL_PARSE_ERROR_AT(context, s.substr(i), "unterminated block comment; expected '*/'"); }
+                if (i == s.size()) {
+                    JSONC_DETAIL_PARSE_ERROR_AT(unterminated_comment, context, s.substr(i), "unterminated block comment; expected '*/'");
+                }
                 switch (s[i]) {
                 case '/':
                     result = s.substr(1, i - 2);
@@ -178,14 +182,14 @@ inline JSONC_PARSE_RESULT(std::string_view) extract_comment(std::string_view& s,
                 continue;
             }
         }
-        JSONC_DETAIL_PARSE_ERROR_AT(context, s.substr(i), "unterminated block comment; expected '*/'");
+        JSONC_DETAIL_PARSE_ERROR_AT(unterminated_comment, context, s.substr(i), "unterminated block comment; expected '*/'");
     }
     case '/': {
         while (i < s.size()) {
             switch (s[i++]) {
             case static_cast<char>(std::char_traits<char>::eof()):
             case '\0':
-                JSONC_DETAIL_PARSE_ERROR_AT(context, s.substr(i - 1), "unexpected end marker in line comment");
+                JSONC_DETAIL_PARSE_ERROR_AT(unexpected_end_marker, context, s.substr(i - 1), "unexpected end marker in line comment");
             case '\r':
             case '\n': {
                 result = s.substr(1, i - 2);
@@ -208,7 +212,7 @@ inline JSONC_PARSE_RESULT(std::string_view) extract_comment(std::string_view& s,
             switch (s[i++]) {
             case static_cast<char>(std::char_traits<char>::eof()):
             case '\0':
-                JSONC_DETAIL_PARSE_ERROR_AT(context, s.substr(i - 1), "unexpected end marker after '/'");
+                JSONC_DETAIL_PARSE_ERROR_AT(unexpected_end_marker, context, s.substr(i - 1), "unexpected end marker after '/'");
             default:
                 break;
             }
@@ -216,7 +220,12 @@ inline JSONC_PARSE_RESULT(std::string_view) extract_comment(std::string_view& s,
         break;
     }
     }
-    JSONC_DETAIL_PARSE_ERROR_AT(context, s, std::format("expected '*' or '/' after '/' to start a comment; found {}", diagnostic_token(s)));
+    JSONC_DETAIL_PARSE_ERROR_AT(
+        invalid_comment,
+        context,
+        s,
+        std::format("expected '*' or '/' after '/' to start a comment; found {}", diagnostic_token(s))
+    );
 }
 
 /// Advance @p s past leading characters recognized by std::isspace.
@@ -285,7 +294,12 @@ inline JSONC_PARSE_RESULT(
             if (!ignore_comments) { parse_comments(text, comments); }
         } else {
             if (!ignore_comments) {
-                JSONC_DETAIL_PARSE_ERROR_AT(context, start, "comments are not allowed; enable ignore_comments or use a JSONC value type");
+                JSONC_DETAIL_PARSE_ERROR_AT(
+                    comments_not_allowed,
+                    context,
+                    start,
+                    "comments are not allowed; enable ignore_comments or use a JSONC value type"
+                );
             }
         }
         skip_spaces(s);
@@ -326,7 +340,12 @@ inline JSONC_PARSE_RESULT(
             if (!ignore_comments) { parse_comments(text, comments); }
         } else {
             if (!ignore_comments) {
-                JSONC_DETAIL_PARSE_ERROR_AT(context, start, "comments are not allowed; enable ignore_comments or use a JSONC value type");
+                JSONC_DETAIL_PARSE_ERROR_AT(
+                    comments_not_allowed,
+                    context,
+                    start,
+                    "comments are not allowed; enable ignore_comments or use a JSONC value type"
+                );
             }
         }
     }
@@ -450,7 +469,7 @@ inline JSONC_PARSE_RESULT(
         }
         return result;
     }
-    JSONC_DETAIL_PARSE_ERROR(context.literal_error(str, "null"));
+    JSONC_DETAIL_PARSE_ERROR(invalid_literal, context.literal_error(str, "null"));
 }
 
 /// Parse the boolean prefix selected by Value from @p str and consume following comments.
@@ -486,7 +505,7 @@ inline JSONC_PARSE_RESULT(
             return result;
         }
     }
-    JSONC_DETAIL_PARSE_ERROR(context.literal_error(str, Value ? "true" : "false"));
+    JSONC_DETAIL_PARSE_ERROR(invalid_literal, context.literal_error(str, Value ? "true" : "false"));
 }
 
 /**
@@ -565,7 +584,9 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A, N>) parse_number(
     bool                        is_scientific{false};
     [[maybe_unused]] const auto start   = str;
     auto                        num_str = extract_jsonc_number(str, is_int, is_negative, is_scientific);
-    if (num_str.empty()) { JSONC_DETAIL_PARSE_ERROR_AT(context, str.starts_with('-') ? str.substr(1) : str, "invalid number; expected a digit"); }
+    if (num_str.empty()) {
+        JSONC_DETAIL_PARSE_ERROR_AT(invalid_number, context, str.starts_with('-') ? str.substr(1) : str, "invalid number; expected a digit");
+    }
 
     basic_jsonc<B, A, N> result{};
 
@@ -575,7 +596,7 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A, N>) parse_number(
             auto [ptr, ec] = std::from_chars(num_str.data(), num_str.data() + num_str.size(), res);
             if (ec != std::errc() || ptr != num_str.data() + num_str.size()) {
                 auto big_integer = basic_big_integer::from_text(num_str);
-                if (!big_integer) { JSONC_DETAIL_PARSE_ERROR_AT(context, start, "invalid big integer"); }
+                if (!big_integer) { JSONC_DETAIL_PARSE_ERROR_AT(invalid_number, context, start, "invalid big integer"); }
                 result = std::move(*big_integer);
             } else {
                 result = res;
@@ -585,7 +606,7 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A, N>) parse_number(
             auto [ptr, ec] = std::from_chars(num_str.data(), num_str.data() + num_str.size(), res);
             if (ec != std::errc() || ptr != num_str.data() + num_str.size()) {
                 auto big_integer = basic_big_integer::from_text(num_str);
-                if (!big_integer) { JSONC_DETAIL_PARSE_ERROR_AT(context, start, "invalid big integer"); }
+                if (!big_integer) { JSONC_DETAIL_PARSE_ERROR_AT(invalid_number, context, start, "invalid big integer"); }
                 result = std::move(*big_integer);
             } else {
                 result = res;
@@ -595,7 +616,7 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A, N>) parse_number(
         long double res{};
         if (!parse_float_compat(num_str, res) || (float_keep_precision && !float_roundtrips(num_str, res))) {
             auto high_precision_float = basic_high_precision_float::from_text(num_str);
-            if (!high_precision_float) { JSONC_DETAIL_PARSE_ERROR_AT(context, start, "invalid high-precision float"); }
+            if (!high_precision_float) { JSONC_DETAIL_PARSE_ERROR_AT(invalid_number, context, start, "invalid high-precision float"); }
             result = std::move(*high_precision_float);
         } else {
             result = res;
@@ -625,6 +646,7 @@ inline JSONC_PARSE_RESULT(int) get_codepoint(std::string_view& s, const parse_co
             codepoint += static_cast<int>((static_cast<std::uint32_t>(current) - 0x57u) << factor);
         } else {
             JSONC_DETAIL_PARSE_ERROR_AT(
+                invalid_unicode_escape,
                 context,
                 position,
                 std::format("expected four hexadecimal digits after '\\u'; found {}", diagnostic_token(position))
@@ -671,11 +693,13 @@ inline JSONC_PARSE_RESULT(
         }
         case '\\': {
             [[maybe_unused]] const auto escape_position = str;
-            if (str.empty()) { JSONC_DETAIL_PARSE_ERROR_AT(context, str, "unterminated string escape; expected a character after '\\'"); }
+            if (str.empty()) {
+                JSONC_DETAIL_PARSE_ERROR_AT(invalid_escape, context, str, "unterminated string escape; expected a character after '\\'");
+            }
             switch (get_current_char(str)) {
             case '\r':
             case '\n': {
-                JSONC_DETAIL_PARSE_ERROR_AT(context, escape_position, "unexpected line break after escape character in string");
+                JSONC_DETAIL_PARSE_ERROR_AT(invalid_escape, context, escape_position, "unexpected line break after escape character in string");
             }
             case '\"': {
                 res.push_back('\"');
@@ -756,17 +780,28 @@ inline JSONC_PARSE_RESULT(
                             );
                         } else {
                             JSONC_DETAIL_PARSE_ERROR_AT(
+                                invalid_surrogate,
                                 context,
                                 surrogate_position,
                                 "expected a low surrogate ('\\uDC00' through '\\uDFFF') after a high surrogate"
                             );
                         }
                     } else {
-                        JSONC_DETAIL_PARSE_ERROR_AT(context, surrogate_position, "expected a low-surrogate '\\u' escape after a high surrogate");
+                        JSONC_DETAIL_PARSE_ERROR_AT(
+                            invalid_surrogate,
+                            context,
+                            surrogate_position,
+                            "expected a low-surrogate '\\u' escape after a high surrogate"
+                        );
                     }
                 } else {
                     if (0xDC00 <= codepoint1 && codepoint1 <= 0xDFFF) {
-                        JSONC_DETAIL_PARSE_ERROR_AT(context, escape_position, "unexpected low surrogate without a preceding high surrogate");
+                        JSONC_DETAIL_PARSE_ERROR_AT(
+                            invalid_surrogate,
+                            context,
+                            escape_position,
+                            "unexpected low surrogate without a preceding high surrogate"
+                        );
                     }
                 }
                 if (codepoint < 0x80) {
@@ -788,6 +823,7 @@ inline JSONC_PARSE_RESULT(
             }
             default:
                 JSONC_DETAIL_PARSE_ERROR_AT(
+                    invalid_escape,
                     context,
                     escape_position,
                     std::format("invalid string escape; found {}", diagnostic_token(escape_position))
@@ -801,7 +837,7 @@ inline JSONC_PARSE_RESULT(
         }
         }
     }
-    JSONC_DETAIL_PARSE_ERROR_AT(context, str, "unterminated string; expected closing '\"'");
+    JSONC_DETAIL_PARSE_ERROR_AT(unterminated_string, context, str, "unterminated string; expected closing '\"'");
 }
 
 /**
@@ -834,10 +870,10 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A, N>) parse_list(
     while (!str.empty()) {
         std::vector<std::string> element_comment_before;
         JSONC_DETAIL_TRY_PARSE(extract_comments<A>(str, element_comment_before, ignore_comments, context));
-        if (str.empty()) { JSONC_DETAIL_PARSE_ERROR_AT(context, str, "unterminated array; expected a value or ']'"); }
+        if (str.empty()) { JSONC_DETAIL_PARSE_ERROR_AT(unterminated_array, context, str, "unterminated array; expected a value or ']'"); }
 
         if (str.starts_with(']')) {
-            if (requre_value) { JSONC_DETAIL_PARSE_ERROR_AT(context, str, "trailing comma is not allowed before ']'"); }
+            if (requre_value) { JSONC_DETAIL_PARSE_ERROR_AT(trailing_comma, context, str, "trailing comma is not allowed before ']'"); }
             str.remove_prefix(1);
             std::vector<std::string> comments_after{};
             JSONC_DETAIL_TRY_PARSE(extract_comments<A>(str, comments_after, ignore_comments, context));
@@ -864,7 +900,9 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A, N>) parse_list(
         if (!value) { return std::nullopt; }
 #endif
 
-        if (str.empty()) { JSONC_DETAIL_PARSE_ERROR_AT(context, str, "unterminated array; expected ',' or ']' after array element"); }
+        if (str.empty()) {
+            JSONC_DETAIL_PARSE_ERROR_AT(unterminated_array, context, str, "unterminated array; expected ',' or ']' after array element");
+        }
 
         switch (str.front()) {
         case ']': {
@@ -895,7 +933,12 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A, N>) parse_list(
             break;
         }
         default:
-            JSONC_DETAIL_PARSE_ERROR_AT(context, str, std::format("expected ',' or ']' after array element; found {}", diagnostic_token(str)));
+            JSONC_DETAIL_PARSE_ERROR_AT(
+                expected_array_separator,
+                context,
+                str,
+                std::format("expected ',' or ']' after array element; found {}", diagnostic_token(str))
+            );
         }
 #ifdef JSONC_NO_EXCEPTION
         res.push_back(std::move(*value));
@@ -903,7 +946,7 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A, N>) parse_list(
         res.push_back(std::move(value));
 #endif
     }
-    JSONC_DETAIL_PARSE_ERROR_AT(context, str, "unterminated array; expected a value or ']'");
+    JSONC_DETAIL_PARSE_ERROR_AT(unterminated_array, context, str, "unterminated array; expected a value or ']'");
 }
 
 /**
@@ -937,10 +980,10 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A, N>) parse_object(
 
         std::vector<std::string> pair_comment_before;
         JSONC_DETAIL_TRY_PARSE(extract_comments<A>(str, pair_comment_before, ignore_comments, context));
-        if (str.empty()) { JSONC_DETAIL_PARSE_ERROR_AT(context, str, "unterminated object; expected a quoted key or '}'"); }
+        if (str.empty()) { JSONC_DETAIL_PARSE_ERROR_AT(unterminated_object, context, str, "unterminated object; expected a quoted key or '}'"); }
 
         if (str.starts_with('}')) {
-            if (requre_value) { JSONC_DETAIL_PARSE_ERROR_AT(context, str, "trailing comma is not allowed before '}'"); }
+            if (requre_value) { JSONC_DETAIL_PARSE_ERROR_AT(trailing_comma, context, str, "trailing comma is not allowed before '}'"); }
             str.remove_prefix(1);
             std::vector<std::string> comments_after{};
             JSONC_DETAIL_TRY_PARSE(extract_comments<A>(str, comments_after, ignore_comments, context));
@@ -953,7 +996,12 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A, N>) parse_object(
 
 
         if (str.front() != '\"') {
-            JSONC_DETAIL_PARSE_ERROR_AT(context, str, std::format("expected a double-quoted object key; found {}", diagnostic_token(str)));
+            JSONC_DETAIL_PARSE_ERROR_AT(
+                expected_object_key,
+                context,
+                str,
+                std::format("expected a double-quoted object key; found {}", diagnostic_token(str))
+            );
         }
         auto key = parse_string<B, A, N>(str, std::move(pair_comment_before), ignore_comments, float_keep_precision, context);
 
@@ -966,6 +1014,7 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A, N>) parse_object(
         [[maybe_unused]] const auto separator_position = str;
         if (get_current_char(str) != ':') {
             JSONC_DETAIL_PARSE_ERROR_AT(
+                expected_colon,
                 context,
                 separator_position,
                 std::format("expected ':' after object key; found {}", diagnostic_token(separator_position))
@@ -979,7 +1028,9 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A, N>) parse_object(
         if (!value) { return std::nullopt; }
 #endif
 
-        if (str.empty()) { JSONC_DETAIL_PARSE_ERROR_AT(context, str, "unterminated object; expected ',' or '}' after object member"); }
+        if (str.empty()) {
+            JSONC_DETAIL_PARSE_ERROR_AT(unterminated_object, context, str, "unterminated object; expected ',' or '}' after object member");
+        }
 
 #ifdef JSONC_NO_EXCEPTION
         auto& parsed_key   = *key;
@@ -1018,10 +1069,15 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A, N>) parse_object(
             if (!allow_trailing_comma) { requre_value = true; }
             break;
         default:
-            JSONC_DETAIL_PARSE_ERROR_AT(context, str, std::format("expected ',' or '}}' after object member; found {}", diagnostic_token(str)));
+            JSONC_DETAIL_PARSE_ERROR_AT(
+                expected_object_separator,
+                context,
+                str,
+                std::format("expected ',' or '}}' after object member; found {}", diagnostic_token(str))
+            );
         }
     }
-    JSONC_DETAIL_PARSE_ERROR_AT(context, str, "unterminated object; expected a quoted key or '}'");
+    JSONC_DETAIL_PARSE_ERROR_AT(unterminated_object, context, str, "unterminated object; expected a quoted key or '}'");
 }
 
 } // namespace
@@ -1036,7 +1092,7 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A, N>) parse_basic_jsonc_impl(
     std::size_t                depth,
     const parse_context&       context
 ) {
-    if (str.empty()) { JSONC_DETAIL_PARSE_ERROR_AT(context, str, "expected a JSON value; found end of input"); }
+    if (str.empty()) { JSONC_DETAIL_PARSE_ERROR_AT(expected_value, context, str, "expected a JSON value; found end of input"); }
     switch (str.front()) {
     case 't':
         return parse_boolean<true, B, A, N>(str, std::move(comments_before), ignore_comments, float_keep_precision, context);
@@ -1046,9 +1102,15 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A, N>) parse_basic_jsonc_impl(
         return parse_null<B, A, N>(str, std::move(comments_before), ignore_comments, float_keep_precision, context);
     case ']': // NOLINT(bugprone-branch-clone): Error messages differ when detailed diagnostics are enabled.
     case '}':
-        JSONC_DETAIL_PARSE_ERROR_AT(context, str, std::format("unexpected closing delimiter {}; expected a JSON value", diagnostic_token(str)));
+        JSONC_DETAIL_PARSE_ERROR_AT(
+            expected_value,
+            context,
+            str,
+            std::format("unexpected closing delimiter {}; expected a JSON value", diagnostic_token(str))
+        );
+    case '\0':
     case static_cast<char>(std::char_traits<char>::eof()):
-        JSONC_DETAIL_PARSE_ERROR_AT(context, str, "unexpected end marker; expected a JSON value");
+        JSONC_DETAIL_PARSE_ERROR_AT(unexpected_end_marker, context, str, "unexpected end marker; expected a JSON value");
     case '-':
     case '0':
     case '1':
@@ -1063,12 +1125,22 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A, N>) parse_basic_jsonc_impl(
         return parse_number<B, A, N>(str, std::move(comments_before), ignore_comments, float_keep_precision, context);
     case '[':
         if (depth >= context.depth_limit) {
-            JSONC_DETAIL_PARSE_ERROR_AT(context, str, std::format("maximum nesting depth exceeded (limit: {})", context.depth_limit));
+            JSONC_DETAIL_PARSE_ERROR_AT(
+                max_depth_exceeded,
+                context,
+                str,
+                std::format("maximum nesting depth exceeded (limit: {})", context.depth_limit)
+            );
         }
         return parse_list<B, A, N>(str, std::move(comments_before), allow_trailing_comma, ignore_comments, float_keep_precision, depth + 1, context);
     case '{':
         if (depth >= context.depth_limit) {
-            JSONC_DETAIL_PARSE_ERROR_AT(context, str, std::format("maximum nesting depth exceeded (limit: {})", context.depth_limit));
+            JSONC_DETAIL_PARSE_ERROR_AT(
+                max_depth_exceeded,
+                context,
+                str,
+                std::format("maximum nesting depth exceeded (limit: {})", context.depth_limit)
+            );
         }
         return parse_object<B, A, N>(
             str,
@@ -1084,7 +1156,7 @@ inline JSONC_PARSE_RESULT(basic_jsonc<B, A, N>) parse_basic_jsonc_impl(
     default:
         break;
     }
-    JSONC_DETAIL_PARSE_ERROR_AT(context, str, std::format("expected a JSON value; found {}", diagnostic_token(str)));
+    JSONC_DETAIL_PARSE_ERROR_AT(expected_value, context, str, std::format("expected a JSON value; found {}", diagnostic_token(str)));
 }
 
 template <bool B, bool A, bool N>

@@ -68,6 +68,12 @@ int main() {
 By default, parsing and serialization report errors with exceptions. Define
 `JSONC_USE_EXPECTED` to use `std::expected`, or `JSONC_NO_EXCEPTION` to use
 optional parse results and `try_dump` for serialization.
+Expected-mode failures expose `category()`; parse and serialization errors also
+expose a stable `parse_error_code` or `serialization_error_code` through
+`error_code()`. Define `JSONC_EXPECTED_NO_DETAIL_INFO` to omit
+diagnostic messages. Expected mode uses `get<T>()` rather than implicit value
+conversions. In pure no-exception mode, check the type and numeric range before
+conversion: invalid conversions abort.
 
 ## Use with CMake
 
@@ -108,9 +114,10 @@ target_link_libraries(c_app PRIVATE libjsonc::capi_static)
 On Windows, C API functions use the `__cdecl` calling convention.
 The C floating-point value functions use `double`; reading an internal value can
 lose precision or underflow to zero. A value outside the supported range returns
-zero and sets the last error. The `*_any_float` text functions avoid conversion
-through `double`, though values representable internally may be stored as native
-floating point rather than preserving their original text.
+an error status without changing the output. C API errors also provide a
+thread-local diagnostic through `jsonc_get_last_error()`. The `*_any_float` text
+functions avoid conversion through `double`, though values representable internally
+may be stored as native floating point rather than preserving their original text.
 
 ## Object types
 

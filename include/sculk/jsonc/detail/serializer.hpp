@@ -16,7 +16,7 @@
 namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE::detail {
 
 template <bool TryDump>
-using dump_result_t = std::conditional_t<TryDump, std::optional<std::string>, JSONC_RESULT(std::string)>;
+using dump_result_t = std::conditional_t<TryDump, std::optional<std::string>, JSONC_SERIALIZATION_RESULT(std::string)>;
 
 struct utf8_validation {
     std::size_t offset;
@@ -445,6 +445,13 @@ class serialization_writer {
     }
 
 public:
+    [[nodiscard]] serialization_error_code error_code() const noexcept {
+        if (non_finite_float_) { return serialization_error_code::non_finite_number; }
+        if (invalid_comment_ == comment_error::terminator) { return serialization_error_code::invalid_comment_marker; }
+        if (invalid_comment_ == comment_error::end_marker) { return serialization_error_code::invalid_comment_character; }
+        return serialization_error_code::invalid_utf8;
+    }
+
     [[nodiscard]] std::string error_message() const {
         if (invalid_comment_ != comment_error::none) {
             return std::format(
@@ -533,7 +540,7 @@ public:
             if constexpr (TryDump) {
                 return std::nullopt;
             } else {
-                JSONC_DETAIL_SERIALIZATION_ERROR(writer.error_message());
+                JSONC_DETAIL_SERIALIZATION_ERROR(writer.error_code(), writer.error_message());
             }
         }
         return result;
@@ -561,7 +568,7 @@ dump_typed(const T& value, bool ensure_ascii, int indent, bool ignore_comments, 
         if constexpr (TryDump) {
             return std::nullopt;
         } else {
-            JSONC_DETAIL_SERIALIZATION_ERROR(writer.error_message());
+            JSONC_DETAIL_SERIALIZATION_ERROR(writer.error_code(), writer.error_message());
         }
     }
     return result;

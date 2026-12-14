@@ -40,6 +40,14 @@ namespace detail {
 
 class serialization_writer;
 class object_parser_access;
+template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+class basic_jsonc;
+
+template <typename T>
+inline constexpr bool is_basic_jsonc_specialization = false;
+
+template <bool Ordered, bool Comments, bool NodeMap>
+inline constexpr bool is_basic_jsonc_specialization<basic_jsonc<Ordered, Comments, NodeMap>> = true;
 
 /// Non-string bounded array or type with member begin/end.
 template <typename T>
@@ -142,10 +150,13 @@ private:
  * - With exceptions enabled, documented error conditions throw the corresponding
  *   type_error, key_error, out_of_range, parse_error,
  *   or serialization_error.
- * - With JSONC_USE_EXPECTED, JSONC_RESULT operations report
- *   errors as std::unexpected with the matching error_code (directly when
- *   JSONC_EXPECTED_NO_DETAIL_INFO is set, otherwise inside ErrorInfo).
- *   Conversion operators have no result channel and abort when conversion fails.
+ * - With JSONC_USE_EXPECTED, operations return std::unexpected containing
+ *   generic_error_info, parse_error_info, or serialization_error_info according
+ *   to the operation. category() identifies the error_type; parser and serializer
+ *   errors additionally carry their respective error_code().
+ *   JSONC_EXPECTED_NO_DETAIL_INFO removes diagnostic text, not the error-info type.
+ *   Potentially failing arithmetic/string/array/object implicit conversions are
+ *   unavailable; conversions between JSON configurations remain available.
  * - With JSONC_NO_EXCEPTION and without JSONC_USE_EXPECTED, parse returns an
  *   optional; type/key/range errors, failed conversion operators and
  *   serialization errors abort. Use try_dump to detect serialization errors.
@@ -288,7 +299,7 @@ public:
          * @note With JSONC_NO_EXCEPTION alone, serialization errors abort; use try_dump to detect them.
          * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
          */
-        [[nodiscard]] JSONC_RESULT(std::string) dump(
+        [[nodiscard]] JSONC_SERIALIZATION_RESULT(std::string) dump(
             int  indent                     = 4,
             bool ensure_ascii               = false,
             bool ignore_comments            = false,
@@ -811,7 +822,7 @@ public:
          * @note With JSONC_NO_EXCEPTION alone, serialization errors abort; use try_dump to detect them.
          * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
          */
-        [[nodiscard]] JSONC_RESULT(std::string) dump(
+        [[nodiscard]] JSONC_SERIALIZATION_RESULT(std::string) dump(
             int  indent                     = 4,
             bool ensure_ascii               = false,
             bool ignore_comments            = false,
@@ -1499,7 +1510,7 @@ public:
      * @note With JSONC_NO_EXCEPTION alone, serialization errors abort; use try_dump to detect them.
      * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
      */
-    [[nodiscard]] JSONC_RESULT(std::string) dump(
+    [[nodiscard]] JSONC_SERIALIZATION_RESULT(std::string) dump(
         int  indent                     = 4,
         bool ensure_ascii               = false,
         bool ignore_comments            = false,
@@ -1564,13 +1575,14 @@ public:
     /**
      * Convert a compatible stored value to an arithmetic type.
      * @tparam T Arithmetic result type.
-     * @return A value converted to T. Stored bool values are accepted when bool is convertible to T, as are other
-     * built-in alternatives convertible to T. Textual integer/float alternatives are parsed for conversion; for T=bool,
-     * the result is true unless the stored text is exactly `"0"`.
+     * @return A converted number or boolean. Numeric zero is false and any finite nonzero number is true.
+     * Textual numbers are checked exactly, without first rounding through a lower-precision floating type.
+     * @note Range checks precede conversion and integer truncation toward zero. Negative numbers cannot convert
+     * to unsigned integers. Floating-point rounding and underflow to zero are allowed, but finite values outside
+     * the destination floating-point range are rejected. Same-type floating conversion preserves NaN and infinity.
      * @throws type_error when exceptions are enabled and the active alternative cannot be converted to T.
-     * @note With JSONC_USE_EXPECTED, an incompatible active alternative is returned as unexpected with
-     * error_code::type_error (or an ErrorInfo carrying that code);
-     * with JSONC_NO_EXCEPTION and no expected mode, it aborts.
+     * @throws out_of_range for an out-of-range number or non-finite conversion other than same-type floating.
+     * @note JSONC_USE_EXPECTED returns conversion failures as unexpected; JSONC_NO_EXCEPTION alone aborts.
      */
     template <typename T>
         requires std::is_arithmetic_v<T>
@@ -1582,8 +1594,8 @@ public:
      * requires the return expression to implicitly convert the stored std::string to T.
      * @return The stored string converted to T.
      * @throws type_error when exceptions are enabled and this value is not a string.
-     * @note With JSONC_USE_EXPECTED, a type mismatch is returned as unexpected with error_code::type_error
-     * (or an ErrorInfo carrying that code); with JSONC_NO_EXCEPTION
+     * @note With JSONC_USE_EXPECTED, a type mismatch is returned as unexpected with generic_error_info
+     * whose category() is error_type::type_error; with JSONC_NO_EXCEPTION
      * and no expected mode, it aborts.
      */
     template <typename T>
@@ -1595,8 +1607,11 @@ public:
      * @tparam T Range type accepted by is_array_like.
      * @return A T constructed from this value's array iterators.
      * @throws type_error when exceptions are enabled and this value is not an array.
-     * @note In JSONC_USE_EXPECTED mode, a type mismatch is returned as unexpected with error_code::type_error
-     * (or an ErrorInfo carrying that code); with
+     * @note In JSONC_USE_EXPECTED mode, elements are converted with get<value_type>(), propagating
+     * their generic_error_info; JSON values are copied directly. Compatible range-only types retain
+     * their original iterator construction.
+     * A type mismatch is returned as unexpected with generic_error_info
+     * whose category() is error_type::type_error; with
      * JSONC_NO_EXCEPTION and no expected mode, it aborts.
      */
     template <is_array_like T>
@@ -1607,8 +1622,11 @@ public:
      * @tparam T Range type accepted by is_object_like.
      * @return A T constructed from this value's object iterators.
      * @throws type_error when exceptions are enabled and this value is not an object.
-     * @note In JSONC_USE_EXPECTED mode, a type mismatch is returned as unexpected with error_code::type_error
-     * (or an ErrorInfo carrying that code); with
+     * @note In JSONC_USE_EXPECTED mode, mapped values are converted with get<mapped_type>(), propagating
+     * their generic_error_info; JSON values are copied directly. Compatible range-only types retain
+     * their original iterator construction.
+     * A type mismatch is returned as unexpected with generic_error_info
+     * whose category() is error_type::type_error; with
      * JSONC_NO_EXCEPTION and no expected mode, it aborts.
      */
     template <is_object_like T>
@@ -1980,15 +1998,14 @@ public:
      */
     [[nodiscard]] constexpr bool operator==(const basic_jsonc& other) const;
 
+#ifndef JSONC_USE_EXPECTED
     /**
      * Convert a compatible stored value to an arithmetic type.
      * @tparam T Arithmetic destination type.
-     * @return The converted value. Stored bool is accepted when bool is convertible to T, as are other built-in
-     * alternatives convertible to T. Textual numeric alternatives are converted as for get<T>(); for T=bool, text is
-     * true unless the stored text is exactly `"0"`.
+     * @return The converted value, using the same range-before-conversion rules as get<T>().
      * @throws type_error when exceptions are enabled and the stored value cannot be converted to T.
-     * @note This conversion operator has no expected-result channel; with JSONC_NO_EXCEPTION (including
-     * JSONC_USE_EXPECTED) a failed conversion aborts.
+     * @throws out_of_range for a numeric conversion rejected by get<T>().
+     * @note Unavailable in JSONC_USE_EXPECTED mode; JSONC_NO_EXCEPTION alone aborts on failure.
      */
     template <typename T>
         requires std::is_arithmetic_v<T>
@@ -2000,11 +2017,10 @@ public:
      * expression to implicitly convert the stored std::string to T.
      * @return A value converted from the stored string.
      * @throws type_error when exceptions are enabled and the stored value is not a string.
-     * @note This conversion operator has no expected-result channel; with JSONC_NO_EXCEPTION (including
-     * JSONC_USE_EXPECTED) a failed conversion aborts.
+     * @note Unavailable in JSONC_USE_EXPECTED mode; JSONC_NO_EXCEPTION alone aborts on failure.
      */
     template <typename T>
-        requires std::is_convertible_v<T, std::string>
+        requires(!is_basic_jsonc_specialization<T> && std::is_convertible_v<T, std::string>)
     [[nodiscard]] constexpr operator T() const;
 
     /**
@@ -2012,10 +2028,10 @@ public:
      * @tparam T Array-like destination type.
      * @return A T initialized from this value's array range.
      * @throws type_error when exceptions are enabled and this value is not an array.
-     * @note This conversion operator has no expected-result channel; with JSONC_NO_EXCEPTION (including
-     * JSONC_USE_EXPECTED) a failed conversion aborts.
+     * @note Unavailable in JSONC_USE_EXPECTED mode; JSONC_NO_EXCEPTION alone aborts on failure.
      */
     template <is_array_like T>
+        requires(!is_basic_jsonc_specialization<T>)
     [[nodiscard]] constexpr operator T() const;
 
     /**
@@ -2023,20 +2039,20 @@ public:
      * @tparam T Object-like destination type.
      * @return A T initialized from this value's object range.
      * @throws type_error when exceptions are enabled and this value is not an object.
-     * @note This conversion operator has no expected-result channel; with JSONC_NO_EXCEPTION (including
-     * JSONC_USE_EXPECTED) a failed conversion aborts.
+     * @note Unavailable in JSONC_USE_EXPECTED mode; JSONC_NO_EXCEPTION alone aborts on failure.
      */
     template <is_object_like T>
+        requires(!is_basic_jsonc_specialization<T>)
     [[nodiscard]] constexpr operator T() const;
+#endif // JSONC_USE_EXPECTED
 
     /**
-     * Convert to another JSON configuration.
-     * @tparam IsOrdered Whether destination objects preserve insertion order.
-     * @tparam AllowComments Whether destination values store comments.
-     * @return A value converted to the requested configuration.
+     * Convert to another JSON configuration. Implicit conversions use the
+     * converting constructors; explicit operator calls remain available.
+     * @return A copy converted to the destination configuration.
      */
     template <bool IsOrdered, bool AllowComments, bool NodeMap>
-    [[nodiscard]] constexpr operator basic_jsonc<IsOrdered, AllowComments, NodeMap>();
+    [[nodiscard]] explicit constexpr operator basic_jsonc<IsOrdered, AllowComments, NodeMap>() const;
     // NOLINTEND(google-explicit-constructor)
 
     /**
@@ -2376,8 +2392,9 @@ public:
      * @note Parses one value without requiring the entire input to be consumed.
      * @note Detailed parse errors include a zero-based byte offset and one-based line and byte column in the original input.
      * @note The runtime maximum nesting depth is snapshotted at the start of each parse; it is initially JSONC_MAX_PARSE_DEPTH (default 128).
-     * @note With JSONC_USE_EXPECTED, parse failures return unexpected with error_code::parse_error (or an ErrorInfo
-     * carrying that code). With JSONC_NO_EXCEPTION alone, parse failures return std::nullopt.
+     * @note With JSONC_USE_EXPECTED, parse failures return unexpected with parse_error_info, whose category()
+     * is error_type::parse_error and whose error_code() identifies the parse_error_code.
+     * With JSONC_NO_EXCEPTION alone, parse failures return std::nullopt.
      */
     static JSONC_PARSE_RESULT(
         basic_jsonc
@@ -2391,8 +2408,9 @@ public:
      * @param float_keep_precision Preserve float text when conversion and formatting change its decimal value.
      * @return The parsed value, an expected result, or an optional according to the error mode.
      * @throws parse_error when exceptions are enabled and parsing fails or input remains.
-     * @note With JSONC_USE_EXPECTED, failures return unexpected with error_code::parse_error (or an ErrorInfo
-     * carrying that code). With JSONC_NO_EXCEPTION alone, failures return std::nullopt.
+     * @note With JSONC_USE_EXPECTED, failures return unexpected with parse_error_info, whose category()
+     * is error_type::parse_error and whose error_code() identifies the parse_error_code.
+     * With JSONC_NO_EXCEPTION alone, failures return std::nullopt.
      * @note The runtime maximum nesting depth is snapshotted at the start of each parse.
      * @note Detailed errors use the same original-input byte, line, and column conventions as parse.
      */

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(libjsonc VERSION 2.0.1 LANGUAGES CXX)
+project(libjsonc VERSION 2.1.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
@@ -436,7 +436,7 @@ if(JSONC_ENABLE_TEST)
 	target_compile_definitions(libjsonc_example PRIVATE JSONC_USE_EXPECTED)
 
 	foreach(jsonc_mode IN ITEMS exceptions no_exceptions auto_no_exceptions explicit_no_exceptions expected expected_exceptions expected_no_detail)
-		add_executable(libjsonc_error_modes_${jsonc_mode} tests/error_modes.cpp)
+		add_executable(libjsonc_error_modes_${jsonc_mode} tests/error_modes.cpp tests/numeric_conversions.cpp)
 		target_include_directories(libjsonc_error_modes_${jsonc_mode} PRIVATE "${JSONC_PUBLIC_INCLUDE_DIR}")
 		target_compile_features(libjsonc_error_modes_${jsonc_mode} PRIVATE cxx_std_23)
 
@@ -538,6 +538,14 @@ if(JSONC_ENABLE_TEST)
 		-DTEST_EXECUTABLE=$<TARGET_FILE:libjsonc_error_modes_no_exceptions>
 		-DTEST_CASE=jsonc-comment
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/error_abort.cmake")
+
+	foreach(jsonc_numeric_abort IN ITEMS negative-unsigned nonfinite-bool text-overflow implicit-overflow)
+		add_test(NAME libjsonc_abort_numeric_${jsonc_numeric_abort}
+			COMMAND ${CMAKE_COMMAND}
+			-DTEST_EXECUTABLE=$<TARGET_FILE:libjsonc_error_modes_no_exceptions>
+			-DTEST_CASE=numeric-${jsonc_numeric_abort}
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/error_abort.cmake")
+	endforeach()
 
 	if(JSONC_BUILD_ALL_VARIANTS OR JSONC_BUILD_C_API)
 		enable_language(C)

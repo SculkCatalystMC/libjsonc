@@ -61,6 +61,11 @@ int main() {
 默认情况下，解析和序列化错误会通过异常报告。定义 `JSONC_USE_EXPECTED` 可使用
 `std::expected`；定义 `JSONC_NO_EXCEPTION` 可使用 optional 解析结果及
 `try_dump` 处理序列化错误。
+expected 模式的错误提供 `category()`，解析和序列化错误还提供稳定的
+`parse_error_code` 或 `serialization_error_code`，可通过 `error_code()` 获取。
+定义 `JSONC_EXPECTED_NO_DETAIL_INFO` 可移除诊断字符串。
+该模式使用 `get<T>()` 显式转换值，不提供可能失败的隐式转换。纯无异常模式下，
+转换前需检查类型和数值范围，否则转换失败会终止进程。
 
 ## 在 CMake 项目中使用
 
@@ -99,7 +104,8 @@ target_link_libraries(c_app PRIVATE libjsonc::capi_static)
 
 Windows 上的 C API 函数使用 `__cdecl` 调用约定。
 C API 的浮点数值接口使用 `double`；读取内部值时可能损失精度或下溢为零。
-无法在支持的范围内转换时，读取函数返回零并设置最近错误。
+无法在支持的范围内转换时，读取函数返回错误码且不修改输出。
+C API 错误还可通过 `jsonc_get_last_error()` 获取线程局部诊断信息。
 `*_any_float` 文本接口避免经过 `double` 转换，但可由内部类型表示的值仍可能
 以原生浮点数存储，而非保留原始文本。
 
