@@ -211,6 +211,31 @@ int main() {
     const auto original_array   = array;
     const auto original_value   = value;
     failures                   += check_failure(
+        [&] { return jsonc_create_value(&value) == JSONC_ERROR_OUT_OF_MEMORY && value == original_value; },
+        "out of memory",
+        "value creation must preserve output on allocation failure"
+    );
+    failures += check_failure(
+        [&] { return jsonc_value_from_object(&value, object) == JSONC_ERROR_OUT_OF_MEMORY && value == original_value; },
+        "out of memory",
+        "object conversion must preserve output on allocation failure"
+    );
+    failures += check_failure(
+        [&] { return jsonc_value_from_array(&value, array) == JSONC_ERROR_OUT_OF_MEMORY && value == original_value; },
+        "out of memory",
+        "array conversion must preserve output on allocation failure"
+    );
+    failures += check_failure(
+        [&] { return jsonc_value_set_string(value, long_text) == JSONC_ERROR_OUT_OF_MEMORY; },
+        "out of memory",
+        "value setter must report allocation failure"
+    );
+    const char* preserved_text  = nullptr;
+    failures                   += check(
+        jsonc_value_as_string(&preserved_text, value) == JSONC_STATUS_OK && std::strcmp(preserved_text, long_text) == 0,
+        "failed value replacement must preserve its contents"
+    );
+    failures += check_failure(
         [&] { return jsonc_create_object(&object) == JSONC_ERROR_OUT_OF_MEMORY && object == original_object; },
         "out of memory",
         "object creation must report allocation failure without changing output"

@@ -410,6 +410,103 @@ JSONC_API int JSONC_CALL jsonc_value_as_object(jsonc_object_t* out, jsonc_value_
  * @note The returned handle is borrowed and may be invalidated when the owning value changes or is destroyed; do not pass it to a free function.
  */
 JSONC_API int JSONC_CALL jsonc_value_as_array(jsonc_array_t* out, jsonc_value_t handle);
+
+/**
+ * @brief Replace a value with JSON null.
+ * @param handle Live owned or borrowed value to replace.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT, JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note Replacement clears value-level comments and invalidates borrowed views of the previous contents.
+ */
+JSONC_API int JSONC_CALL jsonc_value_set_null(jsonc_value_t handle);
+/**
+ * @brief Replace a value with a boolean.
+ * @param handle Live owned or borrowed value to replace.
+ * @param value Boolean to store.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT, JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note Clears value-level comments and invalidates borrowed views of previous contents.
+ */
+JSONC_API int JSONC_CALL jsonc_value_set_bool(jsonc_value_t handle, bool value);
+/**
+ * @brief Replace a value with a signed integer.
+ * @param handle Live owned or borrowed value to replace.
+ * @param value Integer to store.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT, JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note Clears value-level comments and invalidates borrowed views of previous contents.
+ */
+JSONC_API int JSONC_CALL jsonc_value_set_signed(jsonc_value_t handle, int64_t value);
+/**
+ * @brief Replace a value with an unsigned integer.
+ * @param handle Live owned or borrowed value to replace.
+ * @param value Integer to store.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT, JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note Clears value-level comments and invalidates borrowed views of previous contents.
+ */
+JSONC_API int JSONC_CALL jsonc_value_set_unsigned(jsonc_value_t handle, uint64_t value);
+/**
+ * @brief Replace a value with a finite floating-point number.
+ * @param handle Live owned or borrowed value to replace.
+ * @param value Finite number to store; NaN and infinity are rejected.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT, JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note Clears value-level comments and invalidates borrowed views of previous contents.
+ */
+JSONC_API int JSONC_CALL jsonc_value_set_float(jsonc_value_t handle, double value);
+/**
+ * @brief Replace a value with a complete JSON integer, including arbitrary precision.
+ * @param handle Live owned or borrowed value to replace.
+ * @param value NUL-terminated integer text; must not be NULL.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT, JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note Invalid text leaves the value unchanged. Successful replacement clears value-level comments and invalidates borrowed views.
+ */
+JSONC_API int JSONC_CALL jsonc_value_set_any_int(jsonc_value_t handle, const char* value);
+/**
+ * @brief Replace a value with a complete JSON floating-point number, preserving precision when needed.
+ * @param handle Live owned or borrowed value to replace.
+ * @param value NUL-terminated floating-point text; must not be NULL.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT, JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note Invalid text leaves the value unchanged. Successful replacement clears value-level comments and invalidates borrowed views.
+ */
+JSONC_API int JSONC_CALL jsonc_value_set_any_float(jsonc_value_t handle, const char* value);
+/**
+ * @brief Replace a value with a complete JSON integer or floating-point number.
+ * @param handle Live owned or borrowed value to replace.
+ * @param value NUL-terminated numeric text; must not be NULL.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT, JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note Invalid text leaves the value unchanged. Successful replacement clears value-level comments and invalidates borrowed views.
+ */
+JSONC_API int JSONC_CALL jsonc_value_set_any_number(jsonc_value_t handle, const char* value);
+/**
+ * @brief Replace a value with a copy of a NUL-terminated string.
+ * @param handle Live owned or borrowed value to replace.
+ * @param value String to copy; must not be NULL and may refer to the current value.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT, JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note Clears value-level comments and invalidates borrowed views of previous contents.
+ */
+JSONC_API int JSONC_CALL jsonc_value_set_string(jsonc_value_t handle, const char* value);
+/**
+ * @brief Replace a value with a copy of a byte-range string.
+ * @param handle Live owned or borrowed value to replace.
+ * @param value String bytes, which may contain NUL and may refer to the current value; NULL is allowed only for zero length.
+ * @param length Number of bytes to copy.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT, JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note Clears value-level comments and invalidates borrowed views of previous contents.
+ */
+JSONC_API int JSONC_CALL jsonc_value_set_string_n(jsonc_value_t handle, const char* value, size_t length);
+/**
+ * @brief Replace a value with a deep copy of an object.
+ * @param handle Live owned or borrowed value to replace.
+ * @param value Live owned or borrowed source, including a view of the destination; ownership is unchanged.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT, JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note Nested comments are copied; destination value-level comments are cleared and previous borrowed views invalidated.
+ */
+JSONC_API int JSONC_CALL jsonc_value_set_object(jsonc_value_t handle, jsonc_object_t value);
+/**
+ * @brief Replace a value with a deep copy of an array.
+ * @param handle Live owned or borrowed value to replace.
+ * @param value Live owned or borrowed source, including a view of the destination; ownership is unchanged.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT, JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note Nested comments are copied; destination value-level comments are cleared and previous borrowed views invalidated.
+ */
+JSONC_API int JSONC_CALL jsonc_value_set_array(jsonc_value_t handle, jsonc_array_t value);
 /**
  * @brief Copy comments before a value.
  * @param out_length Receives bytes written or required, excluding NUL.
@@ -584,6 +681,15 @@ JSONC_API int JSONC_CALL jsonc_object_get_or_create(jsonc_value_t* out, jsonc_ob
  * @return JSONC_STATUS_OK.
  */
 JSONC_API int JSONC_CALL jsonc_object_set_value_n(jsonc_object_t handle, const char* key, size_t key_length, jsonc_value_t value);
+/**
+ * @brief Copy a value into an object member identified by a NUL-terminated key.
+ * @param handle Live object to modify.
+ * @param key NUL-terminated member key; must not be NULL.
+ * @param value Live owned or borrowed source value; copied without transferring ownership.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT, JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note The value and its comments are copied before mutation, including when the source belongs to the destination.
+ */
+JSONC_API int JSONC_CALL jsonc_object_set_value(jsonc_object_t handle, const char* key, jsonc_value_t value);
 /**
  * @brief Convert the value at key to a boolean.
  * @param out Receives the result on success; unchanged on failure.
@@ -1181,6 +1287,24 @@ JSONC_API bool JSONC_CALL jsonc_array_value_is_any_number_type(jsonc_array_t han
  */
 JSONC_API int JSONC_CALL jsonc_array_get_value(jsonc_value_t* out, jsonc_array_t handle, size_t index);
 /**
+ * @brief Copy a value, including its comments, into an existing array element.
+ * @param handle Live array to modify.
+ * @param index Index of an existing element.
+ * @param value Live owned or borrowed source, including from the destination array; ownership is unchanged.
+ * @return JSONC_STATUS_OK, JSONC_OUT_OF_RANGE, JSONC_ERROR_INVALID_ARGUMENT,
+ * JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note The source is copied before mutation; borrowed array views may be invalidated.
+ */
+JSONC_API int JSONC_CALL jsonc_array_set_value(jsonc_array_t handle, size_t index, jsonc_value_t value);
+/**
+ * @brief Append a deep copy of a value, including its comments.
+ * @param handle Live array to modify.
+ * @param value Live owned or borrowed source, including from the destination array; ownership is unchanged.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT, JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note The source is copied before mutation; borrowed array views may be invalidated.
+ */
+JSONC_API int JSONC_CALL jsonc_array_add_value(jsonc_array_t handle, jsonc_value_t value);
+/**
  * @brief Convert an in-range element to a boolean.
  * @param out Receives the result on success; unchanged on failure.
  * @param handle Valid array handle to read or modify; it must remain alive during the call.
@@ -1642,6 +1766,32 @@ JSONC_API int JSONC_CALL jsonc_object_clone(jsonc_object_t* out, jsonc_object_t 
 JSONC_API int JSONC_CALL jsonc_array_clone(jsonc_array_t* out, jsonc_array_t handle);
 
 /**
+ * @brief Create an independently owned null value.
+ * @param out Receives the owned handle on success; unchanged on failure.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT, JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note Release the result with jsonc_free_value().
+ */
+JSONC_API int JSONC_CALL jsonc_create_value(jsonc_value_t* out);
+/**
+ * @brief Deep-copy an object into an independently owned value.
+ * @param out Receives the owned handle on success; unchanged on failure.
+ * @param handle Live owned or borrowed source object; ownership is unchanged.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT, JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note Nested comments are copied, but comments attached to an enclosing value are not.
+ * Release the result with jsonc_free_value().
+ */
+JSONC_API int JSONC_CALL jsonc_value_from_object(jsonc_value_t* out, jsonc_object_t handle);
+/**
+ * @brief Deep-copy an array into an independently owned value.
+ * @param out Receives the owned handle on success; unchanged on failure.
+ * @param handle Live owned or borrowed source array; ownership is unchanged.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT, JSONC_ERROR_OUT_OF_MEMORY, or JSONC_ERROR_UNKNOWN_ERROR.
+ * @note Nested comments are copied, but comments attached to an enclosing value are not.
+ * Release the result with jsonc_free_value().
+ */
+JSONC_API int JSONC_CALL jsonc_value_from_array(jsonc_value_t* out, jsonc_array_t handle);
+
+/**
  * @brief Create an empty owned object; release it with jsonc_free_object().
  * @param out Receives the owned object on success; unchanged on failure.
  * @return JSONC_STATUS_OK.
@@ -1672,8 +1822,8 @@ JSONC_API void JSONC_CALL jsonc_free_object(jsonc_object_t handle);
 JSONC_API void JSONC_CALL jsonc_free_array(jsonc_array_t handle);
 /**
  * @brief Destroy an owned variant handle; NULL is accepted, but borrowed views must not be passed.
- * @param handle Owned variant handle returned by a parse or clone function; NULL is accepted. Borrowed views and handles already freed must not
- * be passed.
+ * @param handle Owned variant handle returned by a parse, create, conversion, or clone function; NULL is accepted. Borrowed views and handles already
+ * freed must not be passed.
  * @return No value.
  * @note NULL is accepted; borrowed views and already-freed handles must not be passed.
  */

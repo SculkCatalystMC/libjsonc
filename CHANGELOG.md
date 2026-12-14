@@ -7,6 +7,7 @@
 ### Features
 
 - Add independently owned deep-copy operations for C API value, object, and array handles.
+- Add C API value construction, setters, container-to-value copies, and generic array value insertion.
 
 ### Fixes and improvements
 

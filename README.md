@@ -126,11 +126,6 @@ an error status without changing the output. C API errors also provide a
 thread-local diagnostic through `jsonc_get_last_error()`. The `*_any_float` text
 functions avoid conversion through `double`, though values representable internally
 may be stored as native floating point rather than preserving their original text.
-Use `jsonc_value_clone`, `jsonc_object_clone`, or `jsonc_array_clone` to deep-copy
-an owned or borrowed handle. Each result is independently owned, includes nested
-values and comments, and must be released separately with the matching
-`jsonc_free_*` function. To preserve comments attached to an enclosing value,
-clone the value handle rather than its borrowed object or array view.
 
 ## Object types
 

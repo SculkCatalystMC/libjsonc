@@ -74,6 +74,94 @@ static int check(bool condition, const char* message) {
     return condition ? 0 : 1;
 }
 
+static int check_value_construction(void) {
+    int            failures = 0;
+    jsonc_value_t  value = NULL, object_copy = NULL, array_copy = NULL, borrowed = NULL;
+    jsonc_object_t object = NULL, copied_object = NULL;
+    jsonc_array_t  array = NULL, copied_array = NULL;
+    const char*    string_view = NULL;
+    int64_t        number      = 0;
+    char           text[8]     = {0};
+    size_t         length      = 0;
+
+    if (jsonc_create_value(&value) != JSONC_STATUS_OK || jsonc_create_object(&object) != JSONC_STATUS_OK
+        || jsonc_create_array(&array) != JSONC_STATUS_OK) {
+        jsonc_free_value(value);
+        jsonc_free_object(object);
+        jsonc_free_array(array);
+        return check(false, "value construction test setup must succeed");
+    }
+    failures += check(jsonc_get_value_type(value) == JSONC_VALUE_TYPE_NULL, "new value must be null");
+    failures += check(
+        jsonc_value_set_bool(value, true) == JSONC_STATUS_OK && jsonc_value_set_signed(value, -42) == JSONC_STATUS_OK
+            && jsonc_value_to_signed(&number, value) == JSONC_STATUS_OK && number == -42 && jsonc_value_set_unsigned(value, 42) == JSONC_STATUS_OK
+            && jsonc_value_set_float(value, 1.5) == JSONC_STATUS_OK,
+        "value scalar setters must replace the value"
+    );
+    failures += check(
+        jsonc_value_set_float(value, INFINITY) == JSONC_ERROR_INVALID_ARGUMENT
+            && jsonc_value_set_any_int(value, "123456789012345678901234567890") == JSONC_STATUS_OK
+            && jsonc_value_set_any_float(value, "1.25") == JSONC_STATUS_OK && jsonc_value_set_any_number(value, "-3") == JSONC_STATUS_OK
+            && jsonc_value_set_any_int(value, "invalid") == JSONC_ERROR_INVALID_ARGUMENT && jsonc_value_to_signed(&number, value) == JSONC_STATUS_OK
+            && number == -3,
+        "numeric setters must validate input without changing the value on failure"
+    );
+    failures += check(
+        jsonc_value_set_string_n(value, "a\0b", 3) == JSONC_STATUS_OK
+            && jsonc_value_get_string_copy(&length, value, text, sizeof(text)) == JSONC_STATUS_OK && length == 3 && memcmp(text, "a\0b", 3) == 0
+            && jsonc_value_set_string(value, "ok") == JSONC_STATUS_OK && jsonc_value_as_string(&string_view, value) == JSONC_STATUS_OK
+            && jsonc_value_set_string(value, string_view) == JSONC_STATUS_OK
+            && jsonc_value_get_string_copy(&length, value, text, sizeof(text)) == JSONC_STATUS_OK && strcmp(text, "ok") == 0,
+        "value string setters must support embedded NUL"
+    );
+    failures += check(
+        jsonc_object_set_signed(object, "x", 1) == JSONC_STATUS_OK && jsonc_value_from_object(&object_copy, object) == JSONC_STATUS_OK
+            && jsonc_object_set_signed(object, "x", 2) == JSONC_STATUS_OK && jsonc_value_as_object(&copied_object, object_copy) == JSONC_STATUS_OK
+            && jsonc_object_get_signed(&number, copied_object, "x") == JSONC_STATUS_OK && number == 1,
+        "object conversion must make an independent deep copy"
+    );
+    failures += check(
+        jsonc_value_set_object(value, object) == JSONC_STATUS_OK && jsonc_value_as_object(&copied_object, value) == JSONC_STATUS_OK
+            && jsonc_value_set_object(value, copied_object) == JSONC_STATUS_OK,
+        "setting a value from its own object view must be safe"
+    );
+    failures += check(
+        jsonc_value_set_comments_before(value, "copied") == JSONC_STATUS_OK && jsonc_array_add_value(array, value) == JSONC_STATUS_OK
+            && jsonc_array_get_value(&borrowed, array, 0) == JSONC_STATUS_OK && jsonc_array_add_value(array, borrowed) == JSONC_STATUS_OK
+            && jsonc_array_get_value(&borrowed, array, 1) == JSONC_STATUS_OK && jsonc_array_set_value(array, 0, borrowed) == JSONC_STATUS_OK
+            && jsonc_array_get_value(&borrowed, array, 0) == JSONC_STATUS_OK
+            && jsonc_value_get_comments_before(&length, borrowed, text, sizeof(text)) == JSONC_STATUS_OK && strcmp(text, "copied") == 0,
+        "array value operations must safely copy aliased values and comments"
+    );
+    failures += check(
+        jsonc_array_set_value(array, 2, value) == JSONC_OUT_OF_RANGE && jsonc_value_from_array(&array_copy, array) == JSONC_STATUS_OK
+            && jsonc_array_set_null(array, 0) == JSONC_STATUS_OK && jsonc_value_as_array(&copied_array, array_copy) == JSONC_STATUS_OK
+            && jsonc_array_get_type(copied_array, 0) == JSONC_VALUE_TYPE_OBJECT && jsonc_value_set_array(value, array) == JSONC_STATUS_OK
+            && jsonc_value_as_array(&copied_array, value) == JSONC_STATUS_OK && jsonc_value_set_array(value, copied_array) == JSONC_STATUS_OK,
+        "array conversion must be independent and self-view assignment safe"
+    );
+    failures += check(
+        jsonc_object_set_value(object, "copy", value) == JSONC_STATUS_OK && jsonc_value_set_comments_before(value, "clear me") == JSONC_STATUS_OK
+            && jsonc_value_set_null(value) == JSONC_STATUS_OK
+            && jsonc_value_get_comments_before(&length, value, text, sizeof(text)) == JSONC_STATUS_OK && length == 0
+            && jsonc_object_get_type(object, "copy") == JSONC_VALUE_TYPE_ARRAY,
+        "object value setter must copy its source"
+    );
+    borrowed  = value;
+    failures += check(
+        jsonc_value_from_object(&borrowed, NULL) == JSONC_ERROR_INVALID_ARGUMENT && borrowed == value
+            && jsonc_value_from_array(&borrowed, NULL) == JSONC_ERROR_INVALID_ARGUMENT && borrowed == value
+            && jsonc_create_value(NULL) == JSONC_ERROR_INVALID_ARGUMENT,
+        "failed constructors must preserve outputs"
+    );
+    jsonc_free_value(array_copy);
+    jsonc_free_value(object_copy);
+    jsonc_free_value(value);
+    jsonc_free_array(array);
+    jsonc_free_object(object);
+    return failures;
+}
+
 static int check_handle_clones(void) {
     int            failures             = 0;
     jsonc_value_t  root                 = NULL;
@@ -446,6 +534,7 @@ static int check_float_api(void) {
 
 int main(void) {
     int failures  = check_float_api();
+    failures     += check_value_construction();
     failures     += check_query_diagnostics();
     failures     += check_handle_clones();
     failures     += check(

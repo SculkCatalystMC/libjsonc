@@ -544,6 +544,19 @@ int set_object_scalar(jsonc_object_t object, const char* key, T&& value) JSONC_T
 JSONC_CATCH_STATUS
 
 template <typename T>
+int set_value_scalar(jsonc_value_t handle, T&& value) JSONC_TRY {
+    if (handle == nullptr) {
+        ErrorManager::instance().setLastError("invalid value");
+        return JSONC_ERROR_INVALID_ARGUMENT;
+    }
+    json_type snapshot(std::forward<T>(value));
+    invalidate_dump_cache();
+    *as_variant(handle) = std::move(snapshot);
+    return JSONC_STATUS_OK;
+}
+JSONC_CATCH_STATUS
+
+template <typename T>
 int set_array_scalar(jsonc_array_t array, size_t index, T&& value) JSONC_TRY {
     if (array == nullptr) {
         ErrorManager::instance().setLastError("invalid array");
@@ -621,6 +634,21 @@ int get_array_number(size_t* out_length, jsonc_array_t array, char* data, size_t
     const int     status = jsonc_array_get_value(&value, array, index);
     return status == JSONC_STATUS_OK ? copy_number_status(out_length, data, length, value, copy) : status;
 }
+
+template <typename Parse>
+int set_value_number(jsonc_value_t handle, const char* text, Parse parse) JSONC_TRY {
+    if (handle == nullptr || text == nullptr) {
+        ErrorManager::instance().setLastError("invalid value or number");
+        return JSONC_ERROR_INVALID_ARGUMENT;
+    }
+    auto parsed = parse(text);
+    if (!parsed) {
+        ErrorManager::instance().setLastError("invalid numeric text");
+        return JSONC_ERROR_INVALID_ARGUMENT;
+    }
+    return set_value_scalar(handle, std::move(*parsed));
+}
+JSONC_CATCH_STATUS
 
 template <typename Parse>
 int set_object_number(jsonc_object_t object, const char* key, const char* text, Parse parse) JSONC_TRY {
@@ -875,6 +903,49 @@ int JSONC_CALL jsonc_value_as_array(jsonc_array_t* out, jsonc_value_t handle) {
     return get_exact<array_type>(out, handle, [](auto& value) { return as_handle(&value); });
 }
 
+int JSONC_CALL jsonc_value_set_null(jsonc_value_t handle) { return set_value_scalar(handle, json_type{}); }
+int JSONC_CALL jsonc_value_set_bool(jsonc_value_t handle, bool value) { return set_value_scalar(handle, value); }
+int JSONC_CALL jsonc_value_set_signed(jsonc_value_t handle, int64_t value) { return set_value_scalar(handle, value); }
+int JSONC_CALL jsonc_value_set_unsigned(jsonc_value_t handle, uint64_t value) { return set_value_scalar(handle, value); }
+int JSONC_CALL jsonc_value_set_float(jsonc_value_t handle, double value) {
+    if (reject_non_finite_float(value)) { return JSONC_ERROR_INVALID_ARGUMENT; }
+    return set_value_scalar(handle, value);
+}
+int JSONC_CALL jsonc_value_set_any_int(jsonc_value_t handle, const char* value) {
+    return set_value_number(handle, value, [](std::string_view text) { return json_type::from_any_int(text); });
+}
+int JSONC_CALL jsonc_value_set_any_float(jsonc_value_t handle, const char* value) {
+    return set_value_number(handle, value, [](std::string_view text) { return json_type::from_any_float(text); });
+}
+int JSONC_CALL jsonc_value_set_any_number(jsonc_value_t handle, const char* value) {
+    return set_value_number(handle, value, [](std::string_view text) { return json_type::from_any_number(text); });
+}
+int JSONC_CALL jsonc_value_set_string(jsonc_value_t handle, const char* value) {
+    if (reject_null_text(value, "value must not be NULL")) { return JSONC_ERROR_INVALID_ARGUMENT; }
+    return jsonc_value_set_string_n(handle, value, std::strlen(value));
+}
+int JSONC_CALL jsonc_value_set_string_n(jsonc_value_t handle, const char* value, size_t length) {
+    if (handle == nullptr || reject_null_range(value, length, "value must not be NULL")) {
+        if (handle == nullptr) { ErrorManager::instance().setLastError("invalid value"); }
+        return JSONC_ERROR_INVALID_ARGUMENT;
+    }
+    return set_value_scalar(handle, as_byte_range(value, length));
+}
+int JSONC_CALL jsonc_value_set_object(jsonc_value_t handle, jsonc_object_t value) {
+    if (value == nullptr) {
+        ErrorManager::instance().setLastError("invalid object");
+        return JSONC_ERROR_INVALID_ARGUMENT;
+    }
+    return set_value_scalar(handle, *as_object(value));
+}
+int JSONC_CALL jsonc_value_set_array(jsonc_value_t handle, jsonc_array_t value) {
+    if (value == nullptr) {
+        ErrorManager::instance().setLastError("invalid array");
+        return JSONC_ERROR_INVALID_ARGUMENT;
+    }
+    return set_value_scalar(handle, *as_array(value));
+}
+
 int JSONC_CALL jsonc_value_get_comments_before(size_t* out_length, jsonc_value_t handle, char* data, size_t length) JSONC_TRY {
     if (out_length != nullptr) { *out_length = 0; }
     if (out_length == nullptr || handle == nullptr) {
@@ -1103,6 +1174,11 @@ int JSONC_CALL jsonc_object_set_value_n(jsonc_object_t handle, const char* key, 
     return JSONC_STATUS_OK;
 }
 JSONC_CATCH_STATUS
+
+int JSONC_CALL jsonc_object_set_value(jsonc_object_t handle, const char* key, jsonc_value_t value) {
+    if (reject_null_text(key, "key must not be NULL")) { return JSONC_ERROR_INVALID_ARGUMENT; }
+    return jsonc_object_set_value_n(handle, key, std::strlen(key), value);
+}
 
 int JSONC_CALL jsonc_object_get_bool(bool* out, jsonc_object_t handle, const char* key) { return get_object_scalar(out, handle, key); }
 
@@ -1520,6 +1596,30 @@ int JSONC_CALL jsonc_array_get_value(jsonc_value_t* out, jsonc_array_t handle, s
     return JSONC_STATUS_OK;
 }
 
+int JSONC_CALL jsonc_array_set_value(jsonc_array_t handle, size_t index, jsonc_value_t value) JSONC_TRY {
+    if (handle == nullptr || value == nullptr) {
+        ErrorManager::instance().setLastError("invalid array or value");
+        return JSONC_ERROR_INVALID_ARGUMENT;
+    }
+    if (index >= as_array(handle)->size()) {
+        ErrorManager::instance().setLastError("array index is out of range");
+        return JSONC_OUT_OF_RANGE;
+    }
+    json_type snapshot(*as_variant(value));
+    return set_array_scalar(handle, index, std::move(snapshot));
+}
+JSONC_CATCH_STATUS
+
+int JSONC_CALL jsonc_array_add_value(jsonc_array_t handle, jsonc_value_t value) JSONC_TRY {
+    if (handle == nullptr || value == nullptr) {
+        ErrorManager::instance().setLastError("invalid array or value");
+        return JSONC_ERROR_INVALID_ARGUMENT;
+    }
+    json_type snapshot(*as_variant(value));
+    return add_array_scalar(handle, std::move(snapshot));
+}
+JSONC_CATCH_STATUS
+
 bool JSONC_CALL jsonc_array_value_is_any_int_type(jsonc_array_t handle, size_t index) {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): short-circuit evaluation checks the index first.
     return valid_array_query(handle) && index < as_array(handle)->size() && as_array(handle)->operator[](index).is_number_integer();
@@ -1926,6 +2026,36 @@ int JSONC_CALL jsonc_array_clone(jsonc_array_t* out, jsonc_array_t handle) JSONC
     }
     auto* copy = new array_type(*as_array(handle));
     *out       = as_handle(copy);
+    return JSONC_STATUS_OK;
+}
+JSONC_CATCH_STATUS
+
+int JSONC_CALL jsonc_create_value(jsonc_value_t* out) JSONC_TRY {
+    if (out == nullptr) {
+        ErrorManager::instance().setLastError("out must not be NULL");
+        return JSONC_ERROR_INVALID_ARGUMENT;
+    }
+    *out = as_handle(new json_type());
+    return JSONC_STATUS_OK;
+}
+JSONC_CATCH_STATUS
+
+int JSONC_CALL jsonc_value_from_object(jsonc_value_t* out, jsonc_object_t handle) JSONC_TRY {
+    if (out == nullptr || handle == nullptr) {
+        ErrorManager::instance().setLastError("invalid output or object");
+        return JSONC_ERROR_INVALID_ARGUMENT;
+    }
+    *out = as_handle(new json_type(*as_object(handle)));
+    return JSONC_STATUS_OK;
+}
+JSONC_CATCH_STATUS
+
+int JSONC_CALL jsonc_value_from_array(jsonc_value_t* out, jsonc_array_t handle) JSONC_TRY {
+    if (out == nullptr || handle == nullptr) {
+        ErrorManager::instance().setLastError("invalid output or array");
+        return JSONC_ERROR_INVALID_ARGUMENT;
+    }
+    *out = as_handle(new json_type(*as_array(handle)));
     return JSONC_STATUS_OK;
 }
 JSONC_CATCH_STATUS
