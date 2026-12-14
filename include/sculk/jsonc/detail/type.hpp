@@ -1547,6 +1547,9 @@ public:
      * @note In expected mode, a valueless value reports error_type::invalid_state.
      * In pure no-exception mode it aborts; use is_valueless() for a non-terminating check.
      */
+#ifdef JSONC_USE_EXPECTED
+    [[nodiscard]]
+#endif
     JSONC_RESULT(void) check_valid() const {
         if (is_valueless()) { JSONC_DETAIL_THROW_EXCEPTION(invalid_state, "JSON value has no active alternative after a failed mutation"); }
 #ifdef JSONC_USE_EXPECTED
