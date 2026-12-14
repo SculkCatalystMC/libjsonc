@@ -99,12 +99,17 @@ typedef struct jsonc_array_iterator_state*  jsonc_array_iterator_t;
  * @brief C API ownership and error conventions.
  *
  * Windows C API functions use the __cdecl calling convention.
- * The floating-point value functions use double at the C boundary. Conversion
- * from internal values can lose precision or underflow to zero. If a value
- * cannot be converted within the supported range, the getters return
- * JSONC_OUT_OF_RANGE. The *_any_float text functions avoid this double
- * conversion; values representable internally may still be stored as native
- * floating point rather than preserving their original text.
+ * The bool, signed, unsigned and float conversion getters accept boolean and
+ * numeric values, including big integers and high-precision floats; other
+ * types return JSONC_TYPE_ERROR. Boolean conversion yields false for zero and
+ * true for nonzero values. Boolean sources convert to numeric zero or one.
+ * Floating-point values converted to integers are truncated toward zero after
+ * range checking. Negative nonzero values cannot be converted to unsigned.
+ * Non-finite values and values outside the supported destination range return
+ * JSONC_OUT_OF_RANGE. Floating-point functions use double at the C boundary;
+ * conversion can lose precision or underflow to zero. The *_any_float text
+ * functions avoid this double conversion; values representable internally may
+ * still be stored as native floating point rather than preserving their original text.
  *
  * Fallible functions return a status and write ordinary output parameters
  * only on success. Creation and parsing return owned handles. A failure leaves
@@ -122,8 +127,8 @@ typedef struct jsonc_array_iterator_state*  jsonc_array_iterator_t;
  * Reading a missing object key never inserts it: status-returning getters
  * return JSONC_KEY_ERROR, while boolean and type queries return false or
  * JSONC_VALUE_TYPE_INVALID. Use jsonc_object_get_or_create() for explicit insertion.
- * Key-comment setters require an existing key; value-comment setters can
- * create a missing key.
+ * Key-comment setters require an existing key. Value-comment setters create
+ * a missing key with a null value, even when NULL is passed to clear comments.
  * Array getters report JSONC_OUT_OF_RANGE, or false/JSONC_VALUE_TYPE_INVALID
  * for boolean/type queries.
  * The value, object and array type queries and the numeric-category boolean
@@ -138,6 +143,15 @@ typedef struct jsonc_array_iterator_state*  jsonc_array_iterator_t;
  * written and JSONC_ERROR_BUFFER_TOO_SMALL is returned. Otherwise the entire
  * payload and terminating NUL are written. Other failures write zero length.
  * Serialization validates emitted text; comments are not ASCII-escaped.
+ *
+ * Comment getters join stored comment strings with a single '\n' between
+ * entries. Setters replace the list by splitting the NUL-terminated input on
+ * '\n', retaining empty segments, including leading and trailing ones. NULL
+ * clears the list; an empty string instead stores one empty entry. Both an
+ * empty list and a single empty entry read back as an empty string. The joined
+ * form cannot preserve arbitrary C++ list boundaries, for example when an
+ * individual entry contains a newline. Setters cannot accept embedded NUL
+ * bytes. Serialization omits empty lines at the edges of a comment list.
  *
  * Status-returning functions report JSONC_ERROR_INVALID_ARGUMENT for a
  * checked invalid argument (including a required NULL pointer). In addition,
@@ -185,7 +199,10 @@ typedef struct jsonc_array_iterator_state*  jsonc_array_iterator_t;
  * modifications can therefore force reserialization. An invalidated result is
  * released on the next dump, jsonc_clear_dump_cache(), or thread exit.
  * The cache does not make concurrent access to the same value safe; callers
- * must synchronize such access. Writes outside the C API cannot be tracked.
+ * must synchronize such access. Writes outside the C API cannot be tracked:
+ * after such a write, each thread with a pending dump for the changed data
+ * must call jsonc_clear_dump_cache() before reusing it, or it may receive
+ * stale output.
  *
  * The compiled C API catches allocation and other C++ exceptions at operations
  * that may throw. Allocation failure sets "out of memory"; other exceptions
@@ -647,7 +664,7 @@ JSONC_API int JSONC_CALL jsonc_object_get_any_int(size_t* out_length, jsonc_obje
  */
 JSONC_API int JSONC_CALL jsonc_object_set_any_int(jsonc_object_t handle, const char* key, const char* value);
 /**
- * @brief Read key as double; key must contain a compatible floating-point value.
+ * @brief Convert key's boolean or numeric value to double.
  * @param out Receives the result on success; unchanged on failure.
  * @param handle Valid object handle to read or modify; it must remain alive during the call.
  * @param key NUL-terminated object key; it must not be NULL.
@@ -851,7 +868,9 @@ JSONC_API int JSONC_CALL jsonc_object_iterator_end(jsonc_object_iterator_t* out,
  * @brief Return whether an object iterator points to a valid entry.
  * @param iterator Owned or NULL object iterator handle.
  * @return true only when @p iterator is non-NULL and points before the object end.
- * @note NULL, end, and detached/invalid iterators are not valid; mutation can invalidate iterator validity.
+ * @note NULL and end iterators return false. This function cannot detect a
+ * dangling iterator or destroyed or modified object; do not use it to test
+ * whether a dangling or invalidated iterator is safe.
  */
 JSONC_API bool JSONC_CALL jsonc_object_iterator_valid(jsonc_object_iterator_t iterator);
 /**
@@ -1077,6 +1096,7 @@ JSONC_API int JSONC_CALL jsonc_object_set_key_comments_after_n(jsonc_object_t ha
  * @param key NUL-terminated object key; it must not be NULL.
  * @param comments NUL-terminated replacement comment text, or NULL to clear comments.
  * @return JSONC_STATUS_OK or JSONC_KEY_ERROR if lookup fails.
+ * @note A missing key is created with a null value, including when comments is NULL.
  * @note NULL clears comments and does not change the last-error state on success.
  */
 JSONC_API int JSONC_CALL jsonc_object_set_value_comments_before(jsonc_object_t handle, const char* key, const char* comments);
@@ -1087,6 +1107,7 @@ JSONC_API int JSONC_CALL jsonc_object_set_value_comments_before(jsonc_object_t h
  * @param key_length Number of key bytes.
  * @param comments NUL-terminated comment text, or NULL to clear.
  * @return JSONC_STATUS_OK or JSONC_KEY_ERROR if lookup fails.
+ * @note A missing key is created with a null value, including when comments is NULL.
  */
 JSONC_API int JSONC_CALL jsonc_object_set_value_comments_before_n(jsonc_object_t handle, const char* key, size_t key_length, const char* comments);
 /**
@@ -1095,6 +1116,7 @@ JSONC_API int JSONC_CALL jsonc_object_set_value_comments_before_n(jsonc_object_t
  * @param key NUL-terminated object key; it must not be NULL.
  * @param comments NUL-terminated replacement comment text, or NULL to clear comments.
  * @return JSONC_STATUS_OK or JSONC_KEY_ERROR if lookup fails.
+ * @note A missing key is created with a null value, including when comments is NULL.
  * @note NULL clears comments and does not change the last-error state on success.
  */
 JSONC_API int JSONC_CALL jsonc_object_set_value_comments_after(jsonc_object_t handle, const char* key, const char* comments);
@@ -1105,6 +1127,7 @@ JSONC_API int JSONC_CALL jsonc_object_set_value_comments_after(jsonc_object_t ha
  * @param key_length Number of key bytes.
  * @param comments NUL-terminated comment text, or NULL to clear.
  * @return JSONC_STATUS_OK or JSONC_KEY_ERROR if lookup fails.
+ * @note A missing key is created with a null value, including when comments is NULL.
  */
 JSONC_API int JSONC_CALL jsonc_object_set_value_comments_after_n(jsonc_object_t handle, const char* key, size_t key_length, const char* comments);
 /**
@@ -1470,7 +1493,9 @@ JSONC_API int JSONC_CALL jsonc_array_iterator_end(jsonc_array_iterator_t* out, j
  * @brief Return whether an array iterator points to a valid element.
  * @param iterator Owned or NULL array iterator handle.
  * @return true only when @p iterator is non-NULL and points before the array end.
- * @note NULL, end, and detached/invalid iterators are not valid; mutation can invalidate iterator validity.
+ * @note NULL and end iterators return false. This function cannot detect a
+ * dangling iterator or destroyed or modified array; do not use it to test
+ * whether a dangling or invalidated iterator is safe.
  */
 JSONC_API bool JSONC_CALL jsonc_array_iterator_valid(jsonc_array_iterator_t iterator);
 /**

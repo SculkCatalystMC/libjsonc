@@ -361,13 +361,9 @@ inline constexpr char get_current_char(std::string_view& s) {
     return c;
 }
 
-/**
- * Parse all of @p num_str as a finite long double.
- * @param out Destination for the parsed value.
- * @return True if conversion consumed the input and produced a finite value.
- */
 #if defined(__APPLE__)
-inline bool parse_float_c_locale(std::string_view num_str, long double& out) {
+template <std::floating_point T>
+inline bool parse_float_c_locale(std::string_view num_str, T& out, bool allow_underflow = false) {
     struct numeric_locale {
         locale_t value = newlocale(LC_NUMERIC_MASK, "C", nullptr);
         numeric_locale() {
@@ -379,13 +375,26 @@ inline bool parse_float_c_locale(std::string_view num_str, long double& out) {
     std::string                 buf{num_str};
     char*                       end = nullptr;
     errno                           = 0;
-    long double parsed              = strtold_l(buf.c_str(), &end, locale.value);
-    if (end == buf.c_str() || end != buf.c_str() + buf.size() || errno == ERANGE || !std::isfinite(parsed)) { return false; }
+    const T parsed                  = [&] {
+        if constexpr (std::same_as<T, float>) {
+            return strtof_l(buf.c_str(), &end, locale.value);
+        } else if constexpr (std::same_as<T, double>) {
+            return strtod_l(buf.c_str(), &end, locale.value);
+        } else {
+            return strtold_l(buf.c_str(), &end, locale.value);
+        }
+    }();
+    if (end == buf.c_str() || end != buf.c_str() + buf.size() || (errno == ERANGE && !allow_underflow) || !std::isfinite(parsed)) { return false; }
     out = parsed;
     return true;
 }
 #endif
 
+/**
+ * Parse all of @p num_str as a finite long double.
+ * @param out Destination for the parsed value.
+ * @return True if conversion consumed the input and produced a finite value.
+ */
 inline bool parse_float_compat(std::string_view num_str, long double& out) {
     if (num_str.empty()) { return false; }
 #if defined(__APPLE__)

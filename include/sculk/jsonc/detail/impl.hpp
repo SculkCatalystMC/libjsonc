@@ -1463,7 +1463,7 @@ JSONC_RESULT(T) checked_numeric_text(std::string_view text) {
         if (!number.digits.empty()) {
             for (std::int64_t i = 0; i < number.order; ++i) {
                 const auto digit = static_cast<std::size_t>(i) < number.digits.size() ? number.digits[static_cast<std::size_t>(i)] - '0' : 0;
-                magnitude        = static_cast<Unsigned>(magnitude * 10 + digit);
+                magnitude        = static_cast<Unsigned>(magnitude * 10 + static_cast<Unsigned>(digit));
             }
         }
         if constexpr (std::is_signed_v<T>) {
@@ -1476,17 +1476,12 @@ JSONC_RESULT(T) checked_numeric_text(std::string_view text) {
         }
         T value{};
 #if defined(__APPLE__)
-        if constexpr (std::same_as<T, long double>) {
-            if (parse_float_compat(text, value)) { return value; }
-            // Validated text inside the finite range can fail here only on underflow.
-            return number.negative ? -T{0} : T{0};
-        } else
+        if (parse_float_c_locale(text, value, true)) { return value; }
+#else
+        const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+        if (result.ec == std::errc{} && result.ptr == text.data() + text.size()) { return value; }
+        if (result.ec == std::errc::result_out_of_range) { return number.negative ? -T{0} : T{0}; }
 #endif
-        {
-            const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
-            if (result.ec == std::errc{} && result.ptr == text.data() + text.size()) { return value; }
-            if (result.ec == std::errc::result_out_of_range) { return number.negative ? -T{0} : T{0}; }
-        }
         JSONC_DETAIL_OUT_OF_RANGE("numeric conversion: floating-point text cannot be converted");
     }
 }

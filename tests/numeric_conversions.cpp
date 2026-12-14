@@ -211,7 +211,10 @@ int check_numeric_conversions() {
         "character arithmetic targets"
     );
     check(get<signed char>(decimal("127.0")) == 127, "small signed maximum");
+    check(get<unsigned char>(decimal("255.0")) == 255, "small unsigned maximum");
     check(get<float>(decimal("16777217.0")) == 16777216.0f, "allowed rounding");
+    check(get<float>(decimal("1e-45")) == std::numeric_limits<float>::denorm_min(), "text conversion preserves float subnormal");
+    check(get<double>(decimal("5e-324")) == std::numeric_limits<double>::denorm_min(), "text conversion preserves double subnormal");
     check(get<float>(decimal("1e-999999999999999999999")) == 0, "allowed extreme underflow");
     check(std::signbit(get<float>(decimal("-1e-999999999999999999999"))), "underflow preserves sign");
     check(get<float>(decimal("340282346638528859811704183484516925440.0")) == std::numeric_limits<float>::max(), "exact float maximum");
