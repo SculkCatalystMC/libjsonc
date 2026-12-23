@@ -1,12 +1,5 @@
 #include <sculk/jsonc/libjsonc.hpp>
 
-#if defined(JSONC_TEST_TSL) && !defined(JSONC_USE_TSL_ORDERED_MAP)
-#error "The ordered-map backend definition was not propagated"
-#endif
-#if !defined(JSONC_TEST_TSL) && defined(JSONC_USE_TSL_ORDERED_MAP)
-#error "The built-in backend unexpectedly enabled ordered-map"
-#endif
-
 #ifdef JSONC_TEST_C_API
 #include <sculk/cjsonc/libjsonc.h>
 #endif

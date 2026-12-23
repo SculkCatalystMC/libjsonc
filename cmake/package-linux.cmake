@@ -5,10 +5,6 @@ endif()
 set(glibc_version "")
 set(libraries "${JSONC_LIBRARY}")
 
-if(JSONC_TSL_LIBRARY)
-	list(APPEND libraries "${JSONC_TSL_LIBRARY}")
-endif()
-
 foreach(library IN LISTS libraries)
 	execute_process(
 		COMMAND "${JSONC_READELF}" --wide --dynamic "${library}"

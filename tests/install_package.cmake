@@ -21,8 +21,11 @@ set(configure_command "${CMAKE_COMMAND}"
 	-G "${JSONC_TEST_GENERATOR}"
 	"-DCMAKE_PREFIX_PATH=${prefix_path}"
 	"-DCMAKE_CXX_COMPILER=${JSONC_TEST_CXX_COMPILER}"
-	"-DCMAKE_BUILD_TYPE=${JSONC_TEST_CONFIG}"
-	"-DCMAKE_DISABLE_FIND_PACKAGE_tsl-ordered-map=TRUE")
+	"-DCMAKE_BUILD_TYPE=${JSONC_TEST_CONFIG}")
+
+if(JSONC_TEST_C_COMPILER)
+	list(APPEND configure_command "-DCMAKE_C_COMPILER=${JSONC_TEST_C_COMPILER}")
+endif()
 
 if(JSONC_TEST_GENERATOR_PLATFORM)
 	list(APPEND configure_command -A "${JSONC_TEST_GENERATOR_PLATFORM}")
@@ -41,7 +44,7 @@ if(CMAKE_HOST_WIN32)
 endif()
 
 if(JSONC_TEST_ALL_VARIANTS)
-	set(expected_components builtin tsl capi_static capi_shared capi_static_tsl capi_shared_tsl)
+	set(expected_components libjsonc capi_static capi_shared)
 
 	foreach(component IN LISTS expected_components)
 		if(NOT component IN_LIST JSONC_TEST_COMPONENTS)
@@ -84,17 +87,17 @@ endforeach()
 if(JSONC_TEST_ALL_VARIANTS)
 	execute_process(COMMAND ${configure_command}
 		-S "${JSONC_SOURCE_DIR}/tests/package_consumer" -B "${test_dir}/default-find"
-		"-DJSONC_TEST_COMPONENT=builtin" "-DJSONC_TEST_DEFAULT_FIND=ON"
+		"-DJSONC_TEST_COMPONENT=libjsonc" "-DJSONC_TEST_DEFAULT_FIND=ON"
 		RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
 
 	if(NOT result STREQUAL "0")
 		message(FATAL_ERROR "Default package discovery failed: ${output}${error}")
 	endif()
 
-	foreach(conflict IN ITEMS backend linkage capi_backend)
+	foreach(conflict IN ITEMS linkage)
 		execute_process(COMMAND ${configure_command}
 			-S "${JSONC_SOURCE_DIR}/tests/package_consumer" -B "${test_dir}/conflict-${conflict}"
-			"-DJSONC_TEST_COMPONENT=builtin" "-DJSONC_TEST_CONFLICT=${conflict}"
+			"-DJSONC_TEST_COMPONENT=libjsonc" "-DJSONC_TEST_CONFLICT=${conflict}"
 			RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
 
 		if(result STREQUAL "0" OR NOT "${output}${error}" MATCHES "JSONC_(BACKEND|CAPI_LINKAGE)")
@@ -102,19 +105,14 @@ if(JSONC_TEST_ALL_VARIANTS)
 		endif()
 	endforeach()
 
-	foreach(variant IN ITEMS builtin tsl builtin-no_exception builtin-expected builtin-expected_code)
-		if(variant STREQUAL "tsl")
-			set(backend tsl)
-			set(capi_component capi_static_tsl)
-		else()
-			set(backend builtin)
-			set(capi_component capi_static)
-		endif()
+	foreach(variant IN ITEMS libjsonc libjsonc-no_exception libjsonc-expected libjsonc-expected_code)
+		set(backend libjsonc)
+		set(capi_component capi_static)
 
-		if(variant STREQUAL "builtin" OR variant STREQUAL "tsl")
+		if(variant STREQUAL "libjsonc")
 			set(error_mode "")
 		else()
-			string(REPLACE "builtin-" "" error_mode "${variant}")
+			string(REPLACE "libjsonc-" "" error_mode "${variant}")
 		endif()
 
 		execute_process(COMMAND ${configure_command}
@@ -144,7 +142,7 @@ if(JSONC_TEST_ALL_VARIANTS)
 
 	execute_process(COMMAND ${configure_command}
 		-S "${JSONC_SOURCE_DIR}/tests/package_consumer" -B "${test_dir}/source-consumer"
-		"-DJSONC_TEST_COMPONENT=builtin" "-DJSONC_TEST_SOURCE_CONSUMER=ON"
+		"-DJSONC_TEST_COMPONENT=libjsonc" "-DJSONC_TEST_SOURCE_CONSUMER=ON"
 		"-DJSONC_TEST_SOURCE_DIR=${JSONC_SOURCE_DIR}"
 		RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
 

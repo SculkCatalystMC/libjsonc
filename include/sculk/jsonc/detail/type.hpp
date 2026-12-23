@@ -8,6 +8,7 @@
 #pragma once
 #include "container.hpp"
 #include "exception.hpp"
+#include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <format>
@@ -39,16 +40,19 @@ enum class value_type : std::uint8_t {
 
 namespace detail {
 
+template <typename Allocator>
 class serialization_writer;
 class object_parser_access;
-template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+template <typename Allocator>
+using json_comment_list_t = std::vector<allocator_string_t<Allocator>, nested_allocator_t<Allocator, allocator_string_t<Allocator>>>;
+template <bool JsoncIsOrdered, bool JsoncAllowComments, typename Allocator = std::allocator<std::byte>>
 class basic_jsonc;
 
 template <typename T>
 inline constexpr bool is_basic_jsonc_specialization = false;
 
-template <bool Ordered, bool Comments, bool NodeMap>
-inline constexpr bool is_basic_jsonc_specialization<basic_jsonc<Ordered, Comments, NodeMap>> = true;
+template <bool Ordered, bool Comments, typename Allocator>
+inline constexpr bool is_basic_jsonc_specialization<basic_jsonc<Ordered, Comments, Allocator>> = true;
 
 /// Non-string bounded array or type with member begin/end.
 template <typename T>
@@ -65,6 +69,16 @@ concept is_object_like = is_range_loopable<T> && requires {
     typename std::remove_cvref_t<T>::key_type;
     typename std::remove_cvref_t<T>::mapped_type;
 };
+
+[[nodiscard]] inline std::string_view checked_string_pointer(const char* value) {
+    if (value != nullptr) { return value; }
+#ifdef JSONC_NO_EXCEPTION
+    std::abort();
+#else
+    throw type_error("cannot construct a JSON string from a null pointer");
+#endif
+}
+
 /// Default-emplace alternative @p idx in @p v using the supplied index sequence; return false if out of range.
 template <typename Var, std::size_t... Is>
 constexpr bool emplace_variant_impl(Var& v, std::size_t idx, std::index_sequence<Is...>) {
@@ -101,66 +115,107 @@ constexpr decltype(auto) visit_valid_storage(
 }
 
 /** Owned, validated textual representation of an integer. */
-struct basic_big_integer {
+template <typename Allocator = std::allocator<std::byte>>
+struct allocated_big_integer {
+    using allocator_type = Allocator;
+    using string_type    = allocator_string_t<allocator_type>;
     /**
      * Construct the numeric value zero.
      * @return A textual big-integer wrapper representing zero.
      */
-    basic_big_integer() noexcept = default;
+    allocated_big_integer() = default;
+    explicit allocated_big_integer(const allocator_type& alloc) : text_(rebind_allocator_t<allocator_type, char>(alloc)) {}
+    allocated_big_integer(const allocated_big_integer& other, const allocator_type& alloc)
+    : text_(other.text_, rebind_allocator_t<allocator_type, char>(alloc)) {}
+    allocated_big_integer(allocated_big_integer&& other, const allocator_type& alloc)
+    : text_(std::move(other.text_), rebind_allocator_t<allocator_type, char>(alloc)) {}
+    allocated_big_integer(const allocated_big_integer&) = default;
+    allocated_big_integer(allocated_big_integer&&)      = default;
+    allocated_big_integer& operator=(const allocated_big_integer& other) {
+        if (this != &other) { text_ = other.text_; }
+        return *this;
+    }
+    allocated_big_integer& operator=(allocated_big_integer&& other) noexcept(noexcept(text_ = std::move(other.text_))) {
+        if (this != &other) { text_ = std::move(other.text_); }
+        return *this;
+    }
+    [[nodiscard]] allocator_type get_allocator() const { return allocator_type(text_.get_allocator()); }
     /**
      * Parse a complete integer representation.
      * @param val Numeric text to validate and copy.
      * @return A wrapper when @p val is a complete JSON integer; otherwise `nullopt`.
      */
-    static std::optional<basic_big_integer> from_text(std::string_view val);
+    static std::optional<allocated_big_integer> from_text(std::string_view val, const allocator_type& alloc = allocator_type{});
     /**
      * Compare the stored representations.
      * @param other Wrapper to compare with.
      * @return `true` if the strings are identical; comparison is lexical, not numeric.
      */
-    bool operator==(const basic_big_integer& other) const noexcept { return text() == other.text(); }
+    bool operator==(const allocated_big_integer& other) const noexcept { return text() == other.text(); }
     /** Validated numeric text; the default-constructed wrapper represents zero. */
     [[nodiscard]] std::string_view text() const noexcept { return text_.empty() ? std::string_view{"0"} : text_; }
 
 private:
     struct validated_text_t {};
-    explicit basic_big_integer(std::string_view val, validated_text_t) : text_(val) {}
-    std::string text_;
+    explicit allocated_big_integer(std::string_view val, const allocator_type& alloc, validated_text_t)
+    : text_(val, rebind_allocator_t<allocator_type, char>(alloc)) {}
+    string_type text_;
 };
+using basic_big_integer = allocated_big_integer<>;
 
 /** Owned, validated textual representation of a floating-point number. */
-struct basic_high_precision_float {
+template <typename Allocator = std::allocator<std::byte>>
+struct allocated_high_precision_float {
+    using allocator_type = Allocator;
+    using string_type    = allocator_string_t<allocator_type>;
     /**
      * Construct the numeric value zero.
      * @return A textual high-precision-float wrapper representing zero.
      */
-    basic_high_precision_float() noexcept = default;
+    allocated_high_precision_float() = default;
+    explicit allocated_high_precision_float(const allocator_type& alloc) : text_(rebind_allocator_t<allocator_type, char>(alloc)) {}
+    allocated_high_precision_float(const allocated_high_precision_float& other, const allocator_type& alloc)
+    : text_(other.text_, rebind_allocator_t<allocator_type, char>(alloc)) {}
+    allocated_high_precision_float(allocated_high_precision_float&& other, const allocator_type& alloc)
+    : text_(std::move(other.text_), rebind_allocator_t<allocator_type, char>(alloc)) {}
+    allocated_high_precision_float(const allocated_high_precision_float&) = default;
+    allocated_high_precision_float(allocated_high_precision_float&&)      = default;
+    allocated_high_precision_float& operator=(const allocated_high_precision_float& other) {
+        if (this != &other) { text_ = other.text_; }
+        return *this;
+    }
+    allocated_high_precision_float& operator=(allocated_high_precision_float&& other) noexcept(noexcept(text_ = std::move(other.text_))) {
+        if (this != &other) { text_ = std::move(other.text_); }
+        return *this;
+    }
+    [[nodiscard]] allocator_type get_allocator() const { return allocator_type(text_.get_allocator()); }
     /**
      * Parse a complete floating-point representation.
      * @param val Numeric text to validate and copy.
      * @return A wrapper when @p val is a complete non-integer JSON number; otherwise `nullopt`.
      */
-    static std::optional<basic_high_precision_float> from_text(std::string_view val);
+    static std::optional<allocated_high_precision_float> from_text(std::string_view val, const allocator_type& alloc = allocator_type{});
     /**
      * Compare the stored representations.
      * @param other Wrapper to compare with.
      * @return `true` if the strings are identical; comparison is lexical, not numeric.
      */
-    bool operator==(const basic_high_precision_float& other) const noexcept { return text() == other.text(); }
+    bool operator==(const allocated_high_precision_float& other) const noexcept { return text() == other.text(); }
     /** Validated numeric text; the default-constructed wrapper represents zero. */
     [[nodiscard]] std::string_view text() const noexcept { return text_.empty() ? std::string_view{"0"} : text_; }
 
 private:
     struct validated_text_t {};
-    explicit basic_high_precision_float(std::string_view val, validated_text_t) : text_(val) {}
-    std::string text_;
+    explicit allocated_high_precision_float(std::string_view val, const allocator_type& alloc, validated_text_t)
+    : text_(val, rebind_allocator_t<allocator_type, char>(alloc)) {}
+    string_type text_;
 };
+using basic_high_precision_float = allocated_high_precision_float<>;
 
 /**
  * JSON value with configurable object ordering and comment storage.
  * @tparam JsoncIsOrdered Preserve object insertion order rather than sorting keys.
  * @tparam JsoncAllowComments Store comments and enable comment APIs.
- * @tparam JsoncNodeMap Use node-based sorted objects; must be false for insertion-ordered objects.
  *
  * JSONC_RESULT operations report errors by exception, std::expected, or abort,
  * depending on configuration. References and iterators borrow this value and
@@ -185,18 +240,22 @@ private:
  *   optional; type/key/range errors, failed conversion operators and
  *   serialization errors abort. Use try_dump to detect serialization errors.
  */
-template <bool JsoncIsOrdered, bool JsoncAllowComments, bool JsoncNodeMap>
+template <bool JsoncIsOrdered, bool JsoncAllowComments, typename Allocator>
 class basic_jsonc {
-    static_assert(!JsoncIsOrdered || !JsoncNodeMap, "Insertion-ordered JSON cannot use the node map backend");
-
 public:
+    using allocator_type            = Allocator;
+    using string_type               = allocator_string_t<allocator_type>;
+    using comment_list_type         = json_comment_list_t<allocator_type>;
+    using big_integer_type          = allocated_big_integer<allocator_type>;
+    using high_precision_float_type = allocated_high_precision_float<allocator_type>;
+
     /**
      * Object storage with the configured key-ordering policy.
      * Entry iterators expose a const key and a JSON value reference for both
      * backends. Use basic_jsonc::items() for entries through a JSON value.
      * Entries are reference proxies: copying one retains references to the
      * object. Entry iterators return proxies by value, so use auto&&
-     * in range loops. Node-backed objects preserve existing iterators and
+     * in range loops. Sorted objects preserve existing iterators and
      * references on insertion and invalidate only erased entries on erasure.
      * Other backends may invalidate them on insertion or erasure. Assignment,
      * clearing, and destruction may invalidate them for all backends; reacquire
@@ -204,9 +263,13 @@ public:
      */
     class basic_object {
     public:
-        using map_type =
-            std::conditional_t<JsoncIsOrdered, ordered_string_map<basic_jsonc>, sorted_string_map<basic_jsonc, JsoncNodeMap>>; ///< Underlying map.
-        using jsonc_type             = basic_jsonc;                                                                            ///< Member value type.
+        using allocator_type = Allocator;
+        using map_type       = std::conditional_t<
+            JsoncIsOrdered,
+            ordered_string_map<basic_jsonc, allocator_type>,
+            sorted_string_map<basic_jsonc, allocator_type>>; ///< Underlying
+                                                             ///< map.
+        using jsonc_type             = basic_jsonc;          ///< Member value type.
         using iterator               = typename map_type::iterator;
         using const_iterator         = typename map_type::const_iterator;
         using const_entry_iterator   = typename map_type::const_iterator;
@@ -220,6 +283,56 @@ public:
          * @return An object with no members.
          */
         basic_object() = default;
+        explicit basic_object(const allocator_type& alloc) : storage_(alloc), key_comments_(make_key_comments(alloc)) {}
+        basic_object(const basic_object& other, const allocator_type& alloc)
+        : storage_(other.storage_, alloc),
+          key_comments_(copy_key_comments(other.key_comments_, alloc)) {}
+        basic_object(basic_object&& other, const allocator_type& alloc)
+        : storage_(std::move(other.storage_), alloc),
+          key_comments_(move_key_comments(std::move(other.key_comments_), alloc)) {}
+        basic_object(const basic_object&) = default;
+        basic_object(basic_object&&)      = default;
+        basic_object& operator=(const basic_object& other) {
+            if (this != &other) {
+                if constexpr (std::allocator_traits<allocator_type>::propagate_on_container_copy_assignment::value) {
+                    storage_      = other.storage_;
+                    key_comments_ = other.key_comments_;
+                } else {
+                    basic_object copy(other, get_allocator());
+                    storage_      = std::move(copy.storage_);
+                    key_comments_ = std::move(copy.key_comments_);
+                }
+            }
+            return *this;
+        }
+        basic_object& operator=(basic_object&& other) noexcept(
+            std::allocator_traits<allocator_type>::propagate_on_container_move_assignment::value
+            && std::is_nothrow_move_assignable_v<map_type> && std::is_nothrow_move_assignable_v<key_comments_map_type>
+        ) {
+            if (this != &other) {
+                if constexpr (std::allocator_traits<allocator_type>::propagate_on_container_move_assignment::value) {
+                    storage_      = std::move(other.storage_);
+                    key_comments_ = std::move(other.key_comments_);
+                } else {
+                    basic_object moved(std::move(other), get_allocator());
+                    storage_      = std::move(moved.storage_);
+                    key_comments_ = std::move(moved.key_comments_);
+                }
+            }
+            return *this;
+        }
+        [[nodiscard]] allocator_type get_allocator() const { return storage_.get_allocator(); }
+        friend void                  swap(basic_object& left, basic_object& right) {
+            if (&left == &right) { return; }
+            if constexpr (std::allocator_traits<allocator_type>::propagate_on_container_swap::value) {
+                left.storage_.swap(right.storage_);
+                left.key_comments_.swap(right.key_comments_);
+            } else {
+                assert(left.get_allocator() == right.get_allocator());
+                left.storage_.swap(right.storage_);
+                left.key_comments_.swap(right.key_comments_);
+            }
+        }
         /**
          * Construct an object from an initializer list.
          * @param val Key/value pairs to copy into the object.
@@ -307,7 +420,7 @@ public:
         /**
          * Reserve space for object entries.
          * @param count Minimum entry capacity to prepare.
-         * @note Has no effect for the node backend; other backends may invalidate iterators and references.
+         * @note Has no effect for sorted objects; ordered objects may invalidate iterators and references.
          */
         void reserve(std::size_t count) { storage_.reserve(count); }
 
@@ -323,7 +436,7 @@ public:
          * @note With JSONC_NO_EXCEPTION alone, serialization errors abort; use try_dump to detect them.
          * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
          */
-        [[nodiscard]] JSONC_SERIALIZATION_RESULT(std::string) dump(
+        [[nodiscard]] JSONC_SERIALIZATION_RESULT(string_type) dump(
             int  indent                     = 4,
             bool ensure_ascii               = false,
             bool ignore_comments            = false,
@@ -342,7 +455,7 @@ public:
          * @return Serialized text, or an empty optional for non-finite floating-point values, invalid UTF-8, or unsafe comments.
          * @note Allocation failures are not guaranteed to be recoverable.
          */
-        [[nodiscard]] std::optional<std::string> try_dump(
+        [[nodiscard]] std::optional<string_type> try_dump(
             int  indent                     = 4,
             bool ensure_ascii               = false,
             bool ignore_comments            = false,
@@ -363,10 +476,10 @@ public:
          * @param index Zero-based position; must be less than size().
          * @return A borrowed reference to the key string.
          * @pre @p index is less than size().
-         * @note Linear time for node-backed objects; constant time for other backends.
+         * @note Linear time for sorted objects; constant time for ordered objects.
          * @note The reference may be invalidated by object mutation.
          */
-        [[nodiscard]] const std::string& key_index(std::size_t index) const noexcept;
+        [[nodiscard]] const string_type& key_index(std::size_t index) const noexcept;
 
         /**
          * Get the mutable beginning of the member range.
@@ -522,7 +635,7 @@ public:
          * @return A mutable reference to the list, creating a record even when the key is not a member.
          * @note The reference is borrowed and may be invalidated by comment-map mutation or object destruction.
          */
-        [[nodiscard]] std::vector<std::string>& key_before_comments(std::string_view index)
+        [[nodiscard]] comment_list_type& key_before_comments(std::string_view index)
             requires(JsoncAllowComments);
         /**
          * Access an existing key's before-comment list.
@@ -530,7 +643,7 @@ public:
          * @return A borrowed const reference to the stored list.
          * @throws key_error if no comment record exists and exceptions are enabled.
          */
-        [[nodiscard]] JSONC_RESULT(const std::vector<std::string>&) key_before_comments(std::string_view index) const
+        [[nodiscard]] JSONC_RESULT(const comment_list_type&) key_before_comments(std::string_view index) const
             requires(JsoncAllowComments);
 
         /**
@@ -539,7 +652,7 @@ public:
          * @return A mutable reference to the list, creating a record even when the key is not a member.
          * @note The reference is borrowed and may be invalidated by comment-map mutation or object destruction.
          */
-        [[nodiscard]] std::vector<std::string>& key_after_comments(std::string_view index)
+        [[nodiscard]] comment_list_type& key_after_comments(std::string_view index)
             requires(JsoncAllowComments);
         /**
          * Access an existing key's after-comment list.
@@ -547,7 +660,7 @@ public:
          * @return A borrowed const reference to the stored list.
          * @throws key_error if no comment record exists and exceptions are enabled.
          */
-        [[nodiscard]] JSONC_RESULT(const std::vector<std::string>&) key_after_comments(std::string_view index) const
+        [[nodiscard]] JSONC_RESULT(const comment_list_type&) key_after_comments(std::string_view index) const
             requires(JsoncAllowComments);
 
         /**
@@ -556,7 +669,7 @@ public:
          * @return An owned copy of the comment list.
          * @throws key_error if no comment record exists and exceptions are enabled.
          */
-        [[nodiscard]] JSONC_RESULT(std::vector<std::string>) get_key_before_comments(std::string_view index) const
+        [[nodiscard]] JSONC_RESULT(comment_list_type) get_key_before_comments(std::string_view index) const
             requires(JsoncAllowComments);
         /**
          * Copy a key's after-comments.
@@ -564,7 +677,7 @@ public:
          * @return An owned copy of the comment list.
          * @throws key_error if no comment record exists and exceptions are enabled.
          */
-        [[nodiscard]] JSONC_RESULT(std::vector<std::string>) get_key_after_comments(std::string_view index) const
+        [[nodiscard]] JSONC_RESULT(comment_list_type) get_key_after_comments(std::string_view index) const
             requires(JsoncAllowComments);
 
         /**
@@ -575,7 +688,7 @@ public:
          * @throws key_error if the comment record is absent and exceptions are enabled.
          * @throws out_of_range if @p comment_index is invalid and exceptions are enabled.
          */
-        [[nodiscard]] JSONC_RESULT(std::string) get_key_before_comment(std::string_view index, std::size_t comment_index) const
+        [[nodiscard]] JSONC_RESULT(string_type) get_key_before_comment(std::string_view index, std::size_t comment_index) const
             requires(JsoncAllowComments);
         /**
          * Copy one after-key comment.
@@ -585,7 +698,7 @@ public:
          * @throws key_error if the comment record is absent and exceptions are enabled.
          * @throws out_of_range if @p comment_index is invalid and exceptions are enabled.
          */
-        [[nodiscard]] JSONC_RESULT(std::string) get_key_after_comment(std::string_view index, std::size_t comment_index) const
+        [[nodiscard]] JSONC_RESULT(string_type) get_key_after_comment(std::string_view index, std::size_t comment_index) const
             requires(JsoncAllowComments);
 
         /**
@@ -594,7 +707,7 @@ public:
          * @param comments Comment strings; empty entries at either end are discarded.
          * @return `true` if @p index is a member and its comment list was replaced; otherwise `false`.
          */
-        bool set_key_before_comments(std::string_view index, const std::vector<std::string>& comments)
+        bool set_key_before_comments(std::string_view index, const json_comment_list_t<allocator_type>& comments)
             requires(JsoncAllowComments);
         /**
          * Replace the after-key comments for a member.
@@ -602,7 +715,7 @@ public:
          * @param comments Comment strings; empty entries at either end are discarded.
          * @return `true` if @p index is a member and its comment list was replaced; otherwise `false`.
          */
-        bool set_key_after_comments(std::string_view index, const std::vector<std::string>& comments)
+        bool set_key_after_comments(std::string_view index, const json_comment_list_t<allocator_type>& comments)
             requires(JsoncAllowComments);
 
         /**
@@ -673,12 +786,60 @@ public:
 
     private:
         struct key_comments {
-            std::vector<std::string> before_comments_{};
-            std::vector<std::string> after_comments_{};
+            using allocator_type = Allocator;
+            key_comments()
+                requires std::default_initializable<allocator_type>
+            : key_comments(allocator_type{}) {}
+            explicit key_comments(const allocator_type& alloc)
+            : before_comments_(nested_allocator_t<allocator_type, string_type>(alloc)),
+              after_comments_(nested_allocator_t<allocator_type, string_type>(alloc)) {}
+            key_comments(const key_comments& other, const allocator_type& alloc)
+            : before_comments_(other.before_comments_, nested_allocator_t<allocator_type, string_type>(alloc)),
+              after_comments_(other.after_comments_, nested_allocator_t<allocator_type, string_type>(alloc)) {}
+            key_comments(key_comments&& other, const allocator_type& alloc)
+            : before_comments_(std::move(other.before_comments_), nested_allocator_t<allocator_type, string_type>(alloc)),
+              after_comments_(std::move(other.after_comments_), nested_allocator_t<allocator_type, string_type>(alloc)) {}
+            key_comments(const key_comments&)                = default;
+            key_comments(key_comments&&)                     = default;
+            key_comments&     operator=(const key_comments&) = default;
+            key_comments&     operator=(key_comments&&)      = default;
+            comment_list_type before_comments_{};
+            comment_list_type after_comments_{};
         };
-        using key_comments_map_type = std::conditional_t<JsoncAllowComments, string_hash_map<key_comments>, std::monostate>;
-        template <bool O, bool A, bool N>
+        using key_comments_map_type = std::conditional_t<JsoncAllowComments, string_hash_map<key_comments, allocator_type>, std::monostate>;
+        static key_comments_map_type make_key_comments(const allocator_type& alloc) {
+            if constexpr (JsoncAllowComments) {
+                using entry = typename key_comments_map_type::value_type;
+                return key_comments_map_type(0, string_hash{}, string_equal{}, nested_allocator_t<allocator_type, entry>(alloc));
+            } else {
+                return {};
+            }
+        }
+        static key_comments_map_type copy_key_comments(const key_comments_map_type& other, const allocator_type& alloc) {
+            if constexpr (JsoncAllowComments) {
+                using entry = typename key_comments_map_type::value_type;
+                return key_comments_map_type(other, nested_allocator_t<allocator_type, entry>(alloc));
+            } else {
+                return {};
+            }
+        }
+        static key_comments_map_type move_key_comments(key_comments_map_type&& other, const allocator_type& alloc) {
+            if constexpr (JsoncAllowComments) {
+                using entry = typename key_comments_map_type::value_type;
+                return key_comments_map_type(std::move(other), nested_allocator_t<allocator_type, entry>(alloc));
+            } else {
+                return {};
+            }
+        }
+        key_comments& key_comments_for(std::string_view key)
+            requires(JsoncAllowComments)
+        {
+            const auto alloc = root_allocator<allocator_type>(key_comments_.get_allocator());
+            return key_comments_.try_emplace(string_type(key, rebind_allocator_t<allocator_type, char>(alloc))).first->second;
+        }
+        template <bool O, bool A, typename OtherAllocator>
         friend class basic_jsonc;
+        template <typename>
         friend class serialization_writer;
         friend class object_parser_access;
         map_type                                             storage_{};
@@ -688,11 +849,13 @@ public:
     /// Array storage backed by a vector; vector invalidation rules apply.
     class basic_array {
     public:
-        using jsonc_type             = basic_jsonc;                                      ///< Element type.
-        using iterator               = std::vector<basic_jsonc>::iterator;               ///< Mutable element iterator.
-        using const_iterator         = std::vector<basic_jsonc>::const_iterator;         ///< Const element iterator.
-        using reverse_iterator       = std::vector<basic_jsonc>::reverse_iterator;       ///< Mutable reverse iterator.
-        using const_reverse_iterator = std::vector<basic_jsonc>::const_reverse_iterator; ///< Const reverse iterator.
+        using allocator_type         = Allocator;
+        using storage_type           = std::vector<basic_jsonc, nested_allocator_t<allocator_type, basic_jsonc>>;
+        using jsonc_type             = basic_jsonc;
+        using iterator               = typename storage_type::iterator;
+        using const_iterator         = typename storage_type::const_iterator;
+        using reverse_iterator       = typename storage_type::reverse_iterator;
+        using const_reverse_iterator = typename storage_type::const_reverse_iterator;
 
     public:
         /**
@@ -700,6 +863,31 @@ public:
          * @return An array with no elements.
          */
         basic_array() = default;
+        explicit basic_array(const allocator_type& alloc) : storage_(nested_allocator_t<allocator_type, basic_jsonc>(alloc)) {}
+        basic_array(const basic_array& other, const allocator_type& alloc)
+        : storage_(other.storage_, nested_allocator_t<allocator_type, basic_jsonc>(alloc)) {}
+        basic_array(basic_array&& other, const allocator_type& alloc)
+        : storage_(std::move(other.storage_), nested_allocator_t<allocator_type, basic_jsonc>(alloc)) {}
+        basic_array(const basic_array&) = default;
+        basic_array(basic_array&&)      = default;
+        basic_array& operator=(const basic_array& other) {
+            if (this != &other) { storage_ = other.storage_; }
+            return *this;
+        }
+        basic_array& operator=(basic_array&& other) noexcept(std::is_nothrow_move_assignable_v<storage_type>) {
+            if (this != &other) { storage_ = std::move(other.storage_); }
+            return *this;
+        }
+        [[nodiscard]] allocator_type get_allocator() const { return root_allocator<allocator_type>(storage_.get_allocator()); }
+        friend void                  swap(basic_array& left, basic_array& right) {
+            if (&left == &right) { return; }
+            if constexpr (std::allocator_traits<allocator_type>::propagate_on_container_swap::value) {
+                left.storage_.swap(right.storage_);
+            } else {
+                assert(left.get_allocator() == right.get_allocator());
+                left.storage_.swap(right.storage_);
+            }
+        }
         /**
          * Construct an array from an initializer list.
          * @param val Elements to copy into the array.
@@ -855,7 +1043,7 @@ public:
          * @note With JSONC_NO_EXCEPTION alone, serialization errors abort; use try_dump to detect them.
          * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
          */
-        [[nodiscard]] JSONC_SERIALIZATION_RESULT(std::string) dump(
+        [[nodiscard]] JSONC_SERIALIZATION_RESULT(string_type) dump(
             int  indent                     = 4,
             bool ensure_ascii               = false,
             bool ignore_comments            = false,
@@ -874,7 +1062,7 @@ public:
          * @return Serialized text, or an empty optional for non-finite floating-point values, invalid UTF-8, or unsafe comments.
          * @note Allocation failures are not guaranteed to be recoverable.
          */
-        [[nodiscard]] std::optional<std::string> try_dump(
+        [[nodiscard]] std::optional<string_type> try_dump(
             int  indent                     = 4,
             bool ensure_ascii               = false,
             bool ignore_comments            = false,
@@ -998,9 +1186,9 @@ public:
         [[nodiscard]] bool operator==(const basic_jsonc& other) const;
 
     private:
-        template <bool O, bool A, bool N>
+        template <bool O, bool A, typename OtherAllocator>
         friend class basic_jsonc;
-        std::vector<basic_jsonc> storage_{};
+        storage_type storage_{};
     };
 
 public:
@@ -1011,11 +1199,11 @@ public:
         std::int64_t,
         std::uint64_t,
         long double,
-        std::string,
+        string_type,
         basic_object,
         basic_array,
-        basic_big_integer,
-        basic_high_precision_float>;
+        big_integer_type,
+        high_precision_float_type>;
 
     /// Object representation for this value configuration.
     using object_type = basic_object;
@@ -1261,19 +1449,104 @@ public:
      * @return A value whose discriminator is value_type::null.
      */
     [[nodiscard]] basic_jsonc() noexcept = default;
+    explicit basic_jsonc(const allocator_type& alloc)
+    : allocator_(alloc),
+      before_comments_(make_comments(alloc)),
+      after_comments_(make_comments(alloc)) {}
+    basic_jsonc(const basic_jsonc& other)
+    : basic_jsonc(other, std::allocator_traits<allocator_type>::select_on_container_copy_construction(other.allocator_)) {}
+    basic_jsonc(basic_jsonc&&) = default;
+    basic_jsonc(const basic_jsonc& other, const allocator_type& alloc)
+    : allocator_(alloc),
+      before_comments_(copy_comments(other.before_comments_, alloc)),
+      after_comments_(copy_comments(other.after_comments_, alloc)) {
+        copy_storage(other.storage_, alloc);
+    }
+    basic_jsonc(basic_jsonc&& other, const allocator_type& alloc)
+    : allocator_(alloc),
+      before_comments_(move_comments(std::move(other.before_comments_), alloc)),
+      after_comments_(move_comments(std::move(other.after_comments_), alloc)) {
+        move_storage(std::move(other.storage_), alloc);
+    }
+    basic_jsonc& operator=(const basic_jsonc& other) {
+        if (this != &other) {
+            if constexpr (std::allocator_traits<allocator_type>::propagate_on_container_copy_assignment::value) {
+                storage_         = other.storage_;
+                before_comments_ = other.before_comments_;
+                after_comments_  = other.after_comments_;
+                allocator_       = other.allocator_;
+            } else {
+                basic_jsonc copy(other, allocator_);
+                storage_         = std::move(copy.storage_);
+                before_comments_ = std::move(copy.before_comments_);
+                after_comments_  = std::move(copy.after_comments_);
+            }
+        }
+        return *this;
+    }
+    basic_jsonc& operator=(basic_jsonc&& other) noexcept(
+        std::allocator_traits<allocator_type>::propagate_on_container_move_assignment::value && std::is_nothrow_move_assignable_v<type_variant>
+        && std::is_nothrow_move_assignable_v<comments_type> && std::is_nothrow_move_assignable_v<allocator_type>
+    ) {
+        if (this != &other) {
+            if constexpr (std::allocator_traits<allocator_type>::propagate_on_container_move_assignment::value) {
+                storage_         = std::move(other.storage_);
+                before_comments_ = std::move(other.before_comments_);
+                after_comments_  = std::move(other.after_comments_);
+                allocator_       = std::move(other.allocator_);
+            } else {
+                basic_jsonc moved(std::move(other), allocator_);
+                storage_         = std::move(moved.storage_);
+                before_comments_ = std::move(moved.before_comments_);
+                after_comments_  = std::move(moved.after_comments_);
+            }
+        }
+        return *this;
+    }
+    template <typename T>
+        requires(std::is_arithmetic_v<std::remove_cvref_t<T>> || std::is_convertible_v<T, std::string_view>)
+    basic_jsonc& operator=(T&& value) {
+        if constexpr (std::is_convertible_v<T, std::string_view>) {
+            if constexpr (std::is_convertible_v<T, const char*>) {
+                return *this = basic_jsonc(static_cast<const char*>(std::forward<T>(value)), allocator_);
+            } else {
+                return *this = basic_jsonc(std::string_view(std::forward<T>(value)), allocator_);
+            }
+        } else {
+            return *this = basic_jsonc(std::forward<T>(value), allocator_);
+        }
+    }
+    [[nodiscard]] allocator_type get_allocator() const { return allocator_; }
+    friend void                  swap(basic_jsonc& left, basic_jsonc& right) {
+        if (&left == &right) { return; }
+        if constexpr (std::allocator_traits<allocator_type>::propagate_on_container_swap::value) {
+            using std::swap;
+            swap(left.allocator_, right.allocator_);
+            left.storage_.swap(right.storage_);
+            swap(left.before_comments_, right.before_comments_);
+            swap(left.after_comments_, right.after_comments_);
+        } else {
+            assert(left.allocator_ == right.allocator_);
+            left.storage_.swap(right.storage_);
+            std::swap(left.before_comments_, right.before_comments_);
+            std::swap(left.after_comments_, right.after_comments_);
+        }
+    }
 
     /**
      * Construct the default value for a discriminator.
      * @param type Alternative to default-construct.
      * @return The selected default value, or null when @p type is not a valid alternative discriminator.
      */
-    [[nodiscard]] constexpr basic_jsonc(value_type type) { emplace_variant(storage_, static_cast<std::size_t>(type)); };
+    [[nodiscard]] basic_jsonc(value_type type) { emplace(type); }
+    basic_jsonc(value_type type, const allocator_type& alloc) : basic_jsonc(alloc) { emplace(type); }
 
     /**
      * Construct a null value.
      * @return A null JSON value.
      */
     [[nodiscard]] constexpr basic_jsonc(std::nullptr_t) noexcept : storage_(std::monostate()) {};
+    basic_jsonc(std::nullptr_t, const allocator_type& alloc) : basic_jsonc(alloc) {}
 
     /**
      * Construct a boolean value.
@@ -1281,6 +1554,7 @@ public:
      * @return A JSON boolean containing @p val.
      */
     [[nodiscard]] constexpr basic_jsonc(bool val) noexcept : storage_(val) {};
+    basic_jsonc(bool val, const allocator_type& alloc) : basic_jsonc(alloc) { storage_ = val; }
 
     /**
      * Construct a signed integer value.
@@ -1290,6 +1564,10 @@ public:
      */
     template <std::signed_integral T>
     [[nodiscard]] constexpr basic_jsonc(T val) noexcept : storage_(static_cast<std::int64_t>(val)) {}
+    template <std::signed_integral T>
+    basic_jsonc(T val, const allocator_type& alloc) : basic_jsonc(alloc) {
+        storage_ = static_cast<std::int64_t>(val);
+    }
 
     /**
      * Construct an unsigned integer value.
@@ -1300,19 +1578,36 @@ public:
     template <std::unsigned_integral T>
         requires(!std::same_as<T, bool>)
     [[nodiscard]] constexpr basic_jsonc(T val) noexcept : storage_(static_cast<std::uint64_t>(val)) {}
+    template <std::unsigned_integral T>
+        requires(!std::same_as<T, bool>)
+    basic_jsonc(T val, const allocator_type& alloc) : basic_jsonc(alloc) {
+        storage_ = static_cast<std::uint64_t>(val);
+    }
 
     /**
      * Construct a string by copying a view into owned storage.
      * @param val Text to copy; it need not be null-terminated.
      * @return A JSON string containing the viewed characters.
      */
-    [[nodiscard]] constexpr basic_jsonc(std::string_view val) : storage_(std::string(val)) {};
+    [[nodiscard]] basic_jsonc(std::string_view val) : basic_jsonc(val, allocator_type{}) {}
+    basic_jsonc(std::string_view val, const allocator_type& alloc) : basic_jsonc(alloc) {
+        storage_.template emplace<string_type>(val, rebind_allocator_t<allocator_type, char>(alloc));
+    }
+    /**
+     * Construct a string from a NUL-terminated pointer.
+     * @param val Non-null NUL-terminated string.
+     * @throws type_error if @p val is null and exception mode is enabled.
+     * @note A null pointer aborts in JSONC_NO_EXCEPTION and JSONC_USE_EXPECTED modes.
+     */
+    [[nodiscard]] basic_jsonc(const char* val) : basic_jsonc(checked_string_pointer(val)) {}
+    basic_jsonc(const char* val, const allocator_type& alloc) : basic_jsonc(checked_string_pointer(val), alloc) {}
     /**
      * Construct a string by copying its contents into owned storage.
      * @param val String to copy.
      * @return A JSON string containing @p val.
      */
-    [[nodiscard]] constexpr basic_jsonc(const std::string& val) : storage_(val) {};
+    [[nodiscard]] basic_jsonc(const std::string& val) : basic_jsonc(std::string_view(val)) {}
+    basic_jsonc(const std::string& val, const allocator_type& alloc) : basic_jsonc(std::string_view(val), alloc) {}
 
     /**
      * Construct a floating-point value from double without decimal rounding.
@@ -1320,18 +1615,21 @@ public:
      * @return A JSON normal floating-point value.
      */
     [[nodiscard]] constexpr basic_jsonc(double val) noexcept : storage_(static_cast<long double>(val)) {};
+    basic_jsonc(double val, const allocator_type& alloc) : basic_jsonc(alloc) { storage_ = static_cast<long double>(val); }
     /**
      * Construct a floating-point value rounded to six decimal places.
      * @param val Value rounded using round(val * 1e6) / 1e6 before conversion.
      * @return A JSON normal floating-point value.
      */
     [[nodiscard]] constexpr basic_jsonc(float val) noexcept : storage_(static_cast<long double>(std::round(val * 1e6) / 1e6)) {};
+    basic_jsonc(float val, const allocator_type& alloc) : basic_jsonc(alloc) { storage_ = static_cast<long double>(std::round(val * 1e6) / 1e6); }
     /**
      * Construct a floating-point value.
      * @param val Value to store.
      * @return A JSON normal floating-point value.
      */
     [[nodiscard]] constexpr basic_jsonc(long double val) noexcept : storage_(val) {};
+    basic_jsonc(long double val, const allocator_type& alloc) : basic_jsonc(alloc) { storage_ = val; }
 
     /**
      * Construct an owned string from a character array.
@@ -1341,32 +1639,40 @@ public:
      * @note The overload assumes the final array character is a terminator.
      */
     template <std::size_t N>
-    [[nodiscard]] constexpr basic_jsonc(char const (&val)[N]) : storage_(std::string{val, N - 1}) {}
+    [[nodiscard]] basic_jsonc(char const (&val)[N]) : basic_jsonc(std::string_view{val, N - 1}) {}
 
     /**
      * Construct from an object representation.
      * @param val Object to copy, including its configured member storage and comments.
      * @return A JSON object value.
      */
-    [[nodiscard]] constexpr basic_jsonc(const basic_object& val) : storage_(val) {};
+    [[nodiscard]] basic_jsonc(const basic_object& val) : basic_jsonc(val, allocator_type{}) {}
+    basic_jsonc(const basic_object& val, const allocator_type& alloc) : basic_jsonc(alloc) { storage_.template emplace<basic_object>(val, alloc); }
     /**
      * Construct from an array representation.
      * @param val Array to copy, including its elements and comments.
      * @return A JSON array value.
      */
-    [[nodiscard]] constexpr basic_jsonc(const basic_array& val) : storage_(val) {};
+    [[nodiscard]] basic_jsonc(const basic_array& val) : basic_jsonc(val, allocator_type{}) {}
+    basic_jsonc(const basic_array& val, const allocator_type& alloc) : basic_jsonc(alloc) { storage_.template emplace<basic_array>(val, alloc); }
     /**
      * Construct from a textual big-integer representation.
      * @param val Representation to copy; its syntax is not validated.
      * @return A JSON textual big-integer value.
      */
-    [[nodiscard]] constexpr basic_jsonc(const basic_big_integer& val) : storage_(val) {};
+    [[nodiscard]] basic_jsonc(const big_integer_type& val) : basic_jsonc(val, allocator_type{}) {}
+    basic_jsonc(const big_integer_type& val, const allocator_type& alloc) : basic_jsonc(alloc) {
+        storage_.template emplace<big_integer_type>(val, alloc);
+    }
     /**
      * Construct from a textual high-precision floating-point representation.
      * @param val Representation to copy; its syntax is not validated.
      * @return A JSON textual high-precision floating-point value.
      */
-    [[nodiscard]] constexpr basic_jsonc(const basic_high_precision_float& val) : storage_(val) {};
+    [[nodiscard]] basic_jsonc(const high_precision_float_type& val) : basic_jsonc(val, allocator_type{}) {}
+    basic_jsonc(const high_precision_float_type& val, const allocator_type& alloc) : basic_jsonc(alloc) {
+        storage_.template emplace<high_precision_float_type>(val, alloc);
+    }
 
     /**
      * Construct an object from key/value pairs.
@@ -1383,8 +1689,12 @@ public:
      * @param other Source value; nested objects and arrays are converted to this specialization's configuration.
      * @return A converted copy, preserving value data and comments supported by this configuration.
      */
-    template <bool IsOrdered, bool AllowComments, bool NodeMap>
-    [[nodiscard]] constexpr basic_jsonc(const basic_jsonc<IsOrdered, AllowComments, NodeMap>& other);
+    template <bool IsOrdered, bool AllowComments, typename OtherAllocator>
+    [[nodiscard]] basic_jsonc(const basic_jsonc<IsOrdered, AllowComments, OtherAllocator>& other) : basic_jsonc(other, allocator_type{}) {}
+    template <bool IsOrdered, bool AllowComments, typename OtherAllocator>
+    basic_jsonc(const basic_jsonc<IsOrdered, AllowComments, OtherAllocator>& other, const allocator_type& alloc) : basic_jsonc(alloc) {
+        copy_converted(other);
+    }
 
     /**
      * Move-construct from another ordering/comment configuration.
@@ -1393,8 +1703,11 @@ public:
      * @param other Source value to convert and move from.
      * @return A value converted to this specialization's configuration.
      */
-    template <bool IsOrdered, bool AllowComments, bool NodeMap>
-    [[nodiscard]] constexpr basic_jsonc(basic_jsonc<IsOrdered, AllowComments, NodeMap>&& other);
+    template <bool IsOrdered, bool AllowComments, typename OtherAllocator>
+    [[nodiscard]] basic_jsonc(basic_jsonc<IsOrdered, AllowComments, OtherAllocator>&& other) : basic_jsonc(other, allocator_type{}) {}
+    template <bool IsOrdered, bool AllowComments, typename OtherAllocator>
+    basic_jsonc(basic_jsonc<IsOrdered, AllowComments, OtherAllocator>&& other, const allocator_type& alloc)
+    : basic_jsonc(static_cast<const basic_jsonc<IsOrdered, AllowComments, OtherAllocator>&>(other), alloc) {}
     // NOLINTEND(google-explicit-constructor)
 
     /**
@@ -1404,8 +1717,11 @@ public:
      * @param other Source value to convert and copy.
      * @return A reference to this value after assignment.
      */
-    template <bool IsOrdered, bool AllowComments, bool NodeMap>
-    constexpr basic_jsonc& operator=(const basic_jsonc<IsOrdered, AllowComments, NodeMap>& other);
+    template <bool IsOrdered, bool AllowComments, typename OtherAllocator>
+    basic_jsonc& operator=(const basic_jsonc<IsOrdered, AllowComments, OtherAllocator>& other) {
+        basic_jsonc copy(other, allocator_);
+        return *this = std::move(copy);
+    }
 
     /**
      * Move-assign from another ordering/comment configuration.
@@ -1414,8 +1730,10 @@ public:
      * @param other Source value to convert and move from.
      * @return A reference to this value after assignment.
      */
-    template <bool IsOrdered, bool AllowComments, bool NodeMap>
-    constexpr basic_jsonc& operator=(basic_jsonc<IsOrdered, AllowComments, NodeMap>&& other);
+    template <bool IsOrdered, bool AllowComments, typename OtherAllocator>
+    basic_jsonc& operator=(basic_jsonc<IsOrdered, AllowComments, OtherAllocator>&& other) {
+        return *this = static_cast<const basic_jsonc<IsOrdered, AllowComments, OtherAllocator>&>(other);
+    }
 
     /**
      * Replace the stored value with a default-constructed alternative.
@@ -1423,7 +1741,42 @@ public:
      * @return No value.
      * @note An invalid discriminator leaves the current value unchanged.
      */
-    constexpr void emplace(value_type type) { emplace_variant(storage_, static_cast<std::size_t>(type)); }
+    void emplace(value_type type) {
+        switch (type) {
+        case value_type::null:
+            storage_.template emplace<std::monostate>();
+            break;
+        case value_type::boolean:
+            storage_.template emplace<bool>();
+            break;
+        case value_type::number_integer_signed:
+            storage_.template emplace<std::int64_t>();
+            break;
+        case value_type::number_integer_unsigned:
+            storage_.template emplace<std::uint64_t>();
+            break;
+        case value_type::number_floating_point:
+            storage_.template emplace<long double>();
+            break;
+        case value_type::string:
+            storage_.template emplace<string_type>(rebind_allocator_t<allocator_type, char>(allocator_));
+            break;
+        case value_type::object:
+            storage_.template emplace<basic_object>(allocator_);
+            break;
+        case value_type::array:
+            storage_.template emplace<basic_array>(allocator_);
+            break;
+        case value_type::number_big_integer:
+            storage_.template emplace<big_integer_type>(allocator_);
+            break;
+        case value_type::number_high_precision_float:
+            storage_.template emplace<high_precision_float_type>(allocator_);
+            break;
+        default:
+            break;
+        }
+    }
 
     /**
      * Get the active value discriminator.
@@ -1551,7 +1904,9 @@ public:
     [[nodiscard]]
 #endif
     JSONC_RESULT(void) check_valid() const {
-        if (is_valueless()) { JSONC_DETAIL_THROW_EXCEPTION(invalid_state, "JSON value has no active alternative after a failed mutation"); }
+        if (is_valueless()) {
+            JSONC_DETAIL_THROW_EXCEPTION(invalid_state, "JSON value has no active alternative after a failed mutation", get_allocator());
+        }
 #ifdef JSONC_USE_EXPECTED
         return JSONC_DETAIL_MAKE_VOID_RESULT();
 #endif
@@ -1578,7 +1933,7 @@ public:
      * @note With JSONC_NO_EXCEPTION alone, serialization errors abort; use try_dump to detect them.
      * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
      */
-    [[nodiscard]] JSONC_SERIALIZATION_RESULT(std::string) dump(
+    [[nodiscard]] JSONC_SERIALIZATION_RESULT(string_type) dump(
         int  indent                     = 4,
         bool ensure_ascii               = false,
         bool ignore_comments            = false,
@@ -1599,7 +1954,7 @@ public:
      * @return Serialized text, or an empty optional for non-finite floating-point values, invalid UTF-8, or unsafe comments.
      * @note Allocation failures are not guaranteed to be recoverable.
      */
-    [[nodiscard]] std::optional<std::string> try_dump(
+    [[nodiscard]] std::optional<string_type> try_dump(
         int  indent                     = 4,
         bool ensure_ascii               = false,
         bool ignore_comments            = false,
@@ -1657,18 +2012,17 @@ public:
     [[nodiscard]] JSONC_RESULT(T) get() const;
 
     /**
-     * Convert a stored string to T.
-     * @tparam T Must satisfy the declared std::is_convertible_v<T, std::string> constraint. The implementation also
-     * requires the return expression to implicitly convert the stored std::string to T.
-     * @return The stored string converted to T.
+     * Copy a stored string using this value's allocator.
+     * @tparam T Must be this JSON type's string_type.
+     * @return An owned string using this value's allocator.
      * @throws type_error when exceptions are enabled and this value is not a string.
      * @note With JSONC_USE_EXPECTED, a type mismatch is returned as unexpected with generic_error_info
      * whose category() is error_type::type_error; with JSONC_NO_EXCEPTION
      * and no expected mode, it aborts.
      */
     template <typename T>
-        requires std::is_convertible_v<T, std::string>
-    [[nodiscard]] JSONC_RESULT(T) get() const;
+    [[nodiscard]] JSONC_RESULT(T) get() const
+        requires std::same_as<T, string_type>;
 
     /**
      * Construct an array-like container from this array's elements.
@@ -1712,7 +2066,7 @@ public:
      * @return The stored big-integer text or a formatted built-in integer.
      * @throws type_error when exceptions are enabled if this value is not an integer.
      */
-    [[nodiscard]] JSONC_RESULT(std::string) get_any_int_string() const;
+    [[nodiscard]] JSONC_RESULT(string_type) get_any_int_string() const;
 
     /**
      * Get the textual high-precision floating-point representation.
@@ -1726,14 +2080,14 @@ public:
      * @return The stored high-precision float text or a formatted long double.
      * @throws type_error when exceptions are enabled if this value is not a float.
      */
-    [[nodiscard]] JSONC_RESULT(std::string) get_any_float_string() const;
+    [[nodiscard]] JSONC_RESULT(string_type) get_any_float_string() const;
 
     /**
      * Get an owned string containing any numeric representation.
      * @return The stored textual representation or a formatted built-in number.
      * @throws type_error when exceptions are enabled if this value is not numeric.
      */
-    [[nodiscard]] JSONC_RESULT(std::string) get_any_number_string() const;
+    [[nodiscard]] JSONC_RESULT(string_type) get_any_number_string() const;
 
     /**
      * Find or insert an object member.
@@ -1946,7 +2300,7 @@ public:
      */
     [[nodiscard]] JSONC_RESULT(iterator_proxy) items() {
         if (auto* storage = std::get_if<basic_object>(&storage_)) { return iterator_proxy(*storage); }
-        JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
+        JSONC_DETAIL_TYPE_ERROR(diagnostic_format(get_allocator(), "Type must be an object, but is {}", type_name()));
     }
 
     /**
@@ -1957,7 +2311,7 @@ public:
      */
     [[nodiscard]] JSONC_RESULT(const_iterator_proxy) items() const {
         if (auto* storage = std::get_if<basic_object>(&storage_)) { return const_iterator_proxy(*storage); }
-        JSONC_DETAIL_TYPE_ERROR(std::format("Type must be an object, but is {}", type_name()));
+        JSONC_DETAIL_TYPE_ERROR(diagnostic_format(get_allocator(), "Type must be an object, but is {}", type_name()));
     }
 
     /**
@@ -2093,16 +2447,12 @@ public:
     [[nodiscard]] constexpr operator T() const;
 
     /**
-     * Convert a stored string to T.
-     * @tparam T Must satisfy std::is_convertible_v<T, std::string>; the implementation also requires the return
-     * expression to implicitly convert the stored std::string to T.
-     * @return A value converted from the stored string.
+     * Copy a stored string using this value's allocator.
+     * @return An owned string using this value's allocator.
      * @throws type_error when exceptions are enabled and the stored value is not a string.
      * @note Unavailable in JSONC_USE_EXPECTED mode; JSONC_NO_EXCEPTION alone aborts on failure.
      */
-    template <typename T>
-        requires(!is_basic_jsonc_specialization<T> && std::is_convertible_v<T, std::string>)
-    [[nodiscard]] constexpr operator T() const;
+    [[nodiscard]] constexpr operator string_type() const;
 
     /**
      * Construct an array-like destination from this array's elements.
@@ -2132,8 +2482,8 @@ public:
      * converting constructors; explicit operator calls remain available.
      * @return A copy converted to the destination configuration.
      */
-    template <bool IsOrdered, bool AllowComments, bool NodeMap>
-    [[nodiscard]] explicit constexpr operator basic_jsonc<IsOrdered, AllowComments, NodeMap>() const;
+    template <bool IsOrdered, bool AllowComments>
+    [[nodiscard]] explicit constexpr operator basic_jsonc<IsOrdered, AllowComments>() const;
     // NOLINTEND(google-explicit-constructor)
 
     /**
@@ -2163,14 +2513,14 @@ public:
      * @note The reference is borrowed and valid only while this value remains alive; vector mutations may invalidate its
      * element references and iterators.
      */
-    [[nodiscard]] std::vector<std::string>& before_comments() noexcept
+    [[nodiscard]] comment_list_type& before_comments() noexcept
         requires(JsoncAllowComments);
     /**
      * Access the before-comment list.
      * @return A const reference to the stored comments.
      * @note The reference is borrowed and valid only while this value remains alive.
      */
-    [[nodiscard]] const std::vector<std::string>& before_comments() const noexcept
+    [[nodiscard]] const comment_list_type& before_comments() const noexcept
         requires(JsoncAllowComments);
 
     /**
@@ -2179,27 +2529,27 @@ public:
      * @note The reference is borrowed and valid only while this value remains alive; vector mutations may invalidate its
      * element references and iterators.
      */
-    [[nodiscard]] std::vector<std::string>& after_comments() noexcept
+    [[nodiscard]] comment_list_type& after_comments() noexcept
         requires(JsoncAllowComments);
     /**
      * Access the after-comment list.
      * @return A const reference to the stored comments.
      * @note The reference is borrowed and valid only while this value remains alive.
      */
-    [[nodiscard]] const std::vector<std::string>& after_comments() const noexcept
+    [[nodiscard]] const comment_list_type& after_comments() const noexcept
         requires(JsoncAllowComments);
 
     /**
      * Copy the before-comment list.
      * @return An owned vector containing the stored before-comments.
      */
-    [[nodiscard]] std::vector<std::string> get_before_comments() const
+    [[nodiscard]] comment_list_type get_before_comments() const
         requires(JsoncAllowComments);
     /**
      * Copy the after-comment list.
      * @return An owned vector containing the stored after-comments.
      */
-    [[nodiscard]] std::vector<std::string> get_after_comments() const
+    [[nodiscard]] comment_list_type get_after_comments() const
         requires(JsoncAllowComments);
 
     /**
@@ -2207,14 +2557,14 @@ public:
      * @param comments Comment strings; empty entries at either end are discarded.
      * @return No value.
      */
-    void set_before_comments(const std::vector<std::string>& comments)
+    void set_before_comments(const json_comment_list_t<allocator_type>& comments)
         requires(JsoncAllowComments);
     /**
      * Replace the after-comment list.
      * @param comments Comment strings; empty entries at either end are discarded.
      * @return No value.
      */
-    void set_after_comments(const std::vector<std::string>& comments)
+    void set_after_comments(const json_comment_list_t<allocator_type>& comments)
         requires(JsoncAllowComments);
 
     /**
@@ -2304,7 +2654,7 @@ public:
      * @throws type_error when exceptions are enabled if this value is not an object.
      * @note The reference is invalidated if its comment record is erased or this object is destroyed.
      */
-    [[nodiscard]] JSONC_RESULT(std::vector<std::string>&) key_before_comments(std::string_view index)
+    [[nodiscard]] JSONC_RESULT(comment_list_type&) key_before_comments(std::string_view index)
         requires(JsoncAllowComments);
     /**
      * Access an existing object's before-key comment list.
@@ -2313,7 +2663,7 @@ public:
      * @throws type_error if this value is not an object and exceptions are enabled.
      * @throws key_error if no comment record exists and exceptions are enabled.
      */
-    [[nodiscard]] JSONC_RESULT(const std::vector<std::string>&) key_before_comments(std::string_view index) const
+    [[nodiscard]] JSONC_RESULT(const comment_list_type&) key_before_comments(std::string_view index) const
         requires(JsoncAllowComments);
 
     /**
@@ -2323,7 +2673,7 @@ public:
      * @throws type_error when exceptions are enabled if this value is not an object.
      * @note The reference is invalidated if its comment record is erased or this object is destroyed.
      */
-    [[nodiscard]] JSONC_RESULT(std::vector<std::string>&) key_after_comments(std::string_view index)
+    [[nodiscard]] JSONC_RESULT(comment_list_type&) key_after_comments(std::string_view index)
         requires(JsoncAllowComments);
     /**
      * Access an existing object's after-key comment list.
@@ -2332,7 +2682,7 @@ public:
      * @throws type_error if this value is not an object and exceptions are enabled.
      * @throws key_error if no comment record exists and exceptions are enabled.
      */
-    [[nodiscard]] JSONC_RESULT(const std::vector<std::string>&) key_after_comments(std::string_view index) const
+    [[nodiscard]] JSONC_RESULT(const comment_list_type&) key_after_comments(std::string_view index) const
         requires(JsoncAllowComments);
 
     /**
@@ -2342,7 +2692,7 @@ public:
      * @throws type_error if this value is not an object and exceptions are enabled.
      * @throws key_error if no comment record exists and exceptions are enabled.
      */
-    [[nodiscard]] JSONC_RESULT(std::vector<std::string>) get_key_before_comments(std::string_view index) const
+    [[nodiscard]] JSONC_RESULT(comment_list_type) get_key_before_comments(std::string_view index) const
         requires(JsoncAllowComments);
     /**
      * Copy an object's after-key comments.
@@ -2351,7 +2701,7 @@ public:
      * @throws type_error if this value is not an object and exceptions are enabled.
      * @throws key_error if no comment record exists and exceptions are enabled.
      */
-    [[nodiscard]] JSONC_RESULT(std::vector<std::string>) get_key_after_comments(std::string_view index) const
+    [[nodiscard]] JSONC_RESULT(comment_list_type) get_key_after_comments(std::string_view index) const
         requires(JsoncAllowComments);
 
     /**
@@ -2363,7 +2713,7 @@ public:
      * @throws key_error if the comment record is absent and exceptions are enabled.
      * @throws out_of_range if @p comment_index is invalid and exceptions are enabled.
      */
-    [[nodiscard]] JSONC_RESULT(std::string) get_key_before_comment(std::string_view index, std::size_t comment_index) const
+    [[nodiscard]] JSONC_RESULT(string_type) get_key_before_comment(std::string_view index, std::size_t comment_index) const
         requires(JsoncAllowComments);
     /**
      * Copy one after-key comment.
@@ -2374,7 +2724,7 @@ public:
      * @throws key_error if the comment record is absent and exceptions are enabled.
      * @throws out_of_range if @p comment_index is invalid and exceptions are enabled.
      */
-    [[nodiscard]] JSONC_RESULT(std::string) get_key_after_comment(std::string_view index, std::size_t comment_index) const
+    [[nodiscard]] JSONC_RESULT(string_type) get_key_after_comment(std::string_view index, std::size_t comment_index) const
         requires(JsoncAllowComments);
 
     /**
@@ -2384,7 +2734,8 @@ public:
      * @return `true` if the member exists and the list was replaced; otherwise `false`.
      * @throws type_error when exceptions are enabled if this value is not an object.
      */
-    JSONC_RESULT(bool) set_key_before_comments(std::string_view index, const std::vector<std::string>& comments)  requires(JsoncAllowComments);
+    JSONC_RESULT(bool) set_key_before_comments(std::string_view index, const json_comment_list_t<allocator_type>& comments)
+        requires(JsoncAllowComments);
     /**
      * Replace an object's after-key comments for a member.
      * @param index Member key.
@@ -2392,7 +2743,8 @@ public:
      * @return `true` if the member exists and the list was replaced; otherwise `false`.
      * @throws type_error when exceptions are enabled if this value is not an object.
      */
-    JSONC_RESULT(bool) set_key_after_comments(std::string_view index, const std::vector<std::string>& comments)  requires(JsoncAllowComments);
+    JSONC_RESULT(bool) set_key_after_comments(std::string_view index, const json_comment_list_t<allocator_type>& comments)
+        requires(JsoncAllowComments);
 
     /**
      * Append before-key comments to an object member.
@@ -2477,9 +2829,13 @@ public:
      * is error_type::parse_error and whose error_code() identifies the parse_error_code.
      * With JSONC_NO_EXCEPTION alone, parse failures return std::nullopt.
      */
-    static JSONC_PARSE_RESULT(
-        basic_jsonc
-    ) parse(std::string_view content, bool allow_trailing_comma = false, bool ignore_comments = false, bool float_keep_precision = true);
+    static JSONC_PARSE_RESULT(basic_jsonc) parse(
+        std::string_view      content,
+        bool                  allow_trailing_comma = false,
+        bool                  ignore_comments      = false,
+        bool                  float_keep_precision = true,
+        const allocator_type& alloc                = allocator_type{}
+    );
 
     /**
      * Parse a JSON value and require the complete input to be consumed.
@@ -2495,9 +2851,13 @@ public:
      * @note The runtime maximum nesting depth is snapshotted at the start of each parse.
      * @note Detailed errors use the same original-input byte, line, and column conventions as parse.
      */
-    static JSONC_PARSE_RESULT(
-        basic_jsonc
-    ) parse_full(std::string_view content, bool allow_trailing_comma = false, bool ignore_comments = false, bool float_keep_precision = true);
+    static JSONC_PARSE_RESULT(basic_jsonc) parse_full(
+        std::string_view      content,
+        bool                  allow_trailing_comma = false,
+        bool                  ignore_comments      = false,
+        bool                  float_keep_precision = true,
+        const allocator_type& alloc                = allocator_type{}
+    );
 
     /**
      * Check a complete input using the parser and the same options as parse.
@@ -2507,31 +2867,46 @@ public:
      * @note Allocation failures are not guaranteed to be recoverable in no-exception modes.
      * @note Uses the same runtime depth limit as parse_full.
      */
-    [[nodiscard]] static bool
-    validate(std::string_view content, bool allow_trailing_comma = false, bool ignore_comments = false, bool float_keep_precision = true);
+    [[nodiscard]] static bool validate(
+        std::string_view      content,
+        bool                  allow_trailing_comma = false,
+        bool                  ignore_comments      = false,
+        bool                  float_keep_precision = true,
+        const allocator_type& alloc                = allocator_type{}
+    );
 
     /**
      * Create an empty object value.
      * @return A JSON value containing an empty object using this specialization's ordering/comment configuration.
      */
-    static basic_jsonc object() { return basic_object(); }
+    static basic_jsonc object(const allocator_type& alloc = allocator_type{}) { return basic_jsonc(value_type::object, alloc); }
     /**
      * Create an object value from key/value pairs.
      * @param val Pairs copied into the object.
      * @return A JSON object containing the first occurrence of each key; later duplicates are ignored.
      */
-    static basic_jsonc object(std::initializer_list<std::pair<std::string, basic_jsonc>> val) { return basic_object(val); }
+    static basic_jsonc object(std::initializer_list<std::pair<std::string, basic_jsonc>> val, const allocator_type& alloc = allocator_type{}) {
+        basic_jsonc result(value_type::object, alloc);
+        auto&       object = std::get<basic_object>(result.storage_);
+        for (const auto& [key, value] : val) { object.storage_.try_emplace(key, value); }
+        return result;
+    }
     /**
      * Create an empty array value.
      * @return A JSON value containing an empty array.
      */
-    static basic_jsonc array() { return basic_array(); }
+    static basic_jsonc array(const allocator_type& alloc = allocator_type{}) { return basic_jsonc(value_type::array, alloc); }
     /**
      * Create an array value from an initializer list.
      * @param val Elements copied into the array in order.
      * @return A JSON array containing copies of @p val.
      */
-    static basic_jsonc array(std::initializer_list<basic_jsonc> val) { return basic_array(val); }
+    static basic_jsonc array(std::initializer_list<basic_jsonc> val, const allocator_type& alloc = allocator_type{}) {
+        basic_jsonc result(value_type::array, alloc);
+        auto&       array = std::get<basic_array>(result.storage_);
+        for (const auto& value : val) { array.push_back(value); }
+        return result;
+    }
 
     /**
      * Parse integer text into a built-in or textual integer representation.
@@ -2539,7 +2914,7 @@ public:
      * @return A signed/unsigned built-in integer when representable, or a textual big integer otherwise; `nullopt` for
      * empty input, non-integers, or unconsumed input.
      */
-    static std::optional<basic_jsonc> from_any_int(std::string_view view);
+    static std::optional<basic_jsonc> from_any_int(std::string_view view, const allocator_type& alloc = allocator_type{});
     /**
      * Parse floating-point text into a normal or textual high-precision representation.
      * @param view Numeric text to parse; input must be fully consumed as a non-integer number.
@@ -2547,7 +2922,8 @@ public:
      * @return A long double or textual high-precision float, or `nullopt` for integer input, non-float input, or
      * unconsumed text.
      */
-    static std::optional<basic_jsonc> from_any_float(std::string_view view, bool float_keep_precision = false);
+    static std::optional<basic_jsonc>
+    from_any_float(std::string_view view, bool float_keep_precision = false, const allocator_type& alloc = allocator_type{});
     /**
      * Parse integer or floating-point text into the corresponding numeric representation.
      * @param view Numeric text to parse; the entire input must be consumed.
@@ -2555,20 +2931,22 @@ public:
      * @return A built-in integer/float when representable or textual high-precision representation otherwise; `nullopt`
      * for empty input, when text remains unconsumed, or when it cannot be parsed as a number.
      */
-    static std::optional<basic_jsonc> from_any_number(std::string_view view, bool float_keep_precision = false);
+    static std::optional<basic_jsonc>
+    from_any_number(std::string_view view, bool float_keep_precision = false, const allocator_type& alloc = allocator_type{});
 
 private:
     void deep_merge_impl(const basic_jsonc& other, bool merge_list);
     void merge_patch_impl(const basic_jsonc& patch);
     friend class basic_object;
     friend class basic_array;
+    template <typename>
     friend class serialization_writer;
-    template <bool O, bool A, bool N>
+    template <bool O, bool A, typename OtherAllocator>
     friend class basic_jsonc;
     template <typename SourceObject>
     static void transfer_key_comments(basic_object& destination, SourceObject&& source) {
         for (auto& [key, comments] : source.key_comments_) {
-            auto& target = destination.key_comments_[key];
+            auto& target = destination.key_comments_for(key);
             if constexpr (std::is_lvalue_reference_v<SourceObject>) {
                 target.before_comments_ = comments.before_comments_;
                 target.after_comments_  = comments.after_comments_;
@@ -2578,10 +2956,113 @@ private:
             }
         }
     }
-    using comments_type = std::conditional_t<JsoncAllowComments, std::vector<std::string>, std::monostate>;
-    type_variant                                 storage_{};
-    JSONC_DETAIL_NO_UNIQUE_ADDRESS comments_type before_comments_{};
-    JSONC_DETAIL_NO_UNIQUE_ADDRESS comments_type after_comments_{};
+    using comments_type = std::conditional_t<JsoncAllowComments, comment_list_type, std::monostate>;
+    static comments_type make_comments(const allocator_type& alloc) {
+        if constexpr (JsoncAllowComments) {
+            return comments_type(nested_allocator_t<allocator_type, string_type>(alloc));
+        } else {
+            return {};
+        }
+    }
+    static comments_type copy_comments(const comments_type& comments, const allocator_type& alloc) {
+        if constexpr (JsoncAllowComments) {
+            return comments_type(comments, nested_allocator_t<allocator_type, string_type>(alloc));
+        } else {
+            return {};
+        }
+    }
+    static comments_type move_comments(comments_type&& comments, const allocator_type& alloc) {
+        if constexpr (JsoncAllowComments) {
+            return comments_type(std::move(comments), nested_allocator_t<allocator_type, string_type>(alloc));
+        } else {
+            return {};
+        }
+    }
+    template <bool O, bool C, typename OtherAllocator>
+    void copy_converted(const basic_jsonc<O, C, OtherAllocator>& other) {
+        using source_type = basic_jsonc<O, C, OtherAllocator>;
+        visit_valid_storage(
+            [this](const auto& value) {
+                using T = std::remove_cvref_t<decltype(value)>;
+                if constexpr (std::same_as<T, typename source_type::object_type>) {
+                    emplace(value_type::object);
+                    auto& object = std::get<basic_object>(storage_);
+                    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): map subscript inserts or finds a key.
+                    for (const auto& [key, child] : value.storage_) { object[key] = basic_jsonc(child, allocator_); }
+                    if constexpr (JsoncAllowComments && C) {
+                        for (const auto& [key, comments] : value.key_comments_) {
+                            auto& target = object.key_comments_for(key);
+                            for (const auto& line : comments.before_comments_) { target.before_comments_.emplace_back(line.data(), line.size()); }
+                            for (const auto& line : comments.after_comments_) { target.after_comments_.emplace_back(line.data(), line.size()); }
+                        }
+                    }
+                } else if constexpr (std::same_as<T, typename source_type::array_type>) {
+                    emplace(value_type::array);
+                    auto& array = std::get<basic_array>(storage_);
+                    array.storage_.reserve(value.size());
+                    for (const auto& child : value.storage_) { array.push_back(basic_jsonc(child, allocator_)); }
+                } else if constexpr (std::same_as<T, typename source_type::string_type>) {
+                    storage_.template emplace<string_type>(std::string_view(value), rebind_allocator_t<allocator_type, char>(allocator_));
+                } else if constexpr (std::same_as<T, typename source_type::big_integer_type>) {
+                    auto number = big_integer_type::from_text(value.text(), allocator_);
+                    if (!number) { std::abort(); }
+                    storage_.template emplace<big_integer_type>(std::move(*number), allocator_);
+                } else if constexpr (std::same_as<T, typename source_type::high_precision_float_type>) {
+                    auto number = high_precision_float_type::from_text(value.text(), allocator_);
+                    if (!number) { std::abort(); }
+                    storage_.template emplace<high_precision_float_type>(std::move(*number), allocator_);
+                } else {
+                    storage_.template emplace<T>(value);
+                }
+            },
+            other.storage_
+        );
+        if constexpr (JsoncAllowComments && C) {
+            for (const auto& line : other.before_comments_) { before_comments_.emplace_back(line.data(), line.size()); }
+            for (const auto& line : other.after_comments_) { after_comments_.emplace_back(line.data(), line.size()); }
+        }
+    }
+    void copy_storage(const type_variant& source, const allocator_type& alloc) {
+        visit_valid_storage(
+            [this, &alloc](const auto& value) {
+                using T = std::remove_cvref_t<decltype(value)>;
+                if constexpr (
+                    std::same_as<T, basic_object> || std::same_as<T, basic_array> || std::same_as<T, big_integer_type>
+                    || std::same_as<T, high_precision_float_type>
+                ) {
+                    storage_.template emplace<T>(value, alloc);
+                } else if constexpr (std::same_as<T, string_type>) {
+                    storage_.template emplace<T>(value, rebind_allocator_t<allocator_type, char>(alloc));
+                } else {
+                    storage_.template emplace<T>(value);
+                }
+            },
+            source
+        );
+    }
+    void move_storage(type_variant&& source, const allocator_type& alloc) {
+        visit_valid_storage(
+            [this, &alloc](auto&& value) {
+                using T = std::remove_cvref_t<decltype(value)>;
+                if constexpr (
+                    std::same_as<T, basic_object> || std::same_as<T, basic_array> || std::same_as<T, big_integer_type>
+                    || std::same_as<T, high_precision_float_type>
+                ) {
+                    storage_.template emplace<T>(std::forward<decltype(value)>(value), alloc);
+                } else if constexpr (std::same_as<T, string_type>) {
+                    storage_.template emplace<T>(std::forward<decltype(value)>(value), rebind_allocator_t<allocator_type, char>(alloc));
+                } else {
+                    storage_.template emplace<T>(std::forward<decltype(value)>(value));
+                }
+            },
+            std::move(source)
+        );
+    }
+
+    type_variant                                  storage_{};
+    JSONC_DETAIL_NO_UNIQUE_ADDRESS comments_type  before_comments_{};
+    JSONC_DETAIL_NO_UNIQUE_ADDRESS comments_type  after_comments_{};
+    JSONC_DETAIL_NO_UNIQUE_ADDRESS allocator_type allocator_{};
 };
 
 } // namespace detail

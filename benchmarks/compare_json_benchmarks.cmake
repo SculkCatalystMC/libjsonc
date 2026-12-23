@@ -22,7 +22,7 @@ foreach(kind IN ITEMS TIMING MEMORY)
 		set(operations construct_each construct_bulk parse serialize)
 	endif()
 
-	foreach(library IN ITEMS libjsonc_ordered nlohmann_ordered libjsonc_sorted libjsonc_node nlohmann_sorted)
+	foreach(library IN ITEMS libjsonc_ordered nlohmann_ordered libjsonc_sorted nlohmann_sorted)
 		foreach(count IN ITEMS 16 512 2048)
 			foreach(key_bytes IN ITEMS 8 128)
 				foreach(operation IN LISTS operations)

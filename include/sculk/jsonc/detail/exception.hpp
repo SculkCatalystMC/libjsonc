@@ -7,8 +7,12 @@
 
 #pragma once
 #include "config.hpp"
+#include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <format>
+#include <iterator>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -29,9 +33,19 @@
 
 namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE::detail {
 
-inline std::string diagnostic_quote(std::string_view text) {
-    std::string           result{"\""};
-    constexpr std::size_t limit = 64;
+template <typename Allocator, typename... Args>
+inline auto diagnostic_format(const Allocator& alloc, std::format_string<Args...> format, Args&&... args) {
+    using char_allocator = typename std::allocator_traits<Allocator>::template rebind_alloc<char>;
+    std::basic_string<char, std::char_traits<char>, char_allocator> result{char_allocator(alloc)};
+    std::format_to(std::back_inserter(result), format, std::forward<Args>(args)...);
+    return result;
+}
+
+template <typename Allocator>
+inline auto diagnostic_quote(std::string_view text, const Allocator& alloc) {
+    using char_allocator = typename std::allocator_traits<Allocator>::template rebind_alloc<char>;
+    std::basic_string<char, std::char_traits<char>, char_allocator> result{"\"", char_allocator(alloc)};
+    constexpr std::size_t                                           limit = 64;
     for (const char byte : text.substr(0, limit)) {
         const auto c = static_cast<unsigned char>(byte);
         switch (c) {
@@ -52,7 +66,7 @@ inline std::string diagnostic_quote(std::string_view text) {
             break;
         default:
             if (c < 0x20 || c >= 0x7F) {
-                result += std::format("\\x{:02X}", c);
+                std::format_to(std::back_inserter(result), "\\x{:02X}", c);
             } else {
                 result.push_back(static_cast<char>(c));
             }
@@ -63,6 +77,14 @@ inline std::string diagnostic_quote(std::string_view text) {
     return result;
 }
 
+inline std::string diagnostic_quote(std::string_view text) { return diagnostic_quote(text, std::allocator<std::byte>{}); }
+
+template <typename Allocator>
+inline auto diagnostic_token(std::string_view input, const Allocator& alloc) {
+    if (!input.empty()) { return diagnostic_quote(input.substr(0, 1), alloc); }
+    using char_allocator = typename std::allocator_traits<Allocator>::template rebind_alloc<char>;
+    return std::basic_string<char, std::char_traits<char>, char_allocator>("end of input", char_allocator(alloc));
+}
 inline std::string diagnostic_token(std::string_view input) { return input.empty() ? "end of input" : diagnostic_quote(input.substr(0, 1)); }
 
 } // namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE::detail
@@ -178,41 +200,65 @@ private:
     serialization_error_code error_code_{};
 };
 
-#define JSONC_DETAIL_THROW_EXCEPTION(TYPE, EXCEPTION) throw TYPE(EXCEPTION)
-#define JSONC_DETAIL_PARSE_ERROR(CODE, ERROR)         throw parse_error(parse_error_code::CODE, std::format("jsonc parse error: {}", ERROR))
-#define JSONC_DETAIL_SERIALIZATION_ERROR(CODE, ERROR) throw serialization_error(CODE, ERROR)
-#define JSONC_RESULT(...)                             __VA_ARGS__
-#define JSONC_PARSE_RESULT(...)                       __VA_ARGS__
-#define JSONC_SERIALIZATION_RESULT(...)               __VA_ARGS__
-#define JSONC_DETAIL_MAKE_RESULT(...)                 __VA_ARGS__
+#define JSONC_DETAIL_THROW_EXCEPTION(TYPE, EXCEPTION, ALLOCATOR) throw TYPE(std::string(std::string_view(EXCEPTION)))
+#define JSONC_DETAIL_PARSE_ERROR(CODE, ERROR, ALLOCATOR) throw parse_error(parse_error_code::CODE, std::format("jsonc parse error: {}", ERROR))
+#define JSONC_DETAIL_SERIALIZATION_ERROR(CODE, ERROR, ALLOCATOR) throw serialization_error(CODE, ERROR)
+#define JSONC_RESULT(...)                                        __VA_ARGS__
+#define JSONC_PARSE_RESULT(...)                                  __VA_ARGS__
+#define JSONC_SERIALIZATION_RESULT(...)                          __VA_ARGS__
+#define JSONC_DETAIL_MAKE_RESULT(...)                            __VA_ARGS__
 #define JSONC_DETAIL_MAKE_VOID_RESULT()
 #elif defined(JSONC_USE_EXPECTED)
 /** Error information for type, key, range, and invalid-state errors. */
-class generic_error_info {
+template <typename Allocator>
+class basic_generic_error_info {
 public:
 #ifndef JSONC_EXPECTED_NO_DETAIL_INFO
-    explicit generic_error_info(error_type type, std::string_view message) : type_(type), message_(message) {}
-    [[nodiscard]] const std::string& message() const noexcept { return message_; }
+    using allocator_type = typename std::allocator_traits<Allocator>::template rebind_alloc<char>;
+    using string_type    = std::basic_string<char, std::char_traits<char>, allocator_type>;
+
+    explicit basic_generic_error_info(error_type type, std::string_view message, const Allocator& allocator)
+    : type_(type),
+      message_(message, allocator_type{allocator}) {}
+    explicit basic_generic_error_info(error_type type, std::string_view message)
+        requires std::default_initializable<Allocator>
+    : basic_generic_error_info(type, message, Allocator{}) {}
+    [[nodiscard]] const string_type& message() const noexcept { return message_; }
 #else
-    explicit generic_error_info(error_type type) noexcept : type_(type) {}
+    explicit basic_generic_error_info(error_type type, const Allocator&) noexcept : type_(type) {}
+    explicit basic_generic_error_info(error_type type) noexcept
+        requires std::default_initializable<Allocator>
+    : type_(type) {}
 #endif
     [[nodiscard]] error_type category() const noexcept { return type_; }
 
 private:
     error_type type_;
 #ifndef JSONC_EXPECTED_NO_DETAIL_INFO
-    std::string message_;
+    string_type message_;
 #endif
 };
 
 /** Parse error information, including its specific reason. */
-class parse_error_info {
+template <typename Allocator>
+class basic_parse_error_info {
 public:
 #ifndef JSONC_EXPECTED_NO_DETAIL_INFO
-    explicit parse_error_info(parse_error_code code, std::string_view message) : code_(code), message_(message) {}
-    [[nodiscard]] const std::string& message() const noexcept { return message_; }
+    using allocator_type = typename std::allocator_traits<Allocator>::template rebind_alloc<char>;
+    using string_type    = std::basic_string<char, std::char_traits<char>, allocator_type>;
+
+    explicit basic_parse_error_info(parse_error_code code, std::string_view message, const Allocator& allocator)
+    : code_(code),
+      message_(message, allocator_type{allocator}) {}
+    explicit basic_parse_error_info(parse_error_code code, std::string_view message)
+        requires std::default_initializable<Allocator>
+    : basic_parse_error_info(code, message, Allocator{}) {}
+    [[nodiscard]] const string_type& message() const noexcept { return message_; }
 #else
-    explicit parse_error_info(parse_error_code code) noexcept : code_(code) {}
+    explicit basic_parse_error_info(parse_error_code code, const Allocator&) noexcept : code_(code) {}
+    explicit basic_parse_error_info(parse_error_code code) noexcept
+        requires std::default_initializable<Allocator>
+    : code_(code) {}
 #endif
     [[nodiscard]] error_type       category() const noexcept { return error_type::parse_error; }
     [[nodiscard]] parse_error_code error_code() const noexcept { return code_; }
@@ -220,18 +266,30 @@ public:
 private:
     parse_error_code code_;
 #ifndef JSONC_EXPECTED_NO_DETAIL_INFO
-    std::string message_;
+    string_type message_;
 #endif
 };
 
 /** Serialization error information, including its specific reason. */
-class serialization_error_info {
+template <typename Allocator>
+class basic_serialization_error_info {
 public:
 #ifndef JSONC_EXPECTED_NO_DETAIL_INFO
-    explicit serialization_error_info(serialization_error_code code, std::string_view message) : code_(code), message_(message) {}
-    [[nodiscard]] const std::string& message() const noexcept { return message_; }
+    using allocator_type = typename std::allocator_traits<Allocator>::template rebind_alloc<char>;
+    using string_type    = std::basic_string<char, std::char_traits<char>, allocator_type>;
+
+    explicit basic_serialization_error_info(serialization_error_code code, std::string_view message, const Allocator& allocator)
+    : code_(code),
+      message_(message, allocator_type{allocator}) {}
+    explicit basic_serialization_error_info(serialization_error_code code, std::string_view message)
+        requires std::default_initializable<Allocator>
+    : basic_serialization_error_info(code, message, Allocator{}) {}
+    [[nodiscard]] const string_type& message() const noexcept { return message_; }
 #else
-    explicit serialization_error_info(serialization_error_code code) noexcept : code_(code) {}
+    explicit basic_serialization_error_info(serialization_error_code code, const Allocator&) noexcept : code_(code) {}
+    explicit basic_serialization_error_info(serialization_error_code code) noexcept
+        requires std::default_initializable<Allocator>
+    : code_(code) {}
 #endif
     [[nodiscard]] error_type               category() const noexcept { return error_type::serialization_error; }
     [[nodiscard]] serialization_error_code error_code() const noexcept { return code_; }
@@ -239,63 +297,108 @@ public:
 private:
     serialization_error_code code_;
 #ifndef JSONC_EXPECTED_NO_DETAIL_INFO
-    std::string message_;
+    string_type message_;
 #endif
 };
 
 // NOLINTEND(readability-convert-member-functions-to-static)
+using generic_error_info       = basic_generic_error_info<std::allocator<std::byte>>;
+using parse_error_info         = basic_parse_error_info<std::allocator<std::byte>>;
+using serialization_error_info = basic_serialization_error_info<std::allocator<std::byte>>;
+
 /** Expected result for ordinary operations; references are borrowed. */
-template <typename T = void>
-using result = std::expected<std::conditional_t<std::is_reference_v<T>, std::reference_wrapper<std::remove_reference_t<T>>, T>, generic_error_info>;
+template <typename T = void, typename Allocator = std::allocator<std::byte>>
+using basic_result = std::
+    expected<std::conditional_t<std::is_reference_v<T>, std::reference_wrapper<std::remove_reference_t<T>>, T>, basic_generic_error_info<Allocator>>;
 /** Expected result for parsing operations. */
-template <typename T = void>
-using parse_result =
-    std::expected<std::conditional_t<std::is_reference_v<T>, std::reference_wrapper<std::remove_reference_t<T>>, T>, parse_error_info>;
+template <typename T = void, typename Allocator = std::allocator<std::byte>>
+using basic_parse_result = std::
+    expected<std::conditional_t<std::is_reference_v<T>, std::reference_wrapper<std::remove_reference_t<T>>, T>, basic_parse_error_info<Allocator>>;
 /** Expected result for serialization operations. */
+template <typename T = void, typename Allocator = std::allocator<std::byte>>
+using basic_serialization_result = std::expected<
+    std::conditional_t<std::is_reference_v<T>, std::reference_wrapper<std::remove_reference_t<T>>, T>,
+    basic_serialization_error_info<Allocator>>;
 template <typename T = void>
-using serialization_result =
-    std::expected<std::conditional_t<std::is_reference_v<T>, std::reference_wrapper<std::remove_reference_t<T>>, T>, serialization_error_info>;
+using result = basic_result<T, std::allocator<std::byte>>;
+template <typename T = void>
+using parse_result = basic_parse_result<T, std::allocator<std::byte>>;
+template <typename T = void>
+using serialization_result = basic_serialization_result<T, std::allocator<std::byte>>;
 
 namespace detail {
-using sculk::jsonc::parse_result;
-using sculk::jsonc::result;
-using sculk::jsonc::serialization_result;
-template <typename T>
+using sculk::jsonc::basic_parse_result;
+using sculk::jsonc::basic_result;
+using sculk::jsonc::basic_serialization_result;
+#ifndef JSONC_EXPECTED_NO_DETAIL_INFO
+template <typename Allocator>
+[[nodiscard]] basic_generic_error_info<Allocator> make_generic_error_info(error_type type, std::string_view message, const Allocator& allocator) {
+    return basic_generic_error_info<Allocator>(type, message, allocator);
+}
+template <typename Allocator>
+[[nodiscard]] basic_parse_error_info<Allocator> make_parse_error_info(parse_error_code code, std::string_view message, const Allocator& allocator) {
+    using char_allocator = typename std::allocator_traits<Allocator>::template rebind_alloc<char>;
+    std::basic_string<char, std::char_traits<char>, char_allocator> formatted{char_allocator(allocator)};
+    std::format_to(std::back_inserter(formatted), "jsonc parse error: {}", message);
+    return basic_parse_error_info<Allocator>(code, formatted, allocator);
+}
+template <typename Allocator>
+[[nodiscard]] basic_serialization_error_info<Allocator>
+make_serialization_error_info(serialization_error_code code, std::string_view message, const Allocator& allocator) {
+    return basic_serialization_error_info<Allocator>(code, message, allocator);
+}
+#else
+template <typename Allocator>
+[[nodiscard]] basic_generic_error_info<Allocator> make_generic_error_info(error_type type, const Allocator& allocator) noexcept {
+    return basic_generic_error_info<Allocator>(type, allocator);
+}
+template <typename Allocator>
+[[nodiscard]] basic_parse_error_info<Allocator> make_parse_error_info(parse_error_code code, const Allocator& allocator) noexcept {
+    return basic_parse_error_info<Allocator>(code, allocator);
+}
+template <typename Allocator>
+[[nodiscard]] basic_serialization_error_info<Allocator>
+make_serialization_error_info(serialization_error_code code, const Allocator& allocator) noexcept {
+    return basic_serialization_error_info<Allocator>(code, allocator);
+}
+#endif
+template <typename T, typename Allocator>
     requires(!std::is_void_v<T>)
-[[nodiscard]] constexpr result<T> make_result(T&& t) noexcept(std::is_reference_v<T> || std::is_nothrow_constructible_v<result<T>, T&&>) {
+[[nodiscard]] constexpr basic_result<T, Allocator>
+make_result(T&& t, const Allocator&) noexcept(std::is_reference_v<T> || std::is_nothrow_constructible_v<basic_result<T, Allocator>, T&&>) {
     if constexpr (std::is_reference_v<T>) {
         static_assert(!std::is_rvalue_reference_v<T&&>, "make_result does not accept rvalue references");
-        return result<T>{std::ref(t)};
+        return basic_result<T, Allocator>{std::ref(t)};
     } else {
-        return result<T>{std::forward<T>(t)};
+        return basic_result<T, Allocator>{std::forward<T>(t)};
     }
 }
-template <typename T = void>
-    requires std::is_void_v<T>
-[[nodiscard]] constexpr result<void> make_result() noexcept {
-    return result<void>{};
+template <typename Allocator>
+[[nodiscard]] constexpr basic_result<void, Allocator> make_void_result(const Allocator&) noexcept {
+    return {};
 }
 } // namespace detail
 #ifndef JSONC_EXPECTED_NO_DETAIL_INFO
-#define JSONC_DETAIL_THROW_EXCEPTION(TYPE, EXCEPTION) return std::unexpected(generic_error_info(error_type::TYPE, EXCEPTION))
-#define JSONC_DETAIL_PARSE_ERROR(CODE, ERROR)                                                                                                        \
-    return std::unexpected(parse_error_info(parse_error_code::CODE, std::format("jsonc parse error: {}", ERROR)))
-#define JSONC_DETAIL_SERIALIZATION_ERROR(CODE, ERROR) return std::unexpected(serialization_error_info(CODE, ERROR))
+#define JSONC_DETAIL_THROW_EXCEPTION(TYPE, EXCEPTION, ALLOCATOR)                                                                                     \
+    return std::unexpected(detail::make_generic_error_info(error_type::TYPE, EXCEPTION, ALLOCATOR))
+#define JSONC_DETAIL_PARSE_ERROR(CODE, ERROR, ALLOCATOR)                                                                                             \
+    return std::unexpected(detail::make_parse_error_info(parse_error_code::CODE, ERROR, ALLOCATOR))
+#define JSONC_DETAIL_SERIALIZATION_ERROR(CODE, ERROR, ALLOCATOR) return std::unexpected(detail::make_serialization_error_info(CODE, ERROR, ALLOCATOR))
 #else
-#define JSONC_DETAIL_THROW_EXCEPTION(TYPE, EXCEPTION) return std::unexpected(generic_error_info(error_type::TYPE))
-#define JSONC_DETAIL_PARSE_ERROR(CODE, ERROR)         return std::unexpected(parse_error_info(parse_error_code::CODE))
-#define JSONC_DETAIL_SERIALIZATION_ERROR(CODE, ERROR) return std::unexpected(serialization_error_info(CODE))
+#define JSONC_DETAIL_THROW_EXCEPTION(TYPE, EXCEPTION, ALLOCATOR) return std::unexpected(detail::make_generic_error_info(error_type::TYPE, ALLOCATOR))
+#define JSONC_DETAIL_PARSE_ERROR(CODE, ERROR, ALLOCATOR) return std::unexpected(detail::make_parse_error_info(parse_error_code::CODE, ALLOCATOR))
+#define JSONC_DETAIL_SERIALIZATION_ERROR(CODE, ERROR, ALLOCATOR) return std::unexpected(detail::make_serialization_error_info(CODE, ALLOCATOR))
 #endif
-#define JSONC_DETAIL_MAKE_RESULT(...)   detail::make_result(__VA_ARGS__)
-#define JSONC_DETAIL_MAKE_VOID_RESULT() detail::make_result()
-#define JSONC_RESULT(...)               detail::result<__VA_ARGS__>
-#define JSONC_PARSE_RESULT(...)         detail::parse_result<__VA_ARGS__>
-#define JSONC_SERIALIZATION_RESULT(...) detail::serialization_result<__VA_ARGS__>
+#define JSONC_DETAIL_MAKE_RESULT(...)   detail::make_result(__VA_ARGS__, get_allocator())
+#define JSONC_DETAIL_MAKE_VOID_RESULT() detail::make_void_result(get_allocator())
+#define JSONC_RESULT(...)               detail::basic_result<__VA_ARGS__, Allocator>
+#define JSONC_PARSE_RESULT(...)         detail::basic_parse_result<__VA_ARGS__, Allocator>
+#define JSONC_SERIALIZATION_RESULT(...) detail::basic_serialization_result<__VA_ARGS__, Allocator>
 #else
-#define JSONC_DETAIL_THROW_EXCEPTION(TYPE, EXCEPTION) std::abort()
-#define JSONC_DETAIL_PARSE_ERROR(CODE, ERROR)         return std::nullopt
-#define JSONC_DETAIL_SERIALIZATION_ERROR(CODE, ERROR) std::abort()
-#define JSONC_DETAIL_MAKE_RESULT(RESULT)              RESULT
+#define JSONC_DETAIL_THROW_EXCEPTION(TYPE, EXCEPTION, ALLOCATOR) std::abort()
+#define JSONC_DETAIL_PARSE_ERROR(CODE, ERROR, ALLOCATOR)         return std::nullopt
+#define JSONC_DETAIL_SERIALIZATION_ERROR(CODE, ERROR, ALLOCATOR) std::abort()
+#define JSONC_DETAIL_MAKE_RESULT(RESULT)                         RESULT
 #define JSONC_DETAIL_MAKE_VOID_RESULT()
 #define JSONC_RESULT(...)               __VA_ARGS__
 #define JSONC_PARSE_RESULT(...)         std::optional<__VA_ARGS__>
@@ -304,9 +407,9 @@ template <typename T = void>
 
 } // namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE
 
-#define JSONC_DETAIL_OUT_OF_RANGE(ERROR) JSONC_DETAIL_THROW_EXCEPTION(out_of_range, ERROR)
-#define JSONC_DETAIL_TYPE_ERROR(ERROR)   JSONC_DETAIL_THROW_EXCEPTION(type_error, ERROR)
-#define JSONC_DETAIL_KEY_ERROR(ERROR)    JSONC_DETAIL_THROW_EXCEPTION(key_error, ERROR)
+#define JSONC_DETAIL_OUT_OF_RANGE(ERROR) JSONC_DETAIL_THROW_EXCEPTION(out_of_range, ERROR, get_allocator())
+#define JSONC_DETAIL_TYPE_ERROR(ERROR)   JSONC_DETAIL_THROW_EXCEPTION(type_error, ERROR, get_allocator())
+#define JSONC_DETAIL_KEY_ERROR(ERROR)    JSONC_DETAIL_THROW_EXCEPTION(key_error, ERROR, get_allocator())
 
 #if defined(JSONC_USE_EXPECTED)
 #define JSONC_DETAIL_TRY_PARSE(EXPRESSION)                                                                                                           \
@@ -322,5 +425,3 @@ template <typename T = void>
 #else
 #define JSONC_DETAIL_TRY_PARSE(EXPRESSION) (void)(EXPRESSION)
 #endif
-
-#define JSONC_DETAIL_PARSE_ERROR_AT(CODE, CONTEXT, CURSOR, ERROR) JSONC_DETAIL_PARSE_ERROR(CODE, (CONTEXT).describe(CURSOR, ERROR))

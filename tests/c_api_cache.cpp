@@ -50,11 +50,11 @@ int main() {
     });
     worker.join();
 
-    char         output[256]{};
-    size_t       updated_size   = 0;
-    const int    updated_status = jsonc_object_dump(&updated_size, object, output, sizeof(output), -1, false, true, false, true);
-    const bool   success = initial_status == JSONC_STATUS_OK && worker_ok && updated_status == JSONC_STATUS_OK && initial_size > 0 && updated_size > 0
-                        && std::strcmp(output, R"({"value":"updated value long enough to allocate a serialized string"})") == 0;
+    char       output[256]{};
+    size_t     updated_size   = 0;
+    const int  updated_status = jsonc_object_dump(&updated_size, object, output, sizeof(output), -1, false, true, false, true);
+    const bool success = initial_status == JSONC_STATUS_OK && worker_ok && updated_status == JSONC_STATUS_OK && initial_size > 0 && updated_size > 0
+                      && std::strcmp(output, R"({"value":"updated value long enough to allocate a serialized string"})") == 0;
     // NOLINTNEXTLINE(cert-err33-c): test failure reporting is best effort.
     if (!success) { std::fprintf(stderr, "cross-thread serialization cache returned a stale result\n"); }
     jsonc_free_object(object);

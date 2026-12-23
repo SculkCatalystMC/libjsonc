@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+### Breaking changes
+
+- Remove the flat sorted backend and rename the remaining sorted types to `sorted_json` and `sorted_jsonc`.
+- Make `json` and `jsonc` use insertion-ordered objects by default; allocator-aware and PMR aliases explicitly specify ordering.
+- Replace both ordered-object backends with one self-contained implementation; TSL is no longer a dependency.
+- Replace the `builtin` and `tsl` CMake targets with `libjsonc::libjsonc`; remove the TSL C API variants.
+- Change the C++ ABI namespace; recompile consumers.
+- Make C++ value storage and expected error types allocator-aware; recompile consumers and update code that names affected types.
+- Comment setters accept the JSON type's allocator-aware `comment_list_type` instead of a separate default-allocator container overload.
+- String conversion and `get<string_type>()` return copies using the JSON value's allocator.
+- Make C++ allocator propagation for copy assignment, move assignment, and swap follow `std::allocator_traits`.
+
+### Improvements
+
+- Construct JSON strings from NUL-terminated character pointers instead of converting them to booleans; reject null string pointers.
+- Optimize ordered-object hashing, collision handling, rehashing, copying, and last-element removal.
+- Support stateful C++ allocators throughout value trees, parsing, serialization, and detailed expected errors, with PMR aliases.
+- Add one-time C API allocator selection, with `malloc`/`free` defaults and allocator-aware handles, buffers, and caches.
+
 ## [2.1.0]
 
 ### Features

@@ -538,9 +538,10 @@ int main(void) {
     failures     += check_query_diagnostics();
     failures     += check_handle_clones();
     failures     += check(
-        jsonc_get_library_version_major() == 2 && jsonc_get_library_version_minor() == 1 && jsonc_get_library_version_patch() == 0
-            && strcmp(jsonc_get_library_version_string(), "v2.1.0") == 0,
-        "C API version must match 2.1.0"
+        jsonc_get_library_version_major() == JSONC_TEST_VERSION_MAJOR && jsonc_get_library_version_minor() == JSONC_TEST_VERSION_MINOR
+            && jsonc_get_library_version_patch() == JSONC_TEST_VERSION_PATCH
+            && strcmp(jsonc_get_library_version_string(), JSONC_TEST_VERSION_STRING) == 0,
+        "C API version must match the configured project version"
     );
     jsonc_clear_last_error();
     jsonc_value_t failed_value  = NULL;

@@ -11,12 +11,16 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <iterator>
 #include <limits>
+#include <memory>
+#include <type_traits>
 
 namespace sculk::jsonc::inline JSONC_DETAIL_ABI_NAMESPACE::detail {
 
-template <bool TryDump>
-using dump_result_t = std::conditional_t<TryDump, std::optional<std::string>, JSONC_SERIALIZATION_RESULT(std::string)>;
+template <bool TryDump, typename Allocator>
+using allocator_dump_result_t =
+    std::conditional_t<TryDump, std::optional<allocator_string_t<Allocator>>, JSONC_SERIALIZATION_RESULT(allocator_string_t<Allocator>)>;
 
 struct utf8_validation {
     std::size_t offset;
@@ -65,9 +69,12 @@ struct utf8_validation {
 
 [[nodiscard]] inline bool valid_utf8(std::string_view text) noexcept { return validate_utf8(text).reason == nullptr; }
 
+template <typename Allocator>
 class serialization_writer {
-    std::string&     output_;
-    std::string      indent_space_;
+    using string_type = allocator_string_t<Allocator>;
+
+    string_type&     output_;
+    string_type      indent_space_;
     int              indent_;
     bool             line_feed_;
     bool             ensure_ascii_;
@@ -78,8 +85,8 @@ class serialization_writer {
     bool             invalid_key_         = false;
     bool             non_finite_float_    = false;
     const char*      invalid_utf8_reason_ = nullptr;
-    std::string      invalid_excerpt_;
-    std::string      error_path_;
+    string_type      invalid_excerpt_;
+    string_type      error_path_;
     std::string_view comment_location_;
     enum class comment_error { none, terminator, end_marker, utf8 };
     comment_error invalid_comment_      = comment_error::none;
@@ -88,8 +95,9 @@ class serialization_writer {
 
     void set_excerpt(std::string_view text, std::size_t offset) {
 #if !defined(JSONC_NO_EXCEPTION) || (defined(JSONC_USE_EXPECTED) && !defined(JSONC_EXPECTED_NO_DETAIL_INFO))
-        const auto start = offset > 16 ? offset - 16 : 0;
-        invalid_excerpt_ = diagnostic_quote(text.substr(start, 32));
+        const auto start   = offset > 16 ? offset - 16 : 0;
+        const auto excerpt = diagnostic_quote(text.substr(start, 32), Allocator(output_.get_allocator()));
+        invalid_excerpt_.assign(excerpt.data(), excerpt.size());
 #else
         (void)this;
         (void)text;
@@ -99,7 +107,9 @@ class serialization_writer {
 
     bool at_index(std::size_t index) {
 #if !defined(JSONC_NO_EXCEPTION) || (defined(JSONC_USE_EXPECTED) && !defined(JSONC_EXPECTED_NO_DETAIL_INFO))
-        error_path_.insert(0, std::format("[{}]", index));
+        string_type prefix{output_.get_allocator()};
+        std::format_to(std::back_inserter(prefix), "[{}]", index);
+        error_path_.insert(0, prefix);
 #else
         (void)this;
         (void)index;
@@ -109,7 +119,10 @@ class serialization_writer {
 
     bool at_key(std::string_view key) {
 #if !defined(JSONC_NO_EXCEPTION) || (defined(JSONC_USE_EXPECTED) && !defined(JSONC_EXPECTED_NO_DETAIL_INFO))
-        error_path_.insert(0, std::format("[{}]", diagnostic_quote(key)));
+        const auto  quoted = diagnostic_quote(key, Allocator(output_.get_allocator()));
+        string_type prefix{output_.get_allocator()};
+        std::format_to(std::back_inserter(prefix), "[{}]", std::string_view(quoted));
+        error_path_.insert(0, prefix);
 #else
         (void)this;
         (void)key;
@@ -162,16 +175,19 @@ class serialization_writer {
         }
     }
 
+    template <typename Comments>
     bool append_comments(
-        const std::vector<std::string>& comments,
-        std::string_view                indent,
-        bool                            nolinefeed,
-        bool                            multi_line,
-        std::size_t                     prefix,
-        bool                            omit_final_newline = false,
-        std::string_view                location           = "comment"
+        const Comments&  comments,
+        std::string_view indent,
+        bool             nolinefeed,
+        bool             multi_line,
+        std::size_t      prefix,
+        bool             omit_final_newline = false,
+        std::string_view location           = "comment"
     ) {
-        std::vector<std::string_view> lines;
+        std::vector<std::string_view, rebind_allocator_t<Allocator, std::string_view>> lines{
+            rebind_allocator_t<Allocator, std::string_view>(Allocator(output_.get_allocator()))
+        };
         for (const auto& comment : comments) {
             std::string_view remaining = comment;
             for (;;) {
@@ -235,8 +251,10 @@ class serialization_writer {
         return true;
     }
 
-    bool write_string(const std::string& text, bool is_key = false) {
-        const auto utf8 = validate_utf8(text);
+    template <typename String>
+    bool write_string(const String& string, bool is_key = false) {
+        const std::string_view text{string.data(), string.size()};
+        const auto             utf8 = validate_utf8(text);
         if (utf8.reason) {
             invalid_byte_        = utf8.offset;
             invalid_key_         = is_key;
@@ -304,13 +322,13 @@ class serialization_writer {
         return true;
     }
 
-    template <bool B, bool A, bool N>
-    bool write_value(const basic_jsonc<B, A, N>& value, std::size_t prefix) {
-        return visit_valid_storage([&](const auto& stored) { return write_typed<B, A, N>(stored, prefix); }, value.storage_);
+    template <typename Json>
+    bool write_value(const Json& value, std::size_t prefix) {
+        return visit_valid_storage([&](const auto& stored) { return write_typed<Json>(stored, prefix); }, value.storage_);
     }
 
-    template <bool B, bool A, bool N>
-    bool write_array(const typename basic_jsonc<B, A, N>::array_type& array, std::size_t prefix) {
+    template <typename Json>
+    bool write_array(const typename Json::array_type& array, std::size_t prefix) {
         if (indent_ > 0 && indent_space_.empty()) { indent_space_.resize(static_cast<std::size_t>(indent_), ' '); }
         append_char('[', prefix);
         if (line_feed_ && !array.empty()) { append_char('\n', prefix); }
@@ -319,7 +337,7 @@ class serialization_writer {
         for (const auto& element : array) {
             --remaining;
             if (line_feed_) { append(indent_space_, prefix); }
-            if constexpr (A) {
+            if constexpr (requires(const Json& value) { value.has_before_comments(); }) {
                 if (!ignore_comments_ && element.has_before_comments()) {
                     if (!append_comments(
                             element.before_comments(),
@@ -335,9 +353,9 @@ class serialization_writer {
                     append(indent_space_, prefix);
                 }
             }
-            if (!write_value(element, prefix + indent_space_.size())) { return at_index(index); }
+            if (!write_value<Json>(element, prefix + indent_space_.size())) { return at_index(index); }
             if (remaining > 0) { append_char(',', prefix); }
-            if constexpr (A) {
+            if constexpr (requires(const Json& value) { value.has_before_comments(); }) {
                 if (!ignore_comments_ && element.has_after_comments()) {
                     if (line_feed_) { append_char(' ', prefix); }
                     if (!append_comments(
@@ -360,8 +378,8 @@ class serialization_writer {
         return true;
     }
 
-    template <bool B, bool A, bool N>
-    bool write_object(const typename basic_jsonc<B, A, N>::object_type& object, std::size_t prefix) {
+    template <typename Json>
+    bool write_object(const typename Json::object_type& object, std::size_t prefix) {
         if (indent_ > 0 && indent_space_.empty()) { indent_space_.resize(static_cast<std::size_t>(indent_), ' '); }
         append_char('{', prefix);
         if (line_feed_ && !object.empty()) { append_char('\n', prefix); }
@@ -369,8 +387,8 @@ class serialization_writer {
         for (auto&& [key, value] : object) {
             --remaining;
             if (line_feed_) { append(indent_space_, prefix); }
-            const typename basic_jsonc<B, A, N>::object_type::key_comments* comments = nullptr;
-            if constexpr (A) {
+            const typename Json::object_type::key_comments* comments = nullptr;
+            if constexpr (requires(const Json& value) { value.has_before_comments(); }) {
                 if (!ignore_comments_) {
                     const auto it = object.key_comments_.find(key);
                     if (it != object.key_comments_.end()) { comments = &it->second; }
@@ -391,7 +409,7 @@ class serialization_writer {
                 }
             }
             if (!write_string(key, true)) { return at_key(key); }
-            if constexpr (A) {
+            if constexpr (requires(const Json& value) { value.has_before_comments(); }) {
                 if (comments && !comments->after_comments_.empty()) {
                     if (line_feed_) { append_char(' ', prefix); }
                     if (!append_comments(
@@ -411,7 +429,7 @@ class serialization_writer {
             append_char(':', prefix);
             if (line_feed_) { append_char(' ', prefix); }
             const auto value_prefix = prefix + indent_space_.size();
-            if constexpr (A) {
+            if constexpr (requires(const Json& value) { value.has_before_comments(); }) {
                 if (!ignore_comments_ && value.has_before_comments()) {
                     if (!append_comments(
                             value.before_comments(),
@@ -427,9 +445,9 @@ class serialization_writer {
                     if (line_feed_) { append_char(' ', value_prefix); }
                 }
             }
-            if (!write_value(value, value_prefix)) { return at_key(key); }
+            if (!write_value<Json>(value, value_prefix)) { return at_key(key); }
             if (remaining > 0) { append_char(',', prefix); }
-            if constexpr (A) {
+            if constexpr (requires(const Json& value) { value.has_before_comments(); }) {
                 if (!ignore_comments_ && value.has_after_comments()) {
                     if (line_feed_) { append_char(' ', prefix); }
                     if (!append_comments(
@@ -459,58 +477,76 @@ public:
         return serialization_error_code::invalid_utf8;
     }
 
-    [[nodiscard]] std::string error_message() const {
+    [[nodiscard]] string_type error_message() const {
+        string_type result{output_.get_allocator()};
         if (invalid_comment_ != comment_error::none) {
-            return std::format(
+            string_type reason{output_.get_allocator()};
+            if (invalid_comment_ == comment_error::terminator) {
+                reason = "'*/' terminates a block comment";
+            } else if (invalid_comment_ == comment_error::end_marker) {
+                reason = "NUL or 0xFF is not allowed";
+            } else {
+                std::format_to(std::back_inserter(reason), "invalid UTF-8: {}", invalid_utf8_reason_);
+            }
+            std::format_to(
+                std::back_inserter(result),
                 "invalid comment in {} at line {}, byte offset {}: {}; at ${}; near {}",
                 comment_location_,
                 invalid_comment_line_,
                 invalid_comment_byte_,
-                invalid_comment_ == comment_error::terminator   ? "'*/' terminates a block comment"
-                : invalid_comment_ == comment_error::end_marker ? "NUL or 0xFF is not allowed"
-                                                                : std::format("invalid UTF-8: {}", invalid_utf8_reason_),
-                error_path_,
-                invalid_excerpt_
+                std::string_view(reason),
+                std::string_view(error_path_),
+                std::string_view(invalid_excerpt_)
             );
+            return result;
         }
-        if (non_finite_float_) { return std::format("non-finite floating-point value at ${}", error_path_); }
-        return std::format(
+        if (non_finite_float_) {
+            std::format_to(std::back_inserter(result), "non-finite floating-point value at ${}", std::string_view(error_path_));
+            return result;
+        }
+        std::format_to(
+            std::back_inserter(result),
             "invalid UTF-8 in {} at byte offset {}: {}; at ${}; near {}",
             invalid_key_ ? "object key" : "string value",
             invalid_byte_,
             invalid_utf8_reason_,
-            error_path_,
-            invalid_excerpt_
+            std::string_view(error_path_),
+            std::string_view(invalid_excerpt_)
         );
+        return result;
     }
 
     serialization_writer(
-        std::string& output,
-        bool         ensure_ascii,
-        int          indent,
-        bool         ignore_comments,
-        bool         multi_line_comments_format,
-        bool         sanitize_block_comments
+        string_type&     output,
+        bool             ensure_ascii,
+        int              indent,
+        bool             ignore_comments,
+        bool             multi_line_comments_format,
+        bool             sanitize_block_comments,
+        const Allocator& alloc
     )
     : output_(output),
+      indent_space_(rebind_allocator_t<Allocator, char>(alloc)),
       indent_(indent),
       line_feed_(indent >= 0),
       ensure_ascii_(ensure_ascii),
       ignore_comments_(ignore_comments),
       multi_line_comments_format_(multi_line_comments_format),
-      sanitize_block_comments_(sanitize_block_comments) {}
+      sanitize_block_comments_(sanitize_block_comments),
+      invalid_excerpt_(rebind_allocator_t<Allocator, char>(alloc)),
+      error_path_(rebind_allocator_t<Allocator, char>(alloc)) {}
 
-    template <bool B, bool A, bool N, typename T>
+    template <typename Json, typename T>
     bool write_typed(const T& value, std::size_t prefix = 0) {
         if constexpr (std::same_as<T, std::monostate>) {
             output_.append("null");
             return true;
-        } else if constexpr (std::same_as<T, std::string>) {
+        } else if constexpr (std::same_as<T, typename Json::string_type>) {
             return write_string(value);
-        } else if constexpr (std::same_as<T, typename basic_jsonc<B, A, N>::array_type>) {
-            return write_array<B, A, N>(value, prefix);
-        } else if constexpr (std::same_as<T, typename basic_jsonc<B, A, N>::object_type>) {
-            return write_object<B, A, N>(value, prefix);
+        } else if constexpr (std::same_as<T, typename Json::array_type>) {
+            return write_array<Json>(value, prefix);
+        } else if constexpr (std::same_as<T, typename Json::object_type>) {
+            return write_object<Json>(value, prefix);
         } else if constexpr (std::is_integral_v<T> && !std::same_as<T, bool>) {
             char buffer[std::numeric_limits<T>::digits10 + 3];
             const auto [end, error] = std::to_chars(std::begin(buffer), std::end(buffer), value);
@@ -524,7 +560,7 @@ public:
                     return false;
                 }
             }
-            output_.append(std::format("{}", value));
+            std::format_to(std::back_inserter(output_), "{}", value);
             return true;
         } else {
             output_.append(value.text());
@@ -532,50 +568,61 @@ public:
         }
     }
 
-    template <bool TryDump>
-    static dump_result_t<TryDump> format_comments(
-        const std::vector<std::string>& comments,
-        std::string_view                indent,
-        bool                            nolinefeed,
-        bool                            multi_line,
-        bool                            sanitize_block_comments,
-        std::string_view                location
+    template <bool TryDump, typename Comments>
+    static allocator_dump_result_t<TryDump, Allocator> format_comments(
+        const Comments&  comments,
+        std::string_view indent,
+        bool             nolinefeed,
+        bool             multi_line,
+        bool             sanitize_block_comments,
+        std::string_view location,
+        const Allocator& alloc
     ) {
-        std::string          result;
-        serialization_writer writer(result, false, -1, false, multi_line, sanitize_block_comments);
+        string_type          result{rebind_allocator_t<Allocator, char>(alloc)};
+        serialization_writer writer(result, false, -1, false, multi_line, sanitize_block_comments, alloc);
         if (!writer.append_comments(comments, indent, nolinefeed, multi_line, 0, false, location)) {
             if constexpr (TryDump) {
                 return std::nullopt;
             } else {
-                JSONC_DETAIL_SERIALIZATION_ERROR(writer.error_code(), writer.error_message());
+                JSONC_DETAIL_SERIALIZATION_ERROR(writer.error_code(), writer.error_message(), alloc);
             }
         }
         return result;
     }
 };
 
-template <bool TryDump = false>
-inline dump_result_t<TryDump> format_comments(
-    const std::vector<std::string>& comments,
-    std::string_view                indent,
-    bool                            nolinefeed,
-    bool                            multi_line,
-    bool                            sanitize_block_comments,
-    std::string_view                location
+template <bool TryDump = false, typename Comments, typename Allocator>
+inline allocator_dump_result_t<TryDump, Allocator> format_comments(
+    const Comments&  comments,
+    std::string_view indent,
+    bool             nolinefeed,
+    bool             multi_line,
+    bool             sanitize_block_comments,
+    std::string_view location,
+    const Allocator& alloc
 ) {
-    return serialization_writer::format_comments<TryDump>(comments, indent, nolinefeed, multi_line, sanitize_block_comments, location);
+    return serialization_writer<Allocator>::template format_comments<
+        TryDump>(comments, indent, nolinefeed, multi_line, sanitize_block_comments, location, alloc);
 }
 
-template <bool B, bool A, bool N, bool TryDump = false, typename T>
-inline dump_result_t<TryDump>
-dump_typed(const T& value, bool ensure_ascii, int indent, bool ignore_comments, bool multi_line_comments_format, bool sanitize_block_comments) {
-    std::string          result;
-    serialization_writer writer(result, ensure_ascii, indent, ignore_comments, multi_line_comments_format, sanitize_block_comments);
-    if (!writer.template write_typed<B, A, N>(value)) {
+template <bool B, bool A, bool TryDump = false, typename Allocator = std::allocator<std::byte>, typename T>
+inline allocator_dump_result_t<TryDump, Allocator> dump_typed(
+    const T&         value,
+    bool             ensure_ascii,
+    int              indent,
+    bool             ignore_comments,
+    bool             multi_line_comments_format,
+    bool             sanitize_block_comments,
+    const Allocator& alloc
+) {
+    using json_type = basic_jsonc<B, A, Allocator>;
+    allocator_string_t<Allocator>   result{rebind_allocator_t<Allocator, char>(alloc)};
+    serialization_writer<Allocator> writer(result, ensure_ascii, indent, ignore_comments, multi_line_comments_format, sanitize_block_comments, alloc);
+    if (!writer.template write_typed<json_type>(value)) {
         if constexpr (TryDump) {
             return std::nullopt;
         } else {
-            JSONC_DETAIL_SERIALIZATION_ERROR(writer.error_code(), writer.error_message());
+            JSONC_DETAIL_SERIALIZATION_ERROR(writer.error_code(), writer.error_message(), alloc);
         }
     }
     return result;

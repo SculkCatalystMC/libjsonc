@@ -38,6 +38,9 @@ typedef struct jsonc_array_handle*          jsonc_array_t;
 typedef struct jsonc_object_iterator_state* jsonc_object_iterator_t;
 typedef struct jsonc_array_iterator_state*  jsonc_array_iterator_t;
 
+typedef void*(JSONC_CALL* jsonc_allocate_fn)(size_t size);
+typedef void(JSONC_CALL* jsonc_deallocate_fn)(void* pointer);
+
 /**
  * @brief Numeric value-type identifiers returned by jsonc_get_value_type(),
  * jsonc_object_get_type(), and jsonc_array_get_type().
@@ -68,6 +71,7 @@ typedef struct jsonc_array_iterator_state*  jsonc_array_iterator_t;
 #define JSONC_KEY_ERROR              5
 #define JSONC_OUT_OF_RANGE           6
 #define JSONC_ERROR_BUFFER_TOO_SMALL 7
+#define JSONC_ERROR_INVALID_STATE    8
 
 #define JSONC_PARSE_ERROR_EXPECTED_VALUE            100
 #define JSONC_PARSE_ERROR_INVALID_LITERAL           101
@@ -224,8 +228,24 @@ typedef struct jsonc_array_iterator_state*  jsonc_array_iterator_t;
  * or wrong value types are reported when they can be checked; dangling pointers
  * remain caller errors.
  */
+
 /* In C, (void) declares a function with no parameters, unlike (). */
 /* NOLINTBEGIN(modernize-redundant-void-arg) */
+
+/**
+ * @brief Select the allocator used by this C API library instance.
+ * @return JSONC_STATUS_OK, JSONC_ERROR_INVALID_ARGUMENT for a NULL callback,
+ * or JSONC_ERROR_INVALID_STATE if the allocator has already been selected.
+ * @note Call before the first C API allocation. Otherwise malloc/free are selected.
+ * The first successful call or allocation permanently selects the allocator.
+ * Failed calls do not select it. Callbacks must be thread-safe, must not throw
+ * or call this library recursively, and must remain valid until all library
+ * allocations, including per-thread dump caches, have been released.
+ * allocate must return NULL on failure and provide malloc-compatible alignment;
+ * deallocate must accept pointers returned by allocate.
+ */
+JSONC_API int JSONC_CALL jsonc_set_allocator(jsonc_allocate_fn allocate, jsonc_deallocate_fn deallocate);
+
 /**
  * @brief Get the library version as a stable, static NUL-terminated string.
  * @return Pointer to a static NUL-terminated version string; caller does not own it.

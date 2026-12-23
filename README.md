@@ -27,7 +27,7 @@ performance, and is a high-performance choice for specific workloads. See the
 - Configurable error handling: exceptions, `std::expected`, or no-exception parsing.
 - CMake build support.
 - Optional static and shared C API libraries.
-- Built-in ordered-object backend, with optional `tsl::ordered_map` integration.
+- Self-contained insertion-ordered object storage.
 
 ## JSONC with first-class comments
 
@@ -39,11 +39,8 @@ where comments carry documentation or user-authored context, not just syntax.
 Use the JSONC types when comments matter; the JSON types intentionally do not
 store comments.
 
-In the pure JSON benchmark, parsing an ordered object with 512 entries and
-8-byte keys took 101.94 µs with the built-in backend and 110.34 µs with TSL.
-The corresponding `nlohmann::ordered_json` measurements were 339.76 µs and
-332.20 µs, for relative throughput of 333.3% and 301.1%, respectively. See
-the benchmark document for methodology, additional workloads, and analysis.
+The [benchmark document](BENCHMARKS.md) compares current JSON types and
+describes ordered-object operation costs.
 
 ## Quick start
 
@@ -83,18 +80,87 @@ value, including range access, `size()`, `as()`, `clear()`, and serialization,
 throw `invalid_state` in exception mode and abort in the other modes; check the
 value before using them. A successful `emplace()` can restore the value.
 
+## Custom allocators
+
+The `basic_ordered_json`, `basic_sorted_json` and corresponding
+`basic_*jsonc` aliases accept an allocator type, including stateful allocators.
+The existing aliases use `std::allocator<std::byte>`. The `pmr` namespace
+provides convenience aliases for `std::pmr::polymorphic_allocator<std::byte>`:
+
+```cpp
+#include <sculk/jsonc/libjsonc.hpp>
+#include <memory_resource>
+
+std::pmr::monotonic_buffer_resource resource;
+using json = sculk::jsonc::pmr::ordered_jsonc;
+json::allocator_type allocator{&resource};
+auto document = json::parse_full(R"({"name": "example"})", false, false, true, allocator);
+auto text = document.dump();
+```
+
+In this example the default exception mode is used. Pass the allocator as the
+last argument to `parse`, `parse_full`, or `validate`, or to an allocator-aware
+constructor or factory. `get_allocator()` returns the value's allocator.
+Comment setters accept the JSON type's `comment_list_type`; use that type when
+constructing comment lists for a custom allocator.
+`get<string_type>()` and implicit string conversion (when enabled) copy with
+the JSON value's allocator.
+NUL-terminated `const char*` values construct JSON strings. A null string
+pointer throws `type_error` in exception mode and aborts in `JSONC_NO_EXCEPTION`
+or `JSONC_USE_EXPECTED` mode; `nullptr` itself constructs a JSON null.
+
+Values, their nested storage and comments, parsing and serialization buffers,
+serialized strings, and detailed `std::expected` messages use the selected
+allocator. Standard-library formatting internals and exception storage are not
+covered by this guarantee; caller-requested conversions to separately owned
+types use those types' own allocation rules.
+
+The allocator's resource must outlive every value and allocator-backed output
+or error that uses it. Copy assignment, move assignment, and swap follow the
+corresponding `std::allocator_traits` propagation traits. When assignment does
+not propagate the allocator, the destination retains its allocator; unequal
+allocators may require rebuilding the affected values. When swap does not
+propagate the allocator, the two allocators must compare equal, as with standard
+allocator-aware containers.
+Copy construction without an explicit allocator uses
+`allocator_traits::select_on_container_copy_construction`; for PMR this selects
+the current default resource. Supply an allocator explicitly to select another.
+
+### C API allocator
+
+The compiled C API uses `malloc` and `free` by default. To use callbacks,
+call `jsonc_set_allocator(allocate, deallocate)` before the first C API
+allocation. Both callbacks are required; a successful call permanently selects
+them. If allocation happens first, the defaults are permanently selected
+instead. Later attempts return `JSONC_ERROR_INVALID_STATE`; invalid callbacks
+return `JSONC_ERROR_INVALID_ARGUMENT` without selecting an allocator.
+
+The callbacks have `malloc`/`free`-compatible signatures and must be
+thread-safe. The allocation callback returns `NULL` on failure and provides
+ordinary `malloc` alignment; the library handles stricter alignments.
+Callbacks must not throw, reenter the library, or be unloaded while any
+handles, iterators, or thread-local dump caches remain. Clear caches in their
+owning threads or wait for those threads to exit before releasing the callback
+implementation. Allocation failures use the existing error reporting.
+
+Library-owned C API values, handles, iterators, dynamically allocated
+diagnostic strings, temporary buffers and dump caches use these callbacks. The
+last-error buffer itself is fixed-size and thread-local. Standard-library formatting
+internals, exception storage, and operating-system runtime allocations are
+outside that guarantee. The allocator is local to the C API library instance;
+the library does not replace the process-wide C++ allocation functions.
+
 ## Use with CMake
 
 Add the repository to your project and choose a header-only C++ target:
 
 ```cmake
 add_subdirectory(path/to/JSONC)
-target_link_libraries(your_target PRIVATE libjsonc::builtin)
+target_link_libraries(your_target PRIVATE libjsonc::libjsonc)
 ```
 
-When used as a subdirectory, the built-in backend is available by default.
-Set `JSONC_USE_TSL_ORDERED_MAP=ON` before `add_subdirectory` to also enable
-`libjsonc::tsl`, or set `JSONC_BUILD_ALL_VARIANTS=ON` to build every variant.
+When used as a subdirectory, only the header-only C++ target is enabled by
+default. Set `JSONC_BUILD_ALL_VARIANTS=ON` to build both C API linkage variants.
 
 To build and install all variants as a standalone project:
 
@@ -105,18 +171,17 @@ cmake --install build --config Release --prefix <install-directory>
 ```
 
 Add the install prefix to `CMAKE_PREFIX_PATH` when configuring another project.
-The installed package provides six targets:
+The installed full package provides three targets:
 
 ```cmake
 find_package(libjsonc 2 CONFIG REQUIRED)
 
-# Choose one C++ backend:
-target_link_libraries(cpp_app PRIVATE libjsonc::builtin) # or libjsonc::tsl
+# C++:
+target_link_libraries(cpp_app PRIVATE libjsonc::libjsonc)
 
 # Choose one C API variant:
 target_link_libraries(c_app PRIVATE libjsonc::capi_static)
-# Alternatives: libjsonc::capi_shared, libjsonc::capi_static_tsl,
-#               libjsonc::capi_shared_tsl.
+# Alternative: libjsonc::capi_shared.
 ```
 
 On Windows, C API functions use the `__cdecl` calling convention.
@@ -132,11 +197,10 @@ may be stored as native floating point rather than preserving their original tex
 The main types are in the `sculk::jsonc` namespace:
 
 - `ordered_json` / `ordered_jsonc`: insertion-ordered objects.
-- `sorted_flat_json` / `sorted_flat_jsonc`: key-sorted objects with contiguous storage.
-- `sorted_node_json` / `sorted_node_jsonc`: key-sorted objects with node storage.
+- `sorted_json` / `sorted_jsonc`: key-sorted objects.
 
-The `json` and `jsonc` aliases use the flat types. JSON types do not retain
-comments; JSONC types do.
+`json` aliases `ordered_json`; `jsonc` aliases `ordered_jsonc`. JSON types do not
+retain comments; JSONC types do.
 
 ## Requirements
 
@@ -146,4 +210,4 @@ comments; JSONC types do.
 ## License
 
 MPL-2.0. See [LICENSE](LICENSE). Prebuilt archives also include
-`THIRD_PARTY_NOTICES` with the TSL backend's MIT license notice.
+`THIRD_PARTY_NOTICES` with the MIT notice for the referenced TSL implementation.

@@ -11,6 +11,7 @@
 #ifdef JSONC_EXPECTED_NO_DETAIL_INFO
 #undef JSONC_EXPECTED_NO_DETAIL_INFO
 #endif
+#include "c_allocator.hpp"
 #include "sculk/cjsonc/libjsonc.h"
 #include "sculk/jsonc/libjsonc.hpp"
 #include <algorithm>
@@ -20,19 +21,18 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <format>
+#include <iterator>
 #include <limits>
+#include <memory>
 #include <new>
 #include <optional>
 #include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
-
-#define JSONC_VERSION_MAJOR 2
-#define JSONC_VERSION_MINOR 1
-#define JSONC_VERSION_PATCH 0
 
 #define JSONC_STRINGIZE_INNER(S) #S
 #define JSONC_STRINGIZE(S)       JSONC_STRINGIZE_INNER(S)
@@ -43,9 +43,92 @@ struct jsonc_object_handle {};
 struct jsonc_array_handle {};
 
 namespace {
-using json_type   = sculk::jsonc::ordered_jsonc;
+struct allocator_config {
+    jsonc_allocate_fn   allocate;
+    jsonc_deallocate_fn deallocate;
+};
+
+void* JSONC_CALL default_allocate(size_t size) { return std::malloc(size); }
+void JSONC_CALL  default_deallocate(void* pointer) { std::free(pointer); }
+
+constinit allocator_config                     default_allocator{default_allocate, default_deallocate};
+constinit allocator_config                     configured_allocator{};
+constinit std::atomic<const allocator_config*> selected_allocator{nullptr};
+constinit std::atomic_flag                     allocator_lock = ATOMIC_FLAG_INIT;
+
+struct allocator_lock_guard {
+    allocator_lock_guard() noexcept {
+        while (allocator_lock.test_and_set(std::memory_order_acquire)) {}
+    }
+    ~allocator_lock_guard() { allocator_lock.clear(std::memory_order_release); }
+};
+
+const allocator_config& current_allocator() noexcept {
+    auto* config = selected_allocator.load(std::memory_order_acquire);
+    if (config == nullptr) {
+        allocator_lock_guard guard;
+        config = selected_allocator.load(std::memory_order_relaxed);
+        if (config == nullptr) {
+            config = &default_allocator;
+            selected_allocator.store(config, std::memory_order_release);
+        }
+    }
+    return *config;
+}
+
+template <typename T>
+struct c_allocator {
+    using value_type      = T;
+    using is_always_equal = std::true_type;
+
+    c_allocator() noexcept = default;
+    template <typename U>
+    // NOLINTNEXTLINE(google-explicit-constructor): allocator rebinding requires implicit converting constructors.
+    c_allocator(const c_allocator<U>&) noexcept {}
+
+    [[nodiscard]] T* allocate(std::size_t count) {
+        constexpr auto max = (std::numeric_limits<std::size_t>::max)();
+        if (count > max / sizeof(T)) { throw std::bad_alloc(); }
+        const auto  bytes  = (std::max)(count * sizeof(T), std::size_t{1});
+        const auto& config = current_allocator();
+        return static_cast<T*>(jsonc_c_allocator_detail::allocate(bytes, alignof(T), config.allocate, config.deallocate));
+    }
+
+    void deallocate(T* pointer, std::size_t) noexcept {
+        if (pointer == nullptr) { return; }
+        jsonc_c_allocator_detail::deallocate(pointer, alignof(T), current_allocator().deallocate);
+    }
+
+    template <typename U>
+    bool operator==(const c_allocator<U>&) const noexcept {
+        return true;
+    }
+};
+
+template <typename T, typename... Args>
+T* allocate_object(Args&&... args) {
+    c_allocator<T> allocator;
+    T*             pointer = allocator.allocate(1);
+    try {
+        std::construct_at(pointer, std::forward<Args>(args)...);
+    } catch (...) {
+        allocator.deallocate(pointer, 1);
+        throw;
+    }
+    return pointer;
+}
+
+template <typename T>
+void destroy_object(T* pointer) noexcept {
+    if (pointer == nullptr) { return; }
+    std::destroy_at(pointer);
+    c_allocator<T>{}.deallocate(pointer, 1);
+}
+
+using json_type   = sculk::jsonc::basic_ordered_jsonc<c_allocator<std::byte>>;
 using object_type = json_type::object_type;
 using array_type  = json_type::array_type;
+using string_type = json_type::string_type;
 
 json_type*   as_variant(jsonc_value_t handle) noexcept { return reinterpret_cast<json_type*>(handle); }
 object_type* as_object(jsonc_object_t handle) noexcept { return reinterpret_cast<object_type*>(handle); }
@@ -108,7 +191,18 @@ bool valid_array_query(jsonc_array_t handle) noexcept {
     return false;
 }
 
-size_t copy_comments(char* data, size_t length, const std::vector<std::string>& comments) noexcept {
+json_type::comment_list_type split_comments(std::string_view text) {
+    json_type::comment_list_type result;
+    for (;;) {
+        const auto end = text.find('\n');
+        result.emplace_back(text.substr(0, end));
+        if (end == std::string_view::npos) { break; }
+        text.remove_prefix(end + 1);
+    }
+    return result;
+}
+
+size_t copy_comments(char* data, size_t length, const json_type::comment_list_type& comments) noexcept {
     constexpr size_t max_size = (std::numeric_limits<size_t>::max)();
     size_t           required = 0;
     for (size_t i = 0; i < comments.size(); ++i) {
@@ -190,7 +284,9 @@ size_t copy_formatted_float(char* data, size_t length, long double value) {
     const auto            result   = std::format_to_n(scratch.data(), static_cast<std::ptrdiff_t>(scratch.size()), "{}", value);
     const auto            required = static_cast<size_t>(result.size);
     if (required <= scratch.size()) { return copy_string(data, length, std::string_view(scratch.data(), required)); }
-    return copy_string(data, length, std::format("{}", value));
+    string_type formatted;
+    std::format_to(std::back_inserter(formatted), "{}", value);
+    return copy_string(data, length, formatted);
 }
 
 size_t copy_any_integer(char* data, size_t length, const json_type& value) {
@@ -259,7 +355,7 @@ struct dump_key {
 
 struct dump_entry {
     dump_key    key;
-    std::string text;
+    string_type text;
 };
 
 constinit std::atomic<std::uint64_t>             dump_generation{0};
@@ -366,7 +462,7 @@ int parse_content_impl(std::string_view content, bool allow_trailing_comma, bool
         ErrorManager::instance().setDetailedError(result.error().message());
         return parse_status(result.error().error_code());
     }
-    auto* parsed = new json_type(std::move(*result));
+    auto* parsed = allocate_object<json_type>(std::move(*result));
     *out         = as_handle(parsed);
     return JSONC_STATUS_OK;
 } catch (const std::bad_alloc&) {
@@ -377,7 +473,7 @@ int parse_content_impl(std::string_view content, bool allow_trailing_comma, bool
     return JSONC_ERROR_UNKNOWN_ERROR;
 }
 
-int generic_status(const sculk::jsonc::generic_error_info& error) noexcept {
+int generic_status(const sculk::jsonc::basic_generic_error_info<c_allocator<std::byte>>& error) noexcept {
     ErrorManager::instance().setDetailedError(error.message());
     switch (error.category()) {
     case sculk::jsonc::error_type::type_error:
@@ -391,7 +487,7 @@ int generic_status(const sculk::jsonc::generic_error_info& error) noexcept {
     }
 }
 
-int serialization_status(const sculk::jsonc::serialization_error_info& error) noexcept {
+int serialization_status(const sculk::jsonc::basic_serialization_error_info<c_allocator<std::byte>>& error) noexcept {
     ErrorManager::instance().setDetailedError(error.message());
     switch (error.error_code()) {
     case sculk::jsonc::serialization_error_code::invalid_utf8:
@@ -419,7 +515,7 @@ int copy_text_status(size_t* out_length, char* data, size_t length, std::string_
     return JSONC_STATUS_OK;
 }
 
-int copy_comments_status(size_t* out_length, char* data, size_t length, const std::vector<std::string>& comments) noexcept {
+int copy_comments_status(size_t* out_length, char* data, size_t length, const json_type::comment_list_type& comments) noexcept {
     const size_t required = copy_comments(nullptr, 0, comments);
     if (required == SIZE_MAX) { return JSONC_ERROR_UNKNOWN_ERROR; }
     *out_length = required;
@@ -535,7 +631,7 @@ int set_object_scalar(jsonc_object_t object, const char* key, T&& value) JSONC_T
         ErrorManager::instance().setLastError("invalid object or key");
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
-    const std::string key_copy(key);
+    const string_type key_copy(key);
     invalidate_dump_cache();
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): object-key subscript inserts absent keys.
     as_object(object)->operator[](key_copy) = std::forward<T>(value);
@@ -656,7 +752,7 @@ int set_object_number(jsonc_object_t object, const char* key, const char* text, 
         ErrorManager::instance().setLastError("invalid object, key, or number");
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
-    const std::string key_copy(key);
+    const string_type key_copy(key);
     auto              parsed = parse(text);
     if (!parsed) {
         ErrorManager::instance().setLastError("invalid numeric text");
@@ -748,7 +844,7 @@ int set_object_key_comments(jsonc_object_t handle, const char* key, size_t key_l
         ErrorManager::instance().setLastError("invalid object or key");
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
-    const std::string key_copy(as_byte_range(key, key_length));
+    const string_type key_copy(as_byte_range(key, key_length));
     auto*             object = as_object(handle);
     if (!object->contains(key_copy)) {
         ErrorManager::instance().setLastError("object key was not found");
@@ -762,7 +858,7 @@ int set_object_key_comments(jsonc_object_t handle, const char* key, size_t key_l
             object->clear_key_after_comments(key_copy);
         }
     } else {
-        auto split = sculk::jsonc::detail::split_comments(comments);
+        auto split = split_comments(comments);
         invalidate_dump_cache();
         if (before) {
             object->key_before_comments(key_copy) = std::move(split);
@@ -779,8 +875,8 @@ int set_object_value_comments(jsonc_object_t handle, const char* key, size_t key
         ErrorManager::instance().setLastError("invalid object or key");
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
-    const std::string                key_copy(as_byte_range(key, key_length));
-    const std::optional<std::string> comment_copy = comments == nullptr ? std::nullopt : std::optional<std::string>(comments);
+    const string_type                key_copy(as_byte_range(key, key_length));
+    const std::optional<string_type> comment_copy = comments == nullptr ? std::nullopt : std::optional<string_type>(comments);
     jsonc_value_t                    value        = nullptr;
     const int                        status       = jsonc_object_get_or_create_n(&value, handle, key_copy.data(), key_copy.size());
     if (status != JSONC_STATUS_OK) { return status; }
@@ -791,16 +887,31 @@ JSONC_CATCH_STATUS
 } // namespace
 
 struct jsonc_object_iterator_state {
-    sculk::jsonc::ordered_jsonc::object_type* object;
-    size_t                                    index;
+    object_type* object;
+    size_t       index;
 };
 
 struct jsonc_array_iterator_state {
-    sculk::jsonc::ordered_jsonc::array_type* array;
-    size_t                                   index;
+    array_type* array;
+    size_t      index;
 };
 
 extern "C" {
+
+int JSONC_CALL jsonc_set_allocator(jsonc_allocate_fn allocate, jsonc_deallocate_fn deallocate) {
+    if (allocate == nullptr || deallocate == nullptr) {
+        ErrorManager::instance().setLastError("allocator callbacks must not be NULL");
+        return JSONC_ERROR_INVALID_ARGUMENT;
+    }
+    allocator_lock_guard guard;
+    if (selected_allocator.load(std::memory_order_relaxed) != nullptr) {
+        ErrorManager::instance().setLastError("allocator has already been selected");
+        return JSONC_ERROR_INVALID_STATE;
+    }
+    configured_allocator = {allocate, deallocate};
+    selected_allocator.store(&configured_allocator, std::memory_order_release);
+    return JSONC_STATUS_OK;
+}
 
 const char* JSONC_CALL jsonc_get_library_version_string() {
     return "v" JSONC_STRINGIZE(JSONC_VERSION_MAJOR) "." JSONC_STRINGIZE(JSONC_VERSION_MINOR) "." JSONC_STRINGIZE(JSONC_VERSION_PATCH);
@@ -864,7 +975,7 @@ int JSONC_CALL jsonc_value_get_string_copy(size_t* out_length, jsonc_value_t han
         ErrorManager::instance().setLastError("invalid output or value");
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
-    auto result = as_variant(handle)->as<std::string>();
+    auto result = as_variant(handle)->as<string_type>();
     if (!result) { return generic_status(result.error()); }
     return copy_text_status(out_length, data, length, result->get());
 }
@@ -884,15 +995,15 @@ int JSONC_CALL jsonc_value_to_unsigned(uint64_t* out, jsonc_value_t handle) { re
 int JSONC_CALL jsonc_value_to_float(double* out, jsonc_value_t handle) { return get_scalar(out, handle); }
 
 int JSONC_CALL jsonc_value_as_string(const char** out, jsonc_value_t handle) {
-    return get_exact<std::string>(out, handle, [](auto& value) { return value.c_str(); });
+    return get_exact<string_type>(out, handle, [](auto& value) { return value.c_str(); });
 }
 
 int JSONC_CALL jsonc_value_as_big_int(const char** out, jsonc_value_t handle) {
-    return get_exact<sculk::jsonc::detail::basic_big_integer>(out, handle, [](auto& value) { return value.text().data(); });
+    return get_exact<json_type::big_integer_type>(out, handle, [](auto& value) { return value.text().data(); });
 }
 
 int JSONC_CALL jsonc_value_as_high_precision_float(const char** out, jsonc_value_t handle) {
-    return get_exact<sculk::jsonc::detail::basic_high_precision_float>(out, handle, [](auto& value) { return value.text().data(); });
+    return get_exact<json_type::high_precision_float_type>(out, handle, [](auto& value) { return value.text().data(); });
 }
 
 int JSONC_CALL jsonc_value_as_object(jsonc_object_t* out, jsonc_value_t handle) {
@@ -1009,7 +1120,7 @@ int JSONC_CALL jsonc_value_set_comments_before(jsonc_value_t handle, const char*
     if (comments == nullptr) {
         value->clear_before_comments();
     } else {
-        value->before_comments() = sculk::jsonc::detail::split_comments(comments);
+        value->before_comments() = split_comments(comments);
     }
     return JSONC_STATUS_OK;
 }
@@ -1025,7 +1136,7 @@ int JSONC_CALL jsonc_value_set_comments_after(jsonc_value_t handle, const char* 
     if (comments == nullptr) {
         value->clear_after_comments();
     } else {
-        value->after_comments() = sculk::jsonc::detail::split_comments(comments);
+        value->after_comments() = split_comments(comments);
     }
     return JSONC_STATUS_OK;
 }
@@ -1145,7 +1256,7 @@ int JSONC_CALL jsonc_object_get_or_create_n(jsonc_value_t* out, jsonc_object_t h
         *out = as_handle(&result->get());
         return JSONC_STATUS_OK;
     }
-    const std::string key_copy(key_view);
+    const string_type key_copy(key_view);
     invalidate_dump_cache();
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): object-key subscript inserts the missing key.
     *out = as_handle(&as_object(handle)->operator[](key_copy));
@@ -1166,7 +1277,7 @@ int JSONC_CALL jsonc_object_set_value_n(jsonc_object_t handle, const char* key, 
         ErrorManager::instance().setLastError("invalid object, key, or value");
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
-    const std::string key_copy(as_byte_range(key, key_length));
+    const string_type key_copy(as_byte_range(key, key_length));
     json_type         snapshot = *as_variant(value);
     invalidate_dump_cache();
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): object-key subscript inserts absent keys.
@@ -1191,7 +1302,7 @@ int JSONC_CALL jsonc_object_set_null_n(jsonc_object_t handle, const char* key, s
         ErrorManager::instance().setLastError("invalid object or key");
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
-    const std::string key_copy(as_byte_range(key, key_length));
+    const string_type key_copy(as_byte_range(key, key_length));
     invalidate_dump_cache();
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): object-key subscript inserts absent keys.
     as_object(handle)->operator[](key_copy) = json_type{};
@@ -1272,8 +1383,8 @@ jsonc_object_set_string_n(jsonc_object_t handle, const char* key, size_t key_len
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
     invalidate_dump_cache();
-    const std::string key_copy(as_byte_range(key, key_length));
-    const std::string value_copy(as_byte_range(value, value_length));
+    const string_type key_copy(as_byte_range(key, key_length));
+    const string_type value_copy(as_byte_range(value, value_length));
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): object-key subscript inserts absent keys.
     as_object(handle)->operator[](key_copy) = std::string_view(value_copy);
     return JSONC_STATUS_OK;
@@ -1309,7 +1420,7 @@ int JSONC_CALL jsonc_object_set_object(jsonc_object_t handle, const char* key, j
         ErrorManager::instance().setLastError("invalid object, key, or value");
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
-    const std::string key_copy(key);
+    const string_type key_copy(key);
     const object_type value_copy(*as_object(value));
     return set_object_scalar(handle, key_copy.c_str(), value_copy);
 }
@@ -1344,7 +1455,7 @@ int JSONC_CALL jsonc_object_set_array(jsonc_object_t handle, const char* key, js
         ErrorManager::instance().setLastError("invalid object, key, or value");
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
-    const std::string key_copy(key);
+    const string_type key_copy(key);
     const array_type  value_copy(*as_array(value));
     return set_object_scalar(handle, key_copy.c_str(), value_copy);
 }
@@ -1391,7 +1502,7 @@ int JSONC_CALL jsonc_object_iterator_begin(jsonc_object_iterator_t* out, jsonc_o
         ErrorManager::instance().setLastError("invalid output or object");
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
-    *out = new jsonc_object_iterator_state{as_object(handle), 0};
+    *out = allocate_object<jsonc_object_iterator_state>(as_object(handle), size_t{0});
     return JSONC_STATUS_OK;
 }
 JSONC_CATCH_STATUS
@@ -1402,7 +1513,7 @@ int JSONC_CALL jsonc_object_iterator_end(jsonc_object_iterator_t* out, jsonc_obj
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
     auto* object = as_object(handle);
-    *out         = new jsonc_object_iterator_state{object, object->size()};
+    *out         = allocate_object<jsonc_object_iterator_state>(object, object->size());
     return JSONC_STATUS_OK;
 }
 JSONC_CATCH_STATUS
@@ -1469,7 +1580,7 @@ int JSONC_CALL jsonc_object_iterator_value(jsonc_value_t* out, jsonc_object_iter
 }
 JSONC_CATCH_STATUS
 
-void JSONC_CALL jsonc_object_iterator_free(jsonc_object_iterator_t iterator) { delete iterator; }
+void JSONC_CALL jsonc_object_iterator_free(jsonc_object_iterator_t iterator) { destroy_object(iterator); }
 
 int JSONC_CALL jsonc_object_clear(jsonc_object_t handle) JSONC_TRY {
     if (handle == nullptr) {
@@ -1495,7 +1606,7 @@ int JSONC_CALL jsonc_object_remove_n(jsonc_object_t handle, const char* key, siz
         ErrorManager::instance().setLastError("invalid object or key");
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
-    const std::string key_copy(as_byte_range(key, key_length));
+    const string_type key_copy(as_byte_range(key, key_length));
     invalidate_dump_cache();
     if (!as_object(handle)->erase(key_copy)) {
         ErrorManager::instance().setLastError("object key was not found");
@@ -1741,7 +1852,7 @@ int JSONC_CALL jsonc_array_set_string_n(jsonc_array_t handle, size_t index, cons
         return JSONC_OUT_OF_RANGE;
     }
     invalidate_dump_cache();
-    const std::string value_copy(as_byte_range(value, value_length));
+    const string_type value_copy(as_byte_range(value, value_length));
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): index was checked against array size.
     as_array(handle)->operator[](index) = std::string_view(value_copy);
     return JSONC_STATUS_OK;
@@ -1759,7 +1870,7 @@ int JSONC_CALL jsonc_array_add_string_n(jsonc_array_t handle, const char* value,
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
     invalidate_dump_cache();
-    const std::string value_copy(as_byte_range(value, value_length));
+    const string_type value_copy(as_byte_range(value, value_length));
     as_array(handle)->push_back(std::string_view(value_copy));
     return JSONC_STATUS_OK;
 }
@@ -1850,7 +1961,7 @@ int JSONC_CALL jsonc_array_iterator_begin(jsonc_array_iterator_t* out, jsonc_arr
         ErrorManager::instance().setLastError("invalid output or array");
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
-    *out = new jsonc_array_iterator_state{as_array(handle), 0};
+    *out = allocate_object<jsonc_array_iterator_state>(as_array(handle), size_t{0});
     return JSONC_STATUS_OK;
 }
 JSONC_CATCH_STATUS
@@ -1861,7 +1972,7 @@ int JSONC_CALL jsonc_array_iterator_end(jsonc_array_iterator_t* out, jsonc_array
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
     auto* array = as_array(handle);
-    *out        = new jsonc_array_iterator_state{array, array->size()};
+    *out        = allocate_object<jsonc_array_iterator_state>(array, array->size());
     return JSONC_STATUS_OK;
 }
 JSONC_CATCH_STATUS
@@ -1899,7 +2010,7 @@ int JSONC_CALL jsonc_array_iterator_value(jsonc_value_t* out, jsonc_array_iterat
     return JSONC_STATUS_OK;
 }
 
-void JSONC_CALL jsonc_array_iterator_free(jsonc_array_iterator_t iterator) { delete iterator; }
+void JSONC_CALL jsonc_array_iterator_free(jsonc_array_iterator_t iterator) { destroy_object(iterator); }
 
 int JSONC_CALL jsonc_array_clear(jsonc_array_t handle) JSONC_TRY {
     if (handle == nullptr) {
@@ -2002,7 +2113,7 @@ int JSONC_CALL jsonc_value_clone(jsonc_value_t* out, jsonc_value_t handle) JSONC
         ErrorManager::instance().setLastError("invalid output or value");
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
-    auto* copy = new json_type(*as_variant(handle));
+    auto* copy = allocate_object<json_type>(*as_variant(handle));
     *out       = as_handle(copy);
     return JSONC_STATUS_OK;
 }
@@ -2013,7 +2124,7 @@ int JSONC_CALL jsonc_object_clone(jsonc_object_t* out, jsonc_object_t handle) JS
         ErrorManager::instance().setLastError("invalid output or object");
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
-    auto* copy = new object_type(*as_object(handle));
+    auto* copy = allocate_object<object_type>(*as_object(handle));
     *out       = as_handle(copy);
     return JSONC_STATUS_OK;
 }
@@ -2024,7 +2135,7 @@ int JSONC_CALL jsonc_array_clone(jsonc_array_t* out, jsonc_array_t handle) JSONC
         ErrorManager::instance().setLastError("invalid output or array");
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
-    auto* copy = new array_type(*as_array(handle));
+    auto* copy = allocate_object<array_type>(*as_array(handle));
     *out       = as_handle(copy);
     return JSONC_STATUS_OK;
 }
@@ -2035,7 +2146,7 @@ int JSONC_CALL jsonc_create_value(jsonc_value_t* out) JSONC_TRY {
         ErrorManager::instance().setLastError("out must not be NULL");
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
-    *out = as_handle(new json_type());
+    *out = as_handle(allocate_object<json_type>());
     return JSONC_STATUS_OK;
 }
 JSONC_CATCH_STATUS
@@ -2045,7 +2156,7 @@ int JSONC_CALL jsonc_value_from_object(jsonc_value_t* out, jsonc_object_t handle
         ErrorManager::instance().setLastError("invalid output or object");
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
-    *out = as_handle(new json_type(*as_object(handle)));
+    *out = as_handle(allocate_object<json_type>(*as_object(handle)));
     return JSONC_STATUS_OK;
 }
 JSONC_CATCH_STATUS
@@ -2055,7 +2166,7 @@ int JSONC_CALL jsonc_value_from_array(jsonc_value_t* out, jsonc_array_t handle) 
         ErrorManager::instance().setLastError("invalid output or array");
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
-    *out = as_handle(new json_type(*as_array(handle)));
+    *out = as_handle(allocate_object<json_type>(*as_array(handle)));
     return JSONC_STATUS_OK;
 }
 JSONC_CATCH_STATUS
@@ -2065,7 +2176,7 @@ int JSONC_CALL jsonc_create_object(jsonc_object_t* out) try {
         ErrorManager::instance().setLastError("out must not be NULL");
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
-    auto* object = new object_type();
+    auto* object = allocate_object<object_type>();
     *out         = as_handle(object);
     return JSONC_STATUS_OK;
 } catch (const std::bad_alloc&) {
@@ -2081,7 +2192,7 @@ int JSONC_CALL jsonc_create_array(jsonc_array_t* out) try {
         ErrorManager::instance().setLastError("out must not be NULL");
         return JSONC_ERROR_INVALID_ARGUMENT;
     }
-    auto* array = new array_type();
+    auto* array = allocate_object<array_type>();
     *out        = as_handle(array);
     return JSONC_STATUS_OK;
 } catch (const std::bad_alloc&) {
@@ -2094,14 +2205,14 @@ int JSONC_CALL jsonc_create_array(jsonc_array_t* out) try {
 
 void JSONC_CALL jsonc_free_object(jsonc_object_t handle) {
     invalidate_dump_cache();
-    delete as_object(handle);
+    destroy_object(as_object(handle));
 }
 void JSONC_CALL jsonc_free_array(jsonc_array_t handle) {
     invalidate_dump_cache();
-    delete as_array(handle);
+    destroy_object(as_array(handle));
 }
 void JSONC_CALL jsonc_free_value(jsonc_value_t handle) {
     invalidate_dump_cache();
-    delete as_variant(handle);
+    destroy_object(as_variant(handle));
 }
 }

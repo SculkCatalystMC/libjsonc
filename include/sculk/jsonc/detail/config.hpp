@@ -7,6 +7,11 @@
 
 #pragma once
 
+// Source of truth for the project version and C++ ABI namespace.
+#define JSONC_VERSION_MAJOR 2
+#define JSONC_VERSION_MINOR 3
+#define JSONC_VERSION_PATCH 0
+
 #if !defined(JSONC_NO_EXCEPTION) && !defined(__cpp_exceptions) && !defined(__EXCEPTIONS) && !defined(_CPPUNWIND)                                     \
     && (defined(__clang__) || defined(__GNUC__) || defined(_MSC_VER))
 #define JSONC_NO_EXCEPTION
@@ -27,12 +32,9 @@
 #define JSONC_DETAIL_ABI_ERROR_MODE
 #endif
 
-#ifdef JSONC_USE_TSL_ORDERED_MAP
-#define JSONC_DETAIL_ABI_BACKEND _tsl
-#else
-#define JSONC_DETAIL_ABI_BACKEND
-#endif
-
-#define JSONC_DETAIL_ABI_JOIN_IMPL(a, b) a##b
-#define JSONC_DETAIL_ABI_JOIN(a, b)      JSONC_DETAIL_ABI_JOIN_IMPL(a, b)
-#define JSONC_DETAIL_ABI_NAMESPACE JSONC_DETAIL_ABI_JOIN(JSONC_DETAIL_ABI_JOIN(abi_v2_1_0, JSONC_DETAIL_ABI_ERROR_MODE), JSONC_DETAIL_ABI_BACKEND)
+#define JSONC_DETAIL_ABI_JOIN_IMPL(a, b)                   a##b
+#define JSONC_DETAIL_ABI_JOIN(a, b)                        JSONC_DETAIL_ABI_JOIN_IMPL(a, b)
+#define JSONC_DETAIL_ABI_VERSION_IMPL(major, minor, patch) abi_v##major##_##minor##_##patch
+#define JSONC_DETAIL_ABI_VERSION(major, minor, patch)      JSONC_DETAIL_ABI_VERSION_IMPL(major, minor, patch)
+#define JSONC_DETAIL_ABI_NAMESPACE                                                                                                                   \
+    JSONC_DETAIL_ABI_JOIN(JSONC_DETAIL_ABI_VERSION(JSONC_VERSION_MAJOR, JSONC_VERSION_MINOR, JSONC_VERSION_PATCH), JSONC_DETAIL_ABI_ERROR_MODE)

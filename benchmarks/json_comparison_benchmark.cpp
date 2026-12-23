@@ -24,8 +24,7 @@ namespace {
 using project_json   = sculk::jsonc::ordered_json;
 using reference_json = nlohmann::ordered_json;
 template <typename Json>
-constexpr bool is_project =
-    std::is_same_v<Json, project_json> || std::is_same_v<Json, sculk::jsonc::json> || std::is_same_v<Json, sculk::jsonc::sorted_node_json>;
+constexpr bool is_project = std::is_same_v<Json, project_json> || std::is_same_v<Json, sculk::jsonc::sorted_json>;
 std::uint64_t checksum = 0;
 
 [[noreturn]] void fail(const char* message) {
@@ -367,7 +366,7 @@ void benchmark_nested(const char* name, const Json& value, const std::string& co
 }
 
 template <typename Project, typename Reference>
-void nested_pair(const char* project_name, const char* reference_name, const std::string& input, bool measure_reference = true) {
+void nested_pair(const char* project_name, const char* reference_name, const std::string& input) {
     if (!parse<Project>("-1").is_number_signed() || !parse<Project>("-1.5").is_number_normal_float() || !parse<Reference>("-1").is_number_integer()
         || parse<Reference>("-1").is_number_unsigned() || !parse<Reference>("-1.5").is_number_float()) {
         fail("nested scalar numeric types differ");
@@ -383,7 +382,7 @@ void nested_pair(const char* project_name, const char* reference_name, const std
         fail("nested JSON semantics differ");
     }
     benchmark_nested(project_name, project, compact, indented);
-    if (measure_reference) { benchmark_nested(reference_name, reference, compact, indented); }
+    benchmark_nested(reference_name, reference, compact, indented);
 }
 } // namespace
 
@@ -414,14 +413,11 @@ int main() {
             benchmark("libjsonc_ordered", keys, project, text);
             benchmark("nlohmann_ordered", keys, reference, text);
 
-            const auto sorted_project   = construct<sculk::jsonc::json>(keys);
-            const auto node_project     = construct<sculk::jsonc::sorted_node_json>(keys);
+            const auto sorted_project   = construct<sculk::jsonc::sorted_json>(keys);
             const auto sorted_reference = construct<nlohmann::json>(keys);
             validate(keys, sorted_project, sorted_reference);
-            validate(keys, node_project, sorted_reference);
             const auto sorted_text = dump(sorted_project);
             benchmark("libjsonc_sorted", keys, sorted_project, sorted_text);
-            benchmark("libjsonc_node", keys, node_project, sorted_text);
             benchmark("nlohmann_sorted", keys, sorted_reference, sorted_text);
         }
     }
@@ -432,7 +428,6 @@ int main() {
     }
     nested += R"(],"a":{"b":"end","a":[-2,false]}})";
     nested_pair<project_json, reference_json>("libjsonc_ordered", "nlohmann_ordered", nested);
-    nested_pair<sculk::jsonc::json, nlohmann::json>("libjsonc_sorted", "nlohmann_sorted", nested);
-    nested_pair<sculk::jsonc::sorted_node_json, nlohmann::json>("libjsonc_node", "nlohmann_sorted", nested, false);
+    nested_pair<sculk::jsonc::sorted_json, nlohmann::json>("libjsonc_sorted", "nlohmann_sorted", nested);
     std::cout << "checksum " << checksum << '\n';
 }

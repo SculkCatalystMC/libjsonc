@@ -53,7 +53,8 @@ struct parse_context {
     std::string_view input;
     std::size_t      depth_limit;
 
-    [[nodiscard]] std::string describe(std::string_view remaining, std::string_view reason) const {
+    template <typename Allocator>
+    [[nodiscard]] allocator_string_t<Allocator> describe(std::string_view remaining, std::string_view reason, const Allocator& allocator) const {
         const auto  offset = input.size() - remaining.size();
         std::size_t line   = 1;
         std::size_t column = 1;
@@ -69,26 +70,69 @@ struct parse_context {
             }
         }
         const auto start     = offset > 16 ? offset - 16 : 0;
-        auto       before    = diagnostic_quote(input.substr(start, offset - start));
-        auto       offending = remaining.empty() ? std::string{"EOF"} : diagnostic_quote(remaining.substr(0, 1));
-        auto       after     = diagnostic_quote(remaining.empty() ? std::string_view{} : remaining.substr(1, 31 - (offset - start)));
+        auto       before    = diagnostic_quote(input.substr(start, offset - start), allocator);
+        auto       offending = remaining.empty() ? allocator_string_t<Allocator>{"EOF", rebind_allocator_t<Allocator, char>(allocator)}
+                                                 : diagnostic_quote(remaining.substr(0, 1), allocator);
+        auto       after     = diagnostic_quote(remaining.empty() ? std::string_view{} : remaining.substr(1, 31 - (offset - start)), allocator);
         before.pop_back();
-        if (!remaining.empty()) { offending = offending.substr(1, offending.size() - 2); }
-        const auto excerpt = before + ">>" + offending + "<<" + after.substr(1);
-        return std::format("at line {}, column {} (byte offset {}): {}; near {}", line, column, offset, reason, excerpt);
+        if (!remaining.empty()) {
+            offending.erase(offending.size() - 1);
+            offending.erase(0, 1);
+        }
+        before.append(">>");
+        before.append(offending);
+        before.append("<<");
+        before.append(std::string_view(after).substr(1));
+        allocator_string_t<Allocator> result{rebind_allocator_t<Allocator, char>(allocator)};
+        std::format_to(
+            std::back_inserter(result),
+            "at line {}, column {} (byte offset {}): {}; near {}",
+            line,
+            column,
+            offset,
+            reason,
+            std::string_view(before)
+        );
+        return result;
     }
 
-    [[nodiscard]] std::string literal_error(std::string_view remaining, std::string_view expected) const {
+    [[nodiscard]] std::string describe(std::string_view remaining, std::string_view reason) const {
+        const auto result = describe(remaining, reason, std::allocator<std::byte>{});
+        return {result.data(), result.size()};
+    }
+
+    template <typename Allocator>
+    [[nodiscard]] allocator_string_t<Allocator>
+    literal_error(std::string_view remaining, std::string_view expected, const Allocator& allocator) const {
         std::size_t matched = 0;
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): matched is checked against both lengths.
         while (matched < remaining.size() && matched < expected.size() && remaining[matched] == expected[matched]) { ++matched; }
-        const auto position = remaining.substr(matched);
-        return describe(position, std::format("invalid literal; expected '{}'; found {}", expected, diagnostic_token(position)));
+        const auto                    position = remaining.substr(matched);
+        const auto                    token    = diagnostic_token(position, allocator);
+        allocator_string_t<Allocator> reason{rebind_allocator_t<Allocator, char>(allocator)};
+        std::format_to(std::back_inserter(reason), "invalid literal; expected '{}'; found {}", expected, std::string_view(token));
+        return describe(position, reason, allocator);
+    }
+
+    [[nodiscard]] std::string literal_error(std::string_view remaining, std::string_view expected) const {
+        const auto result = literal_error(remaining, expected, std::allocator<std::byte>{});
+        return {result.data(), result.size()};
     }
 };
 
-template <bool Check, typename T>
+template <bool Check, typename T, typename Allocator = std::allocator<std::byte>>
 using parser_result = std::conditional_t<Check, std::optional<T>, JSONC_PARSE_RESULT(T)>;
+
+template <typename Allocator>
+using parser_string_t = allocator_string_t<Allocator>;
+
+template <typename Allocator>
+using parser_comments_t = std::vector<parser_string_t<Allocator>, nested_allocator_t<Allocator, parser_string_t<Allocator>>>;
+
+template <typename Allocator>
+parser_comments_t<Allocator> make_parser_comments(const Allocator& allocator) {
+    return parser_comments_t<Allocator>{nested_allocator_t<Allocator, parser_string_t<Allocator>>(allocator)};
+}
 
 template <bool Check, typename T>
 constexpr decltype(auto) parser_value(T&& value) {
@@ -113,11 +157,11 @@ constexpr decltype(auto) parser_value(T&& value) {
         if constexpr (Check) {                                                                                                                       \
             return std::nullopt;                                                                                                                     \
         } else {                                                                                                                                     \
-            JSONC_DETAIL_PARSE_ERROR(CODE, ERROR);                                                                                                   \
+            JSONC_DETAIL_PARSE_ERROR(CODE, ERROR, allocator);                                                                                        \
         }                                                                                                                                            \
     } while (false)
 #endif
-#define JSONC_PARSER_ERROR_AT(CODE, CONTEXT, CURSOR, ERROR) JSONC_PARSER_ERROR(CODE, (CONTEXT).describe(CURSOR, ERROR))
+#define JSONC_PARSER_ERROR_AT(CODE, CONTEXT, CURSOR, ERROR) JSONC_PARSER_ERROR(CODE, (CONTEXT).describe(CURSOR, ERROR, allocator))
 #ifdef JSONC_USE_EXPECTED
 #define JSONC_PARSER_PROPAGATE(RESULT)                                                                                                               \
     do {                                                                                                                                             \
@@ -150,9 +194,9 @@ constexpr decltype(auto) parser_value(T&& value) {
 
 class object_parser_access {
 public:
-    template <typename Object, typename Value>
-    static auto insert_or_assign(Object& object, std::string&& key, Value&& value) {
-        auto [it, inserted] = object.storage_.try_emplace_owned(std::move(key), std::forward<Value>(value));
+    template <typename Object, typename Key, typename Value>
+    static auto insert_or_assign(Object& object, Key&& key, Value&& value) {
+        auto [it, inserted] = object.storage_.try_emplace_owned(std::forward<Key>(key), std::forward<Value>(value));
         // NOLINTNEXTLINE(bugprone-use-after-move): duplicate keys do not consume the mapped argument.
         if (!inserted) { it->second = std::forward<Value>(value); }
         return it;
@@ -163,37 +207,53 @@ public:
  * Dispatch one value from @p str after its leading comments have been extracted.
  * @tparam B Preserve object insertion order.
  * @tparam A Enable comment storage.
+ * @tparam Allocator Allocator used by the target JSON value and its nested containers.
  * @param str Input cursor, advanced as characters are consumed.
  * @param comments_before Leading comments to attach when comments are enabled.
  * @param allow_trailing_comma Permit a trailing comma in arrays and objects.
  * @param ignore_comments Discard comments during parsing.
  * @param float_keep_precision Preserve float text if conversion changes its decimal value.
+ * @param allocator Allocator propagated to the parsed root and every nested value.
  * @return Parsed value or a parse error in the configured error mode.
  * @note This parses one value and does not require the remaining input to be empty.
  */
-template <bool B, bool A, bool N, bool Check = false>
-parser_result<Check, basic_jsonc<B, A, N>> parse_basic_jsonc_impl(
-    std::string_view&          str,
-    std::vector<std::string>&& comments_before,
-    bool                       allow_trailing_comma,
-    bool                       ignore_comments,
-    bool                       float_keep_precision,
-    std::size_t                depth,
-    const parse_context&       context
+template <bool B, bool A, bool Check = false, typename Allocator = std::allocator<std::byte>>
+parser_result<Check, basic_jsonc<B, A, Allocator>, Allocator> parse_basic_jsonc_impl(
+    std::string_view&              str,
+    parser_comments_t<Allocator>&& comments_before,
+    bool                           allow_trailing_comma,
+    bool                           ignore_comments,
+    bool                           float_keep_precision,
+    std::size_t                    depth,
+    const parse_context&           context,
+    const Allocator&               allocator
 );
 
 /**
  * Extract leading comments and parse one value from @p str.
  * @tparam B Preserve object insertion order.
  * @tparam A Enable comment storage.
+ * @tparam Allocator Allocator used by the target JSON value and its nested containers.
  * @param str Input cursor, advanced as characters are consumed.
  * @param allow_trailing_comma Permit a trailing comma in arrays and objects.
  * @param ignore_comments Discard comments; required for comments when A is false.
  * @param float_keep_precision Preserve float text if conversion changes its decimal value.
+ * @param allocator Allocator propagated to the parsed root and every nested value.
  * @return Parsed value or a parse error; trailing input can remain in @p str.
  */
-template <bool B, bool A, bool N, bool Check = false>
-parser_result<Check, basic_jsonc<B, A, N>> parse_basic_jsonc(
+template <bool B, bool A, bool Check = false, typename Allocator = std::allocator<std::byte>>
+parser_result<Check, basic_jsonc<B, A, Allocator>, Allocator> parse_basic_jsonc(
+    std::string_view&    str,
+    bool                 allow_trailing_comma,
+    bool                 ignore_comments,
+    bool                 float_keep_precision,
+    std::size_t          depth,
+    const parse_context& context,
+    const Allocator&     allocator
+);
+
+template <bool B, bool A, bool Check = false>
+parser_result<Check, basic_jsonc<B, A>, std::allocator<std::byte>> parse_basic_jsonc(
     std::string_view&    str,
     bool                 allow_trailing_comma,
     bool                 ignore_comments,
@@ -202,7 +262,8 @@ parser_result<Check, basic_jsonc<B, A, N>> parse_basic_jsonc(
     const parse_context& context
 );
 
-inline void trim_comment_edges(std::vector<std::string>& comments) {
+template <typename Comments>
+inline void trim_comment_edges(Comments& comments) {
     while (!comments.empty() && comments.back().empty()) { comments.pop_back(); }
     const auto first = std::find_if(comments.begin(), comments.end(), [](const auto& line) { return !line.empty(); });
     comments.erase(comments.begin(), first);
@@ -216,8 +277,9 @@ namespace {
  * @return A view of the comment body borrowing the original input; one space before a block terminator is treated as formatting.
  * @note Unterminated block comments and invalid input report a parse error.
  */
-template <bool Check>
-inline parser_result<Check, std::string_view> extract_comment(std::string_view& s, const parse_context& context) {
+template <bool Check, typename Allocator = std::allocator<std::byte>>
+inline parser_result<Check, std::string_view, Allocator>
+extract_comment(std::string_view& s, const parse_context& context, const Allocator& allocator) {
     if (s.empty()) { JSONC_PARSER_ERROR_AT(invalid_comment, context, s, "expected '*' or '/' after '/' to start a comment; found end of input"); }
     std::size_t      i = 0;
     std::string_view result;
@@ -289,7 +351,7 @@ inline parser_result<Check, std::string_view> extract_comment(std::string_view& 
         invalid_comment,
         context,
         s,
-        std::format("expected '*' or '/' after '/' to start a comment; found {}", diagnostic_token(s))
+        diagnostic_format(allocator, "expected '*' or '/' after '/' to start a comment; found {}", std::string_view(diagnostic_token(s, allocator)))
     );
 }
 
@@ -311,7 +373,8 @@ inline void skip_spaces_nolinefeed(std::string_view& s) noexcept {
 }
 
 /// Append comment lines, trimming leading whitespace and block-style markers.
-inline void parse_comments(std::string_view comment, std::vector<std::string>& result) {
+template <typename Comments>
+inline void parse_comments(std::string_view comment, Comments& result) {
     for (;;) {
         const auto pos  = comment.find('\n');
         auto       line = comment.substr(0, pos);
@@ -323,7 +386,7 @@ inline void parse_comments(std::string_view comment, std::vector<std::string>& r
         if (line.find_first_not_of(" \t\r\v\f") == std::string_view::npos) {
             result.emplace_back();
         } else {
-            result.emplace_back(line);
+            result.emplace_back(line.data(), line.size());
         }
         if (pos == std::string_view::npos) { break; }
         comment.remove_prefix(pos + 1);
@@ -338,14 +401,14 @@ inline void parse_comments(std::string_view comment, std::vector<std::string>& r
  * @return True on success, or a parse error in the configured error mode.
  * @note In exception mode malformed comments can throw.
  */
-template <bool A, bool Check>
-inline parser_result<Check, bool>
-extract_comments(std::string_view& s, std::vector<std::string>& comments, bool ignore_comments, const parse_context& context) {
+template <bool A, bool Check, typename Comments, typename Allocator = std::allocator<std::byte>>
+inline parser_result<Check, bool, Allocator>
+extract_comments(std::string_view& s, Comments& comments, bool ignore_comments, const parse_context& context, const Allocator& allocator) {
     skip_spaces(s);
     while (s.starts_with('/')) {
         [[maybe_unused]] const auto start = s;
         s.remove_prefix(1);
-        auto comment = extract_comment<Check>(s, context);
+        auto comment = extract_comment<Check>(s, context, allocator);
         JSONC_PARSER_PROPAGATE(comment);
         const auto text = parser_value<Check>(comment);
         if constexpr (A) {
@@ -375,14 +438,14 @@ extract_comments(std::string_view& s, std::vector<std::string>& comments, bool i
  * @return True on success, or a parse error in the configured error mode.
  * @note In exception mode malformed comments can throw.
  */
-template <bool A, bool Check>
-inline parser_result<Check, bool>
-extarct_comma_back_comments(std::string_view& s, std::vector<std::string>& comments, bool ignore_comments, const parse_context& context) {
+template <bool A, bool Check, typename Comments, typename Allocator = std::allocator<std::byte>>
+inline parser_result<Check, bool, Allocator>
+extarct_comma_back_comments(std::string_view& s, Comments& comments, bool ignore_comments, const parse_context& context, const Allocator& allocator) {
     skip_spaces_nolinefeed(s);
     if (s.starts_with('/')) {
         [[maybe_unused]] const auto start = s;
         s.remove_prefix(1);
-        auto comment = extract_comment<Check>(s, context);
+        auto comment = extract_comment<Check>(s, context, allocator);
         JSONC_PARSER_PROPAGATE(comment);
         const auto text = parser_value<Check>(comment);
         if constexpr (A) {
@@ -411,8 +474,8 @@ inline constexpr char get_current_char(std::string_view& s) {
 }
 
 #if defined(__APPLE__)
-template <std::floating_point T>
-inline bool parse_float_c_locale(std::string_view num_str, T& out, bool allow_underflow = false) {
+template <std::floating_point T, typename Allocator = std::allocator<std::byte>>
+inline bool parse_float_c_locale(std::string_view num_str, T& out, bool allow_underflow = false, const Allocator& alloc = Allocator{}) {
     struct numeric_locale {
         locale_t value = newlocale(LC_NUMERIC_MASK, "C", nullptr);
         numeric_locale() {
@@ -420,11 +483,11 @@ inline bool parse_float_c_locale(std::string_view num_str, T& out, bool allow_un
         }
         ~numeric_locale() { freelocale(value); }
     };
-    static const numeric_locale locale;
-    std::string                 buf{num_str};
-    char*                       end = nullptr;
-    errno                           = 0;
-    const T parsed                  = [&] {
+    static const numeric_locale   locale;
+    allocator_string_t<Allocator> buf{num_str, rebind_allocator_t<Allocator, char>(alloc)};
+    char*                         end = nullptr;
+    errno                             = 0;
+    const T parsed                    = [&] {
         if constexpr (std::same_as<T, float>) {
             return strtof_l(buf.c_str(), &end, locale.value);
         } else if constexpr (std::same_as<T, double>) {
@@ -447,8 +510,9 @@ concept has_float_from_chars = requires(const char* first, const char* last, T& 
  * @param out Destination for the parsed value.
  * @return True if conversion consumed the input and produced a finite value.
  */
-template <std::floating_point T>
-inline bool parse_float_compat(std::string_view num_str, T& out) {
+template <std::floating_point T, typename Allocator = std::allocator<std::byte>>
+inline bool parse_float_compat(std::string_view num_str, T& out, const Allocator& alloc = Allocator{}) {
+    (void)alloc;
     if (num_str.empty()) { return false; }
     if constexpr (has_float_from_chars<T>) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the endpoint is one past the string-view range.
@@ -457,7 +521,7 @@ inline bool parse_float_compat(std::string_view num_str, T& out) {
         return ec == std::errc() && ptr == num_str.data() + num_str.size() && std::isfinite(out);
     } else {
 #if defined(__APPLE__)
-        return parse_float_c_locale(num_str, out);
+        return parse_float_c_locale(num_str, out, false, alloc);
 #else
         static_assert(has_float_from_chars<T>, "Floating-point std::from_chars is required on this platform");
 #endif
@@ -520,40 +584,57 @@ inline bool same_decimal_value(std::string_view lhs, std::string_view rhs) {
     return left_digits.empty() && right_digits.empty();
 }
 
-inline bool float_roundtrips(std::string_view text, long double value) { return same_decimal_value(text, std::format("{}", value)); }
+template <typename Allocator = std::allocator<std::byte>>
+inline bool float_roundtrips(std::string_view text, long double value, const Allocator& alloc = Allocator{}) {
+    allocator_string_t<Allocator> formatted{rebind_allocator_t<Allocator, char>(alloc)};
+    std::format_to(std::back_inserter(formatted), "{}", value);
+    return same_decimal_value(text, formatted);
+}
 
 /// Parse the null prefix from @p str, attach supplied comments when enabled, and consume following comments.
 /// @return The value or a parse error.
-template <bool B, bool A, bool N, bool Check>
-inline parser_result<Check, basic_jsonc<B, A, N>>
-parse_null(std::string_view& str, std::vector<std::string>&& comments_before, bool ignore_comments, bool, const parse_context& context) {
+template <bool B, bool A, bool Check, typename Allocator = std::allocator<std::byte>>
+inline parser_result<Check, basic_jsonc<B, A, Allocator>, Allocator> parse_null(
+    std::string_view&              str,
+    parser_comments_t<Allocator>&& comments_before,
+    bool                           ignore_comments,
+    bool,
+    const parse_context& context,
+    const Allocator&     allocator
+) {
     if (str.starts_with("null")) {
         str.remove_prefix(4);
-        basic_jsonc<B, A, N>     result{nullptr};
-        std::vector<std::string> comments_after{};
-        JSONC_PARSER_TRY((extract_comments<A, Check>(str, comments_after, ignore_comments, context)));
+        auto result         = std::make_obj_using_allocator<basic_jsonc<B, A, Allocator>>(allocator, nullptr);
+        auto comments_after = make_parser_comments(allocator);
+        JSONC_PARSER_TRY((extract_comments<A, Check>(str, comments_after, ignore_comments, context, allocator)));
         if constexpr (A) {
             result.before_comments() = std::move(comments_before);
             result.after_comments()  = std::move(comments_after);
         }
         return result;
     }
-    JSONC_PARSER_ERROR(invalid_literal, context.literal_error(str, "null"));
+    JSONC_PARSER_ERROR(invalid_literal, context.literal_error(str, "null", allocator));
 }
 
 /// Parse the boolean prefix selected by Value from @p str and consume following comments.
 /// @param comments_before Leading comments to attach when enabled.
 /// @param ignore_comments Discard comments during parsing.
 /// @return The value or a parse error.
-template <bool Value, bool B, bool A, bool N, bool Check>
-inline parser_result<Check, basic_jsonc<B, A, N>>
-parse_boolean(std::string_view& str, std::vector<std::string>&& comments_before, bool ignore_comments, bool, const parse_context& context) {
+template <bool Value, bool B, bool A, bool Check, typename Allocator = std::allocator<std::byte>>
+inline parser_result<Check, basic_jsonc<B, A, Allocator>, Allocator> parse_boolean(
+    std::string_view&              str,
+    parser_comments_t<Allocator>&& comments_before,
+    bool                           ignore_comments,
+    bool,
+    const parse_context& context,
+    const Allocator&     allocator
+) {
     if constexpr (Value == true) {
         if (str.starts_with("true")) {
             str.remove_prefix(4);
-            basic_jsonc<B, A, N>     result{true};
-            std::vector<std::string> comments_after{};
-            JSONC_PARSER_TRY((extract_comments<A, Check>(str, comments_after, ignore_comments, context)));
+            auto result         = std::make_obj_using_allocator<basic_jsonc<B, A, Allocator>>(allocator, true);
+            auto comments_after = make_parser_comments(allocator);
+            JSONC_PARSER_TRY((extract_comments<A, Check>(str, comments_after, ignore_comments, context, allocator)));
             if constexpr (A) {
                 result.before_comments() = std::move(comments_before);
                 result.after_comments()  = std::move(comments_after);
@@ -563,9 +644,9 @@ parse_boolean(std::string_view& str, std::vector<std::string>&& comments_before,
     } else {
         if (str.starts_with("false")) {
             str.remove_prefix(5);
-            basic_jsonc<B, A, N>     result{false};
-            std::vector<std::string> comments_after{};
-            JSONC_PARSER_TRY((extract_comments<A, Check>(str, comments_after, ignore_comments, context)));
+            auto result         = std::make_obj_using_allocator<basic_jsonc<B, A, Allocator>>(allocator, false);
+            auto comments_after = make_parser_comments(allocator);
+            JSONC_PARSER_TRY((extract_comments<A, Check>(str, comments_after, ignore_comments, context, allocator)));
             if constexpr (A) {
                 result.before_comments() = std::move(comments_before);
                 result.after_comments()  = std::move(comments_after);
@@ -573,7 +654,7 @@ parse_boolean(std::string_view& str, std::vector<std::string>&& comments_before,
             return result;
         }
     }
-    JSONC_PARSER_ERROR(invalid_literal, context.literal_error(str, Value ? "true" : "false"));
+    JSONC_PARSER_ERROR(invalid_literal, context.literal_error(str, Value ? "true" : "false", allocator));
 }
 
 /**
@@ -649,13 +730,14 @@ constexpr std::string_view extract_jsonc_number(std::string_view& s, bool& is_in
  * @param float_keep_precision Preserve float text when conversion changes its decimal value.
  * @return A numeric value, using textual storage when conversion fails, or a parse error.
  */
-template <bool B, bool A, bool N, bool Check>
-inline parser_result<Check, basic_jsonc<B, A, N>> parse_number(
-    std::string_view&          str,
-    std::vector<std::string>&& comments_before,
-    bool                       ignore_comments,
-    bool                       float_keep_precision,
-    const parse_context&       context
+template <bool B, bool A, bool Check, typename Allocator = std::allocator<std::byte>>
+inline parser_result<Check, basic_jsonc<B, A, Allocator>, Allocator> parse_number(
+    std::string_view&              str,
+    parser_comments_t<Allocator>&& comments_before,
+    bool                           ignore_comments,
+    bool                           float_keep_precision,
+    const parse_context&           context,
+    const Allocator&               allocator
 ) {
     bool                        is_int{true};
     bool                        is_negative{false};
@@ -666,7 +748,7 @@ inline parser_result<Check, basic_jsonc<B, A, N>> parse_number(
         JSONC_PARSER_ERROR_AT(invalid_number, context, str.starts_with('-') ? str.substr(1) : str, "invalid number; expected a digit");
     }
 
-    basic_jsonc<B, A, N> result{};
+    auto result = std::make_obj_using_allocator<basic_jsonc<B, A, Allocator>>(allocator);
 
     if (is_int) {
         if (is_negative) {
@@ -675,11 +757,11 @@ inline parser_result<Check, basic_jsonc<B, A, N>> parse_number(
             auto [ptr, ec] = std::from_chars(num_str.data(), num_str.data() + num_str.size(), res);
             // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the endpoint is one past the string-view range.
             if (ec != std::errc() || ptr != num_str.data() + num_str.size()) {
-                auto big_integer = basic_big_integer::from_text(num_str);
+                auto big_integer = allocated_big_integer<Allocator>::from_text(num_str, allocator);
                 if (!big_integer) { JSONC_PARSER_ERROR_AT(invalid_number, context, start, "invalid big integer"); }
-                result = std::move(*big_integer);
+                result = std::make_obj_using_allocator<basic_jsonc<B, A, Allocator>>(allocator, std::move(*big_integer));
             } else {
-                result = res;
+                result = std::make_obj_using_allocator<basic_jsonc<B, A, Allocator>>(allocator, res);
             }
         } else {
             std::uint64_t res{};
@@ -687,26 +769,26 @@ inline parser_result<Check, basic_jsonc<B, A, N>> parse_number(
             auto [ptr, ec] = std::from_chars(num_str.data(), num_str.data() + num_str.size(), res);
             // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the endpoint is one past the string-view range.
             if (ec != std::errc() || ptr != num_str.data() + num_str.size()) {
-                auto big_integer = basic_big_integer::from_text(num_str);
+                auto big_integer = allocated_big_integer<Allocator>::from_text(num_str, allocator);
                 if (!big_integer) { JSONC_PARSER_ERROR_AT(invalid_number, context, start, "invalid big integer"); }
-                result = std::move(*big_integer);
+                result = std::make_obj_using_allocator<basic_jsonc<B, A, Allocator>>(allocator, std::move(*big_integer));
             } else {
-                result = res;
+                result = std::make_obj_using_allocator<basic_jsonc<B, A, Allocator>>(allocator, res);
             }
         }
     } else {
         long double res{};
-        if (!parse_float_compat(num_str, res) || (float_keep_precision && !float_roundtrips(num_str, res))) {
-            auto high_precision_float = basic_high_precision_float::from_text(num_str);
+        if (!parse_float_compat(num_str, res, allocator) || (float_keep_precision && !float_roundtrips(num_str, res, allocator))) {
+            auto high_precision_float = allocated_high_precision_float<Allocator>::from_text(num_str, allocator);
             if (!high_precision_float) { JSONC_PARSER_ERROR_AT(invalid_number, context, start, "invalid high-precision float"); }
-            result = std::move(*high_precision_float);
+            result = std::make_obj_using_allocator<basic_jsonc<B, A, Allocator>>(allocator, std::move(*high_precision_float));
         } else {
-            result = res;
+            result = std::make_obj_using_allocator<basic_jsonc<B, A, Allocator>>(allocator, res);
         }
     }
 
-    std::vector<std::string> comments_after{};
-    JSONC_PARSER_TRY((extract_comments<A, Check>(str, comments_after, ignore_comments, context)));
+    auto comments_after = make_parser_comments(allocator);
+    JSONC_PARSER_TRY((extract_comments<A, Check>(str, comments_after, ignore_comments, context, allocator)));
     if constexpr (A) {
         result.before_comments() = std::move(comments_before);
         result.after_comments()  = std::move(comments_after);
@@ -715,8 +797,8 @@ inline parser_result<Check, basic_jsonc<B, A, N>> parse_number(
 }
 
 /// Consume four hexadecimal digits from @p s and return their value, or report a parse error.
-template <bool Check>
-inline parser_result<Check, int> get_codepoint(std::string_view& s, const parse_context& context) {
+template <bool Check, typename Allocator = std::allocator<std::byte>>
+inline parser_result<Check, int, Allocator> get_codepoint(std::string_view& s, const parse_context& context, const Allocator& allocator) {
     int codepoint = 0;
     for (const auto factor : {12u, 8u, 4u, 0u}) {
         [[maybe_unused]] const auto position = s;
@@ -732,7 +814,11 @@ inline parser_result<Check, int> get_codepoint(std::string_view& s, const parse_
                 invalid_unicode_escape,
                 context,
                 position,
-                std::format("expected four hexadecimal digits after '\\u'; found {}", diagnostic_token(position))
+                diagnostic_format(
+                    allocator,
+                    "expected four hexadecimal digits after '\\u'; found {}",
+                    std::string_view(diagnostic_token(position, allocator))
+                )
             );
         }
     }
@@ -746,17 +832,23 @@ inline parser_result<Check, int> get_codepoint(std::string_view& s, const parse_
  * @return The string value or a parse error for invalid escapes, Unicode or unterminated input.
  * @pre @p str starts with an opening double quote.
  */
-template <bool B, bool A, bool N, bool Check>
-inline parser_result<Check, basic_jsonc<B, A, N>>
-parse_string(std::string_view& str, std::vector<std::string>&& comments_before, bool ignore_comments, bool, const parse_context& context) {
+template <bool B, bool A, bool Check, typename Allocator = std::allocator<std::byte>>
+inline parser_result<Check, basic_jsonc<B, A, Allocator>, Allocator> parse_string(
+    std::string_view&              str,
+    parser_comments_t<Allocator>&& comments_before,
+    bool                           ignore_comments,
+    bool,
+    const parse_context& context,
+    const Allocator&     allocator
+) {
     str.remove_prefix(1);
-    basic_jsonc<B, A, N> result{value_type::string};
+    auto result = std::make_obj_using_allocator<basic_jsonc<B, A, Allocator>>(allocator, value_type::string);
 #ifdef JSONC_USE_EXPECTED
-    auto& res = result.template as<std::string>()->get();
+    auto& res = result.template as<typename basic_jsonc<B, A, Allocator>::string_type>()->get();
 #else
-    auto& res = result.template as<std::string>();
+    auto& res = result.template as<typename basic_jsonc<B, A, Allocator>::string_type>();
 #endif
-    std::vector<std::string> comments_after{};
+    auto comments_after = make_parser_comments(allocator);
     while (!str.empty()) {
         const auto plain_end = str.find_first_of("\"\\");
         const auto count     = plain_end == std::string_view::npos ? str.size() : plain_end;
@@ -766,7 +858,7 @@ parse_string(std::string_view& str, std::vector<std::string>&& comments_before, 
         auto current = get_current_char(str);
         switch (current) {
         case '\"': {
-            JSONC_PARSER_TRY((extract_comments<A, Check>(str, comments_after, ignore_comments, context)));
+            JSONC_PARSER_TRY((extract_comments<A, Check>(str, comments_after, ignore_comments, context, allocator)));
             if constexpr (A) {
                 result.before_comments() = std::move(comments_before);
                 result.after_comments()  = std::move(comments_after);
@@ -822,14 +914,14 @@ parse_string(std::string_view& str, std::vector<std::string>&& comments_before, 
                 break;
             }
             case 'u': {
-                auto first = get_codepoint<Check>(str, context);
+                auto first = get_codepoint<Check>(str, context, allocator);
                 JSONC_PARSER_PROPAGATE(first);
                 int codepoint1 = parser_value<Check>(first);
                 int codepoint  = codepoint1;
                 if (0xD800 <= codepoint1 && codepoint1 <= 0xDBFF) {
                     [[maybe_unused]] const auto surrogate_position = str;
                     if (get_current_char(str) == '\\' && get_current_char(str) == 'u') {
-                        auto second = get_codepoint<Check>(str, context);
+                        auto second = get_codepoint<Check>(str, context, allocator);
                         JSONC_PARSER_PROPAGATE(second);
                         int codepoint2 = parser_value<Check>(second);
                         if ((0xDC00 <= codepoint2 && codepoint2 <= 0xDFFF)) {
@@ -884,7 +976,7 @@ parse_string(std::string_view& str, std::vector<std::string>&& comments_before, 
                     invalid_escape,
                     context,
                     escape_position,
-                    std::format("invalid string escape; found {}", diagnostic_token(escape_position))
+                    diagnostic_format(allocator, "invalid string escape; found {}", std::string_view(diagnostic_token(escape_position, allocator)))
                 );
             }
             break;
@@ -907,34 +999,35 @@ parse_string(std::string_view& str, std::vector<std::string>&& comments_before, 
  * @return The array value or a parse error.
  * @pre @p str starts with '['.
  */
-template <bool B, bool A, bool N, bool Check>
-inline parser_result<Check, basic_jsonc<B, A, N>> parse_list(
-    std::string_view&          str,
-    std::vector<std::string>&& comments_before,
-    bool                       allow_trailing_comma,
-    bool                       ignore_comments,
-    bool                       float_keep_precision,
-    std::size_t                depth,
-    const parse_context&       context
+template <bool B, bool A, bool Check, typename Allocator = std::allocator<std::byte>>
+inline parser_result<Check, basic_jsonc<B, A, Allocator>, Allocator> parse_list(
+    std::string_view&              str,
+    parser_comments_t<Allocator>&& comments_before,
+    bool                           allow_trailing_comma,
+    bool                           ignore_comments,
+    bool                           float_keep_precision,
+    std::size_t                    depth,
+    const parse_context&           context,
+    const Allocator&               allocator
 ) {
     str.remove_prefix(1);
-    basic_jsonc<B, A, N> result{value_type::array};
+    auto result = std::make_obj_using_allocator<basic_jsonc<B, A, Allocator>>(allocator, value_type::array);
 #ifdef JSONC_USE_EXPECTED
-    auto& res = result.template as<typename basic_jsonc<B, A, N>::array_type>()->get();
+    auto& res = result.template as<typename basic_jsonc<B, A, Allocator>::array_type>()->get();
 #else
-    auto& res = result.template as<typename basic_jsonc<B, A, N>::array_type>();
+    auto& res = result.template as<typename basic_jsonc<B, A, Allocator>::array_type>();
 #endif
     bool requre_value = false;
     while (!str.empty()) {
-        std::vector<std::string> element_comment_before;
-        JSONC_PARSER_TRY((extract_comments<A, Check>(str, element_comment_before, ignore_comments, context)));
+        auto element_comment_before = make_parser_comments(allocator);
+        JSONC_PARSER_TRY((extract_comments<A, Check>(str, element_comment_before, ignore_comments, context, allocator)));
         if (str.empty()) { JSONC_PARSER_ERROR_AT(unterminated_array, context, str, "unterminated array; expected a value or ']'"); }
 
         if (str.starts_with(']')) {
             if (requre_value) { JSONC_PARSER_ERROR_AT(trailing_comma, context, str, "trailing comma is not allowed before ']'"); }
             str.remove_prefix(1);
-            std::vector<std::string> comments_after{};
-            JSONC_PARSER_TRY((extract_comments<A, Check>(str, comments_after, ignore_comments, context)));
+            auto comments_after = make_parser_comments(allocator);
+            JSONC_PARSER_TRY((extract_comments<A, Check>(str, comments_after, ignore_comments, context, allocator)));
             if constexpr (A) {
                 result.before_comments() = std::move(comments_before);
                 result.after_comments()  = std::move(comments_after);
@@ -942,14 +1035,15 @@ inline parser_result<Check, basic_jsonc<B, A, N>> parse_list(
             return result;
         }
 
-        auto value = parse_basic_jsonc_impl<B, A, N, Check>(
+        auto value = parse_basic_jsonc_impl<B, A, Check>(
             str,
             std::move(element_comment_before),
             allow_trailing_comma,
             ignore_comments,
             float_keep_precision,
             depth,
-            context
+            context,
+            allocator
         );
 
         JSONC_PARSER_PROPAGATE(value);
@@ -960,8 +1054,8 @@ inline parser_result<Check, basic_jsonc<B, A, N>> parse_list(
         case ']': {
             res.push_back(std::move(parser_value<Check>(value)));
             str.remove_prefix(1);
-            std::vector<std::string> comments_after{};
-            JSONC_PARSER_TRY((extract_comments<A, Check>(str, comments_after, ignore_comments, context)));
+            auto comments_after = make_parser_comments(allocator);
+            JSONC_PARSER_TRY((extract_comments<A, Check>(str, comments_after, ignore_comments, context, allocator)));
             if constexpr (A) {
                 result.before_comments() = std::move(comments_before);
                 result.after_comments()  = std::move(comments_after);
@@ -971,7 +1065,9 @@ inline parser_result<Check, basic_jsonc<B, A, N>> parse_list(
         case ',': {
             str.remove_prefix(1);
             if constexpr (A) {
-                JSONC_PARSER_TRY((extarct_comma_back_comments<A, Check>(str, parser_value<Check>(value).after_comments(), ignore_comments, context)));
+                JSONC_PARSER_TRY(
+                    (extarct_comma_back_comments<A, Check>(str, parser_value<Check>(value).after_comments(), ignore_comments, context, allocator))
+                );
             }
             if (!allow_trailing_comma) { requre_value = true; }
             break;
@@ -981,7 +1077,7 @@ inline parser_result<Check, basic_jsonc<B, A, N>> parse_list(
                 expected_array_separator,
                 context,
                 str,
-                std::format("expected ',' or ']' after array element; found {}", diagnostic_token(str))
+                diagnostic_format(allocator, "expected ',' or ']' after array element; found {}", std::string_view(diagnostic_token(str, allocator)))
             );
         }
         res.push_back(std::move(parser_value<Check>(value)));
@@ -998,35 +1094,36 @@ inline parser_result<Check, basic_jsonc<B, A, N>> parse_list(
  * @return The object value or a parse error. Later duplicate keys replace earlier values.
  * @pre @p str starts with '{'.
  */
-template <bool B, bool A, bool N, bool Check>
-inline parser_result<Check, basic_jsonc<B, A, N>> parse_object(
-    std::string_view&          str,
-    std::vector<std::string>&& comments_before,
-    bool                       allow_trailing_comma,
-    bool                       ignore_comments,
-    bool                       float_keep_precision,
-    std::size_t                depth,
-    const parse_context&       context
+template <bool B, bool A, bool Check, typename Allocator = std::allocator<std::byte>>
+inline parser_result<Check, basic_jsonc<B, A, Allocator>, Allocator> parse_object(
+    std::string_view&              str,
+    parser_comments_t<Allocator>&& comments_before,
+    bool                           allow_trailing_comma,
+    bool                           ignore_comments,
+    bool                           float_keep_precision,
+    std::size_t                    depth,
+    const parse_context&           context,
+    const Allocator&               allocator
 ) {
     str.remove_prefix(1);
-    basic_jsonc<B, A, N> result{value_type::object};
+    auto result = std::make_obj_using_allocator<basic_jsonc<B, A, Allocator>>(allocator, value_type::object);
 #ifdef JSONC_USE_EXPECTED
-    auto& res = result.template as<typename basic_jsonc<B, A, N>::object_type>()->get();
+    auto& res = result.template as<typename basic_jsonc<B, A, Allocator>::object_type>()->get();
 #else
-    auto& res = result.template as<typename basic_jsonc<B, A, N>::object_type>();
+    auto& res = result.template as<typename basic_jsonc<B, A, Allocator>::object_type>();
 #endif
     bool requre_value = false;
     while (!str.empty()) {
 
-        std::vector<std::string> pair_comment_before;
-        JSONC_PARSER_TRY((extract_comments<A, Check>(str, pair_comment_before, ignore_comments, context)));
+        auto pair_comment_before = make_parser_comments(allocator);
+        JSONC_PARSER_TRY((extract_comments<A, Check>(str, pair_comment_before, ignore_comments, context, allocator)));
         if (str.empty()) { JSONC_PARSER_ERROR_AT(unterminated_object, context, str, "unterminated object; expected a quoted key or '}'"); }
 
         if (str.starts_with('}')) {
             if (requre_value) { JSONC_PARSER_ERROR_AT(trailing_comma, context, str, "trailing comma is not allowed before '}'"); }
             str.remove_prefix(1);
-            std::vector<std::string> comments_after{};
-            JSONC_PARSER_TRY((extract_comments<A, Check>(str, comments_after, ignore_comments, context)));
+            auto comments_after = make_parser_comments(allocator);
+            JSONC_PARSER_TRY((extract_comments<A, Check>(str, comments_after, ignore_comments, context, allocator)));
             if constexpr (A) {
                 result.before_comments() = std::move(comments_before);
                 result.after_comments()  = std::move(comments_after);
@@ -1040,10 +1137,10 @@ inline parser_result<Check, basic_jsonc<B, A, N>> parse_object(
                 expected_object_key,
                 context,
                 str,
-                std::format("expected a double-quoted object key; found {}", diagnostic_token(str))
+                diagnostic_format(allocator, "expected a double-quoted object key; found {}", std::string_view(diagnostic_token(str, allocator)))
             );
         }
-        auto key = parse_string<B, A, N, Check>(str, std::move(pair_comment_before), ignore_comments, float_keep_precision, context);
+        auto key = parse_string<B, A, Check>(str, std::move(pair_comment_before), ignore_comments, float_keep_precision, context, allocator);
 
         JSONC_PARSER_PROPAGATE(key);
 
@@ -1053,10 +1150,14 @@ inline parser_result<Check, basic_jsonc<B, A, N>> parse_object(
                 expected_colon,
                 context,
                 separator_position,
-                std::format("expected ':' after object key; found {}", diagnostic_token(separator_position))
+                diagnostic_format(
+                    allocator,
+                    "expected ':' after object key; found {}",
+                    std::string_view(diagnostic_token(separator_position, allocator))
+                )
             );
         }
-        auto value = parse_basic_jsonc<B, A, N, Check>(str, allow_trailing_comma, ignore_comments, float_keep_precision, depth, context);
+        auto value = parse_basic_jsonc<B, A, Check>(str, allow_trailing_comma, ignore_comments, float_keep_precision, depth, context, allocator);
 
         JSONC_PARSER_PROPAGATE(value);
 
@@ -1065,9 +1166,9 @@ inline parser_result<Check, basic_jsonc<B, A, N>> parse_object(
         auto& parsed_key   = parser_value<Check>(key);
         auto& parsed_value = parser_value<Check>(value);
 #ifdef JSONC_USE_EXPECTED
-        auto& key_str = parsed_key.template as<std::string>()->get();
+        auto& key_str = parsed_key.template as<typename basic_jsonc<B, A, Allocator>::string_type>()->get();
 #else
-        auto& key_str = parsed_key.template as<std::string>();
+        auto& key_str = parsed_key.template as<typename basic_jsonc<B, A, Allocator>::string_type>();
 #endif
         auto  stored       = object_parser_access::insert_or_assign(res, std::move(key_str), std::move(parsed_value));
         auto& stored_value = stored->second;
@@ -1080,8 +1181,8 @@ inline parser_result<Check, basic_jsonc<B, A, N>> parse_object(
         switch (str.front()) {
         case '}': {
             str.remove_prefix(1);
-            std::vector<std::string> comments_after{};
-            JSONC_PARSER_TRY((extract_comments<A, Check>(str, comments_after, ignore_comments, context)));
+            auto comments_after = make_parser_comments(allocator);
+            JSONC_PARSER_TRY((extract_comments<A, Check>(str, comments_after, ignore_comments, context, allocator)));
             if constexpr (A) {
                 result.before_comments() = std::move(comments_before);
                 result.after_comments()  = std::move(comments_after);
@@ -1091,7 +1192,7 @@ inline parser_result<Check, basic_jsonc<B, A, N>> parse_object(
         case ',':
             str.remove_prefix(1);
             if constexpr (A) {
-                JSONC_PARSER_TRY((extarct_comma_back_comments<A, Check>(str, stored_value.after_comments(), ignore_comments, context)));
+                JSONC_PARSER_TRY((extarct_comma_back_comments<A, Check>(str, stored_value.after_comments(), ignore_comments, context, allocator)));
             }
             if (!allow_trailing_comma) { requre_value = true; }
             break;
@@ -1100,7 +1201,7 @@ inline parser_result<Check, basic_jsonc<B, A, N>> parse_object(
                 expected_object_separator,
                 context,
                 str,
-                std::format("expected ',' or '}}' after object member; found {}", diagnostic_token(str))
+                diagnostic_format(allocator, "expected ',' or '}}' after object member; found {}", std::string_view(diagnostic_token(str, allocator)))
             );
         }
     }
@@ -1109,31 +1210,32 @@ inline parser_result<Check, basic_jsonc<B, A, N>> parse_object(
 
 } // namespace
 
-template <bool B, bool A, bool N, bool Check>
-inline parser_result<Check, basic_jsonc<B, A, N>> parse_basic_jsonc_impl(
-    std::string_view&          str,
-    std::vector<std::string>&& comments_before,
-    bool                       allow_trailing_comma,
-    bool                       ignore_comments,
-    bool                       float_keep_precision,
-    std::size_t                depth,
-    const parse_context&       context
+template <bool B, bool A, bool Check, typename Allocator>
+inline parser_result<Check, basic_jsonc<B, A, Allocator>, Allocator> parse_basic_jsonc_impl(
+    std::string_view&              str,
+    parser_comments_t<Allocator>&& comments_before,
+    bool                           allow_trailing_comma,
+    bool                           ignore_comments,
+    bool                           float_keep_precision,
+    std::size_t                    depth,
+    const parse_context&           context,
+    const Allocator&               allocator
 ) {
     if (str.empty()) { JSONC_PARSER_ERROR_AT(expected_value, context, str, "expected a JSON value; found end of input"); }
     switch (str.front()) {
     case 't':
-        return parse_boolean<true, B, A, N, Check>(str, std::move(comments_before), ignore_comments, float_keep_precision, context);
+        return parse_boolean<true, B, A, Check>(str, std::move(comments_before), ignore_comments, float_keep_precision, context, allocator);
     case 'f':
-        return parse_boolean<false, B, A, N, Check>(str, std::move(comments_before), ignore_comments, float_keep_precision, context);
+        return parse_boolean<false, B, A, Check>(str, std::move(comments_before), ignore_comments, float_keep_precision, context, allocator);
     case 'n':
-        return parse_null<B, A, N, Check>(str, std::move(comments_before), ignore_comments, float_keep_precision, context);
+        return parse_null<B, A, Check>(str, std::move(comments_before), ignore_comments, float_keep_precision, context, allocator);
     case ']': // NOLINT(bugprone-branch-clone): Error messages differ when detailed diagnostics are enabled.
     case '}':
         JSONC_PARSER_ERROR_AT(
             expected_value,
             context,
             str,
-            std::format("unexpected closing delimiter {}; expected a JSON value", diagnostic_token(str))
+            diagnostic_format(allocator, "unexpected closing delimiter {}; expected a JSON value", std::string_view(diagnostic_token(str, allocator)))
         );
     case '\0':
     case static_cast<char>(std::char_traits<char>::eof()):
@@ -1149,43 +1251,84 @@ inline parser_result<Check, basic_jsonc<B, A, N>> parse_basic_jsonc_impl(
     case '7':
     case '8':
     case '9':
-        return parse_number<B, A, N, Check>(str, std::move(comments_before), ignore_comments, float_keep_precision, context);
+        return parse_number<B, A, Check>(str, std::move(comments_before), ignore_comments, float_keep_precision, context, allocator);
     case '[':
         if (depth >= context.depth_limit) {
-            JSONC_PARSER_ERROR_AT(max_depth_exceeded, context, str, std::format("maximum nesting depth exceeded (limit: {})", context.depth_limit));
+            JSONC_PARSER_ERROR_AT(
+                max_depth_exceeded,
+                context,
+                str,
+                diagnostic_format(allocator, "maximum nesting depth exceeded (limit: {})", context.depth_limit)
+            );
         }
-        return parse_list<B, A, N, Check>(
+        return parse_list<B, A, Check>(
             str,
             std::move(comments_before),
             allow_trailing_comma,
             ignore_comments,
             float_keep_precision,
             depth + 1,
-            context
+            context,
+            allocator
         );
     case '{':
         if (depth >= context.depth_limit) {
-            JSONC_PARSER_ERROR_AT(max_depth_exceeded, context, str, std::format("maximum nesting depth exceeded (limit: {})", context.depth_limit));
+            JSONC_PARSER_ERROR_AT(
+                max_depth_exceeded,
+                context,
+                str,
+                diagnostic_format(allocator, "maximum nesting depth exceeded (limit: {})", context.depth_limit)
+            );
         }
-        return parse_object<B, A, N, Check>(
+        return parse_object<B, A, Check>(
             str,
             std::move(comments_before),
             allow_trailing_comma,
             ignore_comments,
             float_keep_precision,
             depth + 1,
-            context
+            context,
+            allocator
         );
     case '\"':
-        return parse_string<B, A, N, Check>(str, std::move(comments_before), ignore_comments, float_keep_precision, context);
+        return parse_string<B, A, Check>(str, std::move(comments_before), ignore_comments, float_keep_precision, context, allocator);
     default:
         break;
     }
-    JSONC_PARSER_ERROR_AT(expected_value, context, str, std::format("expected a JSON value; found {}", diagnostic_token(str)));
+    JSONC_PARSER_ERROR_AT(
+        expected_value,
+        context,
+        str,
+        diagnostic_format(allocator, "expected a JSON value; found {}", std::string_view(diagnostic_token(str, allocator)))
+    );
 }
 
-template <bool B, bool A, bool N, bool Check>
-inline parser_result<Check, basic_jsonc<B, A, N>> parse_basic_jsonc(
+template <bool B, bool A, bool Check, typename Allocator>
+inline parser_result<Check, basic_jsonc<B, A, Allocator>, Allocator> parse_basic_jsonc(
+    std::string_view&    str,
+    bool                 allow_trailing_comma,
+    bool                 ignore_comments,
+    bool                 float_keep_precision,
+    std::size_t          depth,
+    const parse_context& context,
+    const Allocator&     allocator
+) {
+    auto comments_before = make_parser_comments(allocator);
+    JSONC_PARSER_TRY((extract_comments<A, Check>(str, comments_before, ignore_comments, context, allocator)));
+    return parse_basic_jsonc_impl<B, A, Check>(
+        str,
+        std::move(comments_before),
+        allow_trailing_comma,
+        ignore_comments,
+        float_keep_precision,
+        depth,
+        context,
+        allocator
+    );
+}
+
+template <bool B, bool A, bool Check>
+inline parser_result<Check, basic_jsonc<B, A>, std::allocator<std::byte>> parse_basic_jsonc(
     std::string_view&    str,
     bool                 allow_trailing_comma,
     bool                 ignore_comments,
@@ -1193,16 +1336,14 @@ inline parser_result<Check, basic_jsonc<B, A, N>> parse_basic_jsonc(
     std::size_t          depth,
     const parse_context& context
 ) {
-    std::vector<std::string> comments_before{};
-    JSONC_PARSER_TRY((extract_comments<A, Check>(str, comments_before, ignore_comments, context)));
-    return parse_basic_jsonc_impl<B, A, N, Check>(
+    return parse_basic_jsonc<B, A, Check, std::allocator<std::byte>>(
         str,
-        std::move(comments_before),
         allow_trailing_comma,
         ignore_comments,
         float_keep_precision,
         depth,
-        context
+        context,
+        std::allocator<std::byte>{}
     );
 }
 

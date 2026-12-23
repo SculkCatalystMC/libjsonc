@@ -48,12 +48,15 @@ bool fail_allocation_during(void (*operation)(void*), void* context);
 namespace {
 
 static_assert(std::is_nothrow_default_constructible_v<sculk::jsonc::json>);
-static_assert(std::is_nothrow_default_constructible_v<sculk::jsonc::jsonc>);
+static_assert(std::is_nothrow_default_constructible_v<sculk::jsonc::sorted_jsonc>);
 static_assert(std::is_nothrow_default_constructible_v<sculk::jsonc::ordered_json>);
 static_assert(std::is_nothrow_default_constructible_v<sculk::jsonc::ordered_jsonc>);
-static_assert(std::is_same_v<sculk::jsonc::jsonc, sculk::jsonc::sorted_flat_jsonc>);
-static_assert(std::is_same_v<sculk::jsonc::ordered_jsonc, sculk::jsonc::ordered_hash_jsonc>);
-static_assert(!std::is_same_v<sculk::jsonc::sorted_flat_jsonc, sculk::jsonc::sorted_node_jsonc>);
+static_assert(std::is_same_v<sculk::jsonc::json, sculk::jsonc::ordered_json>);
+static_assert(std::is_same_v<sculk::jsonc::jsonc, sculk::jsonc::ordered_jsonc>);
+static_assert(std::is_same_v<sculk::jsonc::ordered_jsonc, sculk::jsonc::basic_ordered_jsonc<>>);
+static_assert(std::is_same_v<sculk::jsonc::pmr::ordered_jsonc, sculk::jsonc::basic_ordered_jsonc<sculk::jsonc::pmr::allocator_type>>);
+static_assert(std::is_same_v<sculk::jsonc::pmr::sorted_jsonc, sculk::jsonc::basic_sorted_jsonc<sculk::jsonc::pmr::allocator_type>>);
+static_assert(!std::is_same_v<sculk::jsonc::sorted_jsonc, sculk::jsonc::ordered_jsonc>);
 static_assert(!std::is_constructible_v<sculk::jsonc::detail::basic_big_integer, std::string_view>);
 static_assert(!std::is_constructible_v<sculk::jsonc::detail::basic_high_precision_float, std::string_view>);
 static_assert(noexcept(std::declval<const sculk::jsonc::json&>().is_valueless()));
@@ -91,8 +94,8 @@ static_assert(std::is_same_v<decltype(std::declval<const sculk::jsonc::json::arr
 struct potentially_throwing_move {
     potentially_throwing_move(potentially_throwing_move&&) noexcept(false) {}
 };
-static_assert(!noexcept(sculk::jsonc::detail::make_result(std::declval<potentially_throwing_move>())));
-static_assert(noexcept(sculk::jsonc::detail::make_result(std::declval<potentially_throwing_move&>())));
+static_assert(!noexcept(sculk::jsonc::detail::make_result(std::declval<potentially_throwing_move>(), std::allocator<std::byte>{})));
+static_assert(noexcept(sculk::jsonc::detail::make_result(std::declval<potentially_throwing_move&>(), std::allocator<std::byte>{})));
 #ifndef JSONC_EXPECTED_NO_DETAIL_INFO
 static_assert(std::is_same_v<decltype(std::declval<const sculk::jsonc::generic_error_info&>().category()), sculk::jsonc::error_type>);
 static_assert(std::is_same_v<decltype(std::declval<const sculk::jsonc::generic_error_info&>().message()), const std::string&>);
@@ -439,7 +442,7 @@ int check_float_conversion_path() {
 #endif
 
 int check_allocation_exceptions() {
-    using sculk::jsonc::jsonc;
+    using jsonc = sculk::jsonc::sorted_jsonc;
     using sculk::jsonc::ordered_jsonc;
     using sculk::jsonc::value_type;
     using sculk::jsonc::detail::basic_big_integer;
@@ -465,7 +468,10 @@ int check_allocation_exceptions() {
     failures += check_allocation_failure([&] { (void)jsonc::from_any_int(text); }, "integer parsing must propagate bad_alloc");
     failures += check_allocation_failure([&] { (void)jsonc::from_any_float(float_text); }, "float parsing must propagate bad_alloc");
     failures += check_allocation_failure([&] { (void)jsonc::from_any_number(text); }, "number parsing must propagate bad_alloc");
-    failures += check_allocation_failure([&] { (void)sculk::jsonc::detail::split_comments(text); }, "comment splitting must propagate bad_alloc");
+    failures += check_allocation_failure(
+        [&] { (void)jsonc::parse_full("/* a comment long enough to require allocated storage */ null"); },
+        "comment parsing must propagate bad_alloc"
+    );
     failures += check_allocation_failure([&] { (void)jsonc(source); }, "cross-configuration copy must propagate bad_alloc");
     failures += check_allocation_failure([&] { destination = source; }, "cross-configuration copy assignment must propagate bad_alloc");
     failures += check_allocation_failure([&] { (void)jsonc(std::move(source)); }, "cross-configuration move must propagate bad_alloc");
@@ -511,7 +517,7 @@ int check_jsonc(const sculk::jsonc::ordered_jsonc& value) {
 }
 
 int check_order_conversion() {
-    using sculk::jsonc::jsonc;
+    using jsonc = sculk::jsonc::sorted_jsonc;
     using sculk::jsonc::ordered_jsonc;
     ordered_jsonc::object_type object;
     member_or_insert(object, "key") = ordered_jsonc::array({1, 2});
@@ -527,22 +533,7 @@ int check_order_conversion() {
     move_source = source;
     jsonc move_assigned;
     move_assigned = std::move(move_source);
-    sculk::jsonc::sorted_node_jsonc node(source);
-    sculk::jsonc::sorted_node_jsonc node_from_flat(copied);
-    jsonc                           flat_from_node(node_from_flat);
-    node_from_flat                                   = copied;
-    jsonc                           flat_move_source = copied;
-    sculk::jsonc::sorted_node_jsonc node_moved(std::move(flat_move_source));
-    flat_move_source = copied;
-    sculk::jsonc::sorted_node_jsonc node_move_assigned;
-    node_move_assigned     = std::move(flat_move_source);
-    flat_from_node         = node;
-    auto  node_move_source = node;
-    jsonc flat_moved(std::move(node_move_source));
-    node_move_source = node;
-    jsonc flat_move_assigned;
-    flat_move_assigned = std::move(node_move_source);
-    int failures       = 0;
+    int failures  = 0;
     for (const auto* value : {&copied, &converted, &assigned, &moved, &move_assigned}) {
         const auto text  = dump_text(*value, -1, false, false);
         failures        += check(
@@ -550,22 +541,40 @@ int check_order_conversion() {
             "ordering conversion must preserve values and key comments"
         );
     }
-    for (const auto* value : {&node, &node_from_flat, &node_moved, &node_move_assigned}) {
-        const auto text  = dump_text(*value, -1, false, false);
-        failures        += check(
-            text.find("before key") != std::string::npos && text.find("after key") != std::string::npos && text.find("[1,2]") != std::string::npos,
-            "node conversion must preserve values and key comments"
-        );
-    }
-    for (const auto* value : {&flat_from_node, &flat_moved, &flat_move_assigned}) {
-        failures +=
-            check(dump_text(*value, -1, false, false).find("[1,2]") != std::string::npos, "node to flat conversion must preserve nested values");
-    }
     return failures;
 }
 
-int check_node_iterator_stability() {
-    using json = sculk::jsonc::sorted_node_jsonc;
+int check_jsonc_default_order() {
+    constexpr std::string_view input   = R"({"z":1,/* keep */"a":2})";
+    const auto                 ordered = parse_test_value<sculk::jsonc::jsonc>(input);
+    const auto                 sorted  = parse_test_value<sculk::jsonc::sorted_jsonc>(input);
+    if (!ordered || !sorted) { return check(false, "both JSONC orderings must parse comments"); }
+    const auto ordered_text = dump_text(*ordered, -1, false, false);
+    const auto sorted_text  = dump_text(*sorted, -1, false, false);
+    int        failures     = check(
+        ordered->contains("z") && ordered->contains("a") && ordered_text.find("\"z\"") < ordered_text.find("\"a\"")
+            && ordered_text.find("keep") != std::string::npos,
+        "default JSONC must preserve insertion order and comments"
+    );
+    failures += check(
+        sorted->contains("z") && sorted->contains("a") && sorted_text.find("\"a\"") < sorted_text.find("\"z\"")
+            && sorted_text.find("keep") != std::string::npos,
+        "sorted JSONC must sort keys and preserve comments"
+    );
+    return failures;
+}
+
+int check_json_default_order() {
+    constexpr std::string_view input   = R"({"z":1,"a":2})";
+    const auto                 ordered = parse_test_value<sculk::jsonc::json>(input);
+    const auto                 sorted  = parse_test_value<sculk::jsonc::sorted_json>(input);
+    if (!ordered || !sorted) { return check(false, "both JSON orderings must parse"); }
+    return check(dump_text(*ordered, -1) == input, "default JSON must preserve insertion order")
+         + check(dump_text(*sorted, -1) == R"({"a":2,"z":1})", "sorted JSON must sort keys");
+}
+
+int check_sorted_iterator_stability() {
+    using json = sculk::jsonc::sorted_jsonc;
     json::object_type object;
     member_or_insert(object, "b") = 2;
     member_or_insert(object, "d") = 4;
@@ -574,10 +583,11 @@ int check_node_iterator_stability() {
     auto* value                   = &it->second;
     member_or_insert(object, "a") = 1;
     member_or_insert(object, "c") = 3;
-    int failures = check(it->first == "b" && &it->second == value && &entry.second == value, "node insertion must preserve iterators and references");
+    int failures =
+        check(it->first == "b" && &it->second == value && &entry.second == value, "sorted insertion must preserve iterators and references");
     object.erase("d");
-    failures += check(it->first == "b" && &it->second == value, "erasing another node must preserve iterators and references");
-    failures += check(object.key_index(0) == "a" && object.key_index(2) == "c", "node keys must be sorted");
+    failures += check(it->first == "b" && &it->second == value, "erasing another entry must preserve iterators and references");
+    failures += check(object.key_index(0) == "a" && object.key_index(2) == "c", "sorted keys must be sorted");
     return failures;
 }
 
@@ -635,11 +645,11 @@ int check_parse_depth() {
     failures += check(sculk::jsonc::set_max_parse_depth(1), "depth limit must be adjustable after a snapshot");
 #ifdef JSONC_NO_EXCEPTION
     failures += check(
-        sculk::jsonc::detail::parse_basic_jsonc<true, true, false>(snapshot_input, false, false, true, 0, {snapshot_input, snapshot}).has_value(),
+        sculk::jsonc::detail::parse_basic_jsonc<true, true>(snapshot_input, false, false, true, 0, {snapshot_input, snapshot}).has_value(),
         "parser must use its captured depth limit"
     );
 #else
-    (void)sculk::jsonc::detail::parse_basic_jsonc<true, true, false>(snapshot_input, false, false, true, 0, {snapshot_input, snapshot});
+    (void)sculk::jsonc::detail::parse_basic_jsonc<true, true>(snapshot_input, false, false, true, 0, {snapshot_input, snapshot});
 #endif
     failures += check(!Json::validate("[{}]"), "subsequent parses must use the changed limit");
     failures += check(sculk::jsonc::set_max_parse_depth(original_limit), "original depth limit must be restorable");
@@ -1738,10 +1748,14 @@ int main(int argc, char** argv) {
             trigger_abort<sculk::jsonc::ordered_json>(error);
         } else if (value_type == "json") {
             trigger_abort<sculk::jsonc::json>(error);
+        } else if (value_type == "sorted_json") {
+            trigger_abort<sculk::jsonc::sorted_json>(error);
         } else if (value_type == "ordered_jsonc") {
             trigger_abort<sculk::jsonc::ordered_jsonc>(error);
         } else if (value_type == "jsonc") {
             trigger_abort<sculk::jsonc::jsonc>(error);
+        } else if (value_type == "sorted_jsonc") {
+            trigger_abort<sculk::jsonc::sorted_jsonc>(error);
         }
         return 1;
     }
@@ -1862,89 +1876,65 @@ int main(int argc, char** argv) {
         "invalid floating-point text must not create a high-precision representation"
     );
     failures += check_objects<sculk::jsonc::ordered_json>(true);
-    failures += check_objects<sculk::jsonc::json>(false);
+    failures += check_objects<sculk::jsonc::sorted_json>(false);
     failures += check_objects<sculk::jsonc::ordered_jsonc>(true);
-    failures += check_objects<sculk::jsonc::jsonc>(false);
-    failures += check_objects<sculk::jsonc::sorted_node_json>(false);
-    failures += check_objects<sculk::jsonc::sorted_node_jsonc>(false);
+    failures += check_objects<sculk::jsonc::sorted_jsonc>(false);
     failures += check_order_conversion();
-    failures += check_node_iterator_stability();
-    failures += check_merge_operations<sculk::jsonc::sorted_node_json>();
-    failures += check_merge_operations<sculk::jsonc::sorted_node_jsonc>();
-    failures += check_parse_depth<sculk::jsonc::sorted_node_json>();
-    failures += check_parse_depth<sculk::jsonc::sorted_node_jsonc>();
-    failures += check_parse_validation<sculk::jsonc::sorted_node_json>();
-    failures += check_parse_validation<sculk::jsonc::sorted_node_jsonc>();
-    failures += check_parse_diagnostics<sculk::jsonc::sorted_node_json>();
-    failures += check_parse_diagnostics<sculk::jsonc::sorted_node_jsonc>();
-    failures += check_value_diagnostics<sculk::jsonc::sorted_node_json>();
-    failures += check_value_diagnostics<sculk::jsonc::sorted_node_jsonc>();
-    failures += check_error_paths<sculk::jsonc::sorted_node_json>();
-    failures += check_error_paths<sculk::jsonc::sorted_node_jsonc>();
-    failures += check_serialization_errors<sculk::jsonc::sorted_node_json>();
-    failures += check_serialization_errors<sculk::jsonc::sorted_node_jsonc>();
-    failures += check_nested_comment_serialization<sculk::jsonc::sorted_node_jsonc>();
-    failures += check_comment_serialization_safety<sculk::jsonc::sorted_node_jsonc>();
-    failures += check_block_comment_roundtrip<sculk::jsonc::sorted_node_jsonc>();
-    failures += check_empty_comment_lines<sculk::jsonc::sorted_node_jsonc>();
-    failures += check_scientific_number_parsing<sculk::jsonc::sorted_node_json>();
-    failures += check_scientific_number_parsing<sculk::jsonc::sorted_node_jsonc>();
-    failures += check_float_precision<sculk::jsonc::sorted_node_json>();
-    failures += check_float_precision<sculk::jsonc::sorted_node_jsonc>();
-    failures += check_string_escaping<sculk::jsonc::sorted_node_json>();
-    failures += check_string_escaping<sculk::jsonc::sorted_node_jsonc>();
+    failures += check_json_default_order();
+    failures += check_jsonc_default_order();
+    failures += check_sorted_iterator_stability();
     failures += check_merge_operations<sculk::jsonc::ordered_json>();
-    failures += check_merge_operations<sculk::jsonc::json>();
+    failures += check_merge_operations<sculk::jsonc::sorted_json>();
     failures += check_merge_operations<sculk::jsonc::ordered_jsonc>();
-    failures += check_merge_operations<sculk::jsonc::jsonc>();
+    failures += check_merge_operations<sculk::jsonc::sorted_jsonc>();
 #ifndef JSONC_NO_EXCEPTION
     failures += check_allocation_exceptions();
 #endif
     failures += check_parse_depth<sculk::jsonc::ordered_json>();
-    failures += check_parse_depth<sculk::jsonc::json>();
+    failures += check_parse_depth<sculk::jsonc::sorted_json>();
     failures += check_parse_depth<sculk::jsonc::ordered_jsonc>();
-    failures += check_parse_depth<sculk::jsonc::jsonc>();
+    failures += check_parse_depth<sculk::jsonc::sorted_jsonc>();
     failures += check_parse_validation<sculk::jsonc::ordered_json>();
-    failures += check_parse_validation<sculk::jsonc::json>();
+    failures += check_parse_validation<sculk::jsonc::sorted_json>();
     failures += check_parse_validation<sculk::jsonc::ordered_jsonc>();
-    failures += check_parse_validation<sculk::jsonc::jsonc>();
+    failures += check_parse_validation<sculk::jsonc::sorted_jsonc>();
     failures += check_parse_diagnostics<sculk::jsonc::ordered_json>();
-    failures += check_parse_diagnostics<sculk::jsonc::json>();
+    failures += check_parse_diagnostics<sculk::jsonc::sorted_json>();
     failures += check_parse_diagnostics<sculk::jsonc::ordered_jsonc>();
-    failures += check_parse_diagnostics<sculk::jsonc::jsonc>();
+    failures += check_parse_diagnostics<sculk::jsonc::sorted_jsonc>();
     failures += check_value_diagnostics<sculk::jsonc::ordered_json>();
-    failures += check_value_diagnostics<sculk::jsonc::json>();
+    failures += check_value_diagnostics<sculk::jsonc::sorted_json>();
     failures += check_value_diagnostics<sculk::jsonc::ordered_jsonc>();
-    failures += check_value_diagnostics<sculk::jsonc::jsonc>();
+    failures += check_value_diagnostics<sculk::jsonc::sorted_jsonc>();
     failures += check_diagnostic([] { return sculk::jsonc::json::parse("/* comment */1"); }, {"byte offset 0", "comments are not allowed"});
     failures += check_error_paths<sculk::jsonc::ordered_json>();
-    failures += check_error_paths<sculk::jsonc::json>();
+    failures += check_error_paths<sculk::jsonc::sorted_json>();
     failures += check_error_paths<sculk::jsonc::ordered_jsonc>();
-    failures += check_error_paths<sculk::jsonc::jsonc>();
+    failures += check_error_paths<sculk::jsonc::sorted_jsonc>();
     failures += check_serialization_errors<sculk::jsonc::ordered_json>();
-    failures += check_serialization_errors<sculk::jsonc::json>();
+    failures += check_serialization_errors<sculk::jsonc::sorted_json>();
     failures += check_serialization_errors<sculk::jsonc::ordered_jsonc>();
-    failures += check_serialization_errors<sculk::jsonc::jsonc>();
+    failures += check_serialization_errors<sculk::jsonc::sorted_jsonc>();
     failures += check_nested_comment_serialization<sculk::jsonc::ordered_jsonc>();
-    failures += check_nested_comment_serialization<sculk::jsonc::jsonc>();
+    failures += check_nested_comment_serialization<sculk::jsonc::sorted_jsonc>();
     failures += check_comment_serialization_safety<sculk::jsonc::ordered_jsonc>();
-    failures += check_comment_serialization_safety<sculk::jsonc::jsonc>();
+    failures += check_comment_serialization_safety<sculk::jsonc::sorted_jsonc>();
     failures += check_block_comment_roundtrip<sculk::jsonc::ordered_jsonc>();
-    failures += check_block_comment_roundtrip<sculk::jsonc::jsonc>();
+    failures += check_block_comment_roundtrip<sculk::jsonc::sorted_jsonc>();
     failures += check_empty_comment_lines<sculk::jsonc::ordered_jsonc>();
-    failures += check_empty_comment_lines<sculk::jsonc::jsonc>();
+    failures += check_empty_comment_lines<sculk::jsonc::sorted_jsonc>();
     failures += check_scientific_number_parsing<sculk::jsonc::ordered_json>();
-    failures += check_scientific_number_parsing<sculk::jsonc::json>();
+    failures += check_scientific_number_parsing<sculk::jsonc::sorted_json>();
     failures += check_scientific_number_parsing<sculk::jsonc::ordered_jsonc>();
-    failures += check_scientific_number_parsing<sculk::jsonc::jsonc>();
+    failures += check_scientific_number_parsing<sculk::jsonc::sorted_jsonc>();
     failures += check_float_precision<sculk::jsonc::ordered_json>();
-    failures += check_float_precision<sculk::jsonc::json>();
+    failures += check_float_precision<sculk::jsonc::sorted_json>();
     failures += check_float_precision<sculk::jsonc::ordered_jsonc>();
-    failures += check_float_precision<sculk::jsonc::jsonc>();
+    failures += check_float_precision<sculk::jsonc::sorted_jsonc>();
     failures += check_string_escaping<sculk::jsonc::ordered_json>();
-    failures += check_string_escaping<sculk::jsonc::json>();
+    failures += check_string_escaping<sculk::jsonc::sorted_json>();
     failures += check_string_escaping<sculk::jsonc::ordered_jsonc>();
-    failures += check_string_escaping<sculk::jsonc::jsonc>();
+    failures += check_string_escaping<sculk::jsonc::sorted_jsonc>();
     json::object_type object;
     member_or_insert(object, "first")   = 1;
     member_or_insert(object, "second")  = 2;

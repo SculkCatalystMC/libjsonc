@@ -14,13 +14,11 @@ if(NOT result STREQUAL "0")
 endif()
 
 set(package_command
-	"${CMAKE_COMMAND}" "-DJSONC_LIBRARY=builtin" "-DJSONC_TSL_LIBRARY=tsl" "-DJSONC_READELF=${JSONC_TEST_DIR}/readelf"
+	"${CMAKE_COMMAND}" "-DJSONC_LIBRARY=library" "-DJSONC_READELF=${JSONC_TEST_DIR}/readelf"
 	"-DJSONC_PACKAGE_DIR=${JSONC_TEST_DIR}" "-DJSONC_ARTIFACTS_DIR=${JSONC_TEST_DIR}/artifacts"
 	"-DJSONC_ARCH=x86_64" -P "${JSONC_SOURCE_DIR}/cmake/package-linux.cmake")
-file(WRITE "${JSONC_TEST_DIR}/builtin.dynamic" " (NEEDED) Shared library: [libc.so.6]\n")
-file(WRITE "${JSONC_TEST_DIR}/tsl.dynamic" " (NEEDED) Shared library: [libc.so.6]\n")
-file(WRITE "${JSONC_TEST_DIR}/builtin.symbols" " UND first@GLIBC_2.9\n")
-file(WRITE "${JSONC_TEST_DIR}/tsl.symbols" " UND second@GLIBC_2.10\n")
+file(WRITE "${JSONC_TEST_DIR}/library.dynamic" " (NEEDED) Shared library: [libc.so.6]\n")
+file(WRITE "${JSONC_TEST_DIR}/library.symbols" " UND first@GLIBC_2.9\n UND second@GLIBC_2.10\n")
 file(REMOVE "${JSONC_TEST_DIR}/artifacts/libjsonc-linux-gnu-x86_64-glibc-2.10.zip")
 execute_process(COMMAND ${package_command} RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
 
@@ -28,22 +26,22 @@ if(NOT result STREQUAL "0" OR NOT EXISTS "${JSONC_TEST_DIR}/artifacts/libjsonc-l
 	message(FATAL_ERROR "Package version test failed: ${output}${error}")
 endif()
 
-file(APPEND "${JSONC_TEST_DIR}/tsl.dynamic" " (NEEDED) Shared library: [libstdc++.so.6]\n")
+file(APPEND "${JSONC_TEST_DIR}/library.dynamic" " (NEEDED) Shared library: [libstdc++.so.6]\n")
 execute_process(COMMAND ${package_command} RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
 
 if(result STREQUAL "0" OR NOT error MATCHES "Unexpected Linux shared library dependency")
 	message(FATAL_ERROR "Unexpected dependency was not rejected: ${output}${error}")
 endif()
 
-file(WRITE "${JSONC_TEST_DIR}/tsl.dynamic" " (NEEDED) Shared library: [libc.so.6]\n")
-file(WRITE "${JSONC_TEST_DIR}/tsl.symbols" " UND private@GLIBC_PRIVATE\n")
+file(WRITE "${JSONC_TEST_DIR}/library.dynamic" " (NEEDED) Shared library: [libc.so.6]\n")
+file(WRITE "${JSONC_TEST_DIR}/library.symbols" " UND private@GLIBC_PRIVATE\n")
 execute_process(COMMAND ${package_command} RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
 
 if(result STREQUAL "0" OR NOT error MATCHES "private glibc symbol")
 	message(FATAL_ERROR "Private glibc symbol was not rejected: ${output}${error}")
 endif()
 
-file(WRITE "${JSONC_TEST_DIR}/tsl.symbols" " UND unversioned\n")
+file(WRITE "${JSONC_TEST_DIR}/library.symbols" " UND unversioned\n")
 execute_process(COMMAND ${package_command} RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
 
 if(result STREQUAL "0" OR NOT error MATCHES "No versioned glibc imports")

@@ -41,7 +41,7 @@ int failures = 0;
 struct range_only {
     std::vector<json> values;
     template <typename Iterator>
-    range_only(Iterator first, Iterator last) : values(first, last) {}
+    range_only(Iterator first, Iterator last) : values(std::move(first), std::move(last)) {}
     auto begin() { return values.begin(); }
     auto end() { return values.end(); }
 };
@@ -101,6 +101,11 @@ void trigger_numeric_abort(std::string_view probe) {
     if (probe == "negative-unsigned") { (void)json(-0.5).get<unsigned>(); }
     if (probe == "nonfinite-bool") { (void)json(std::numeric_limits<long double>::infinity()).get<bool>(); }
     if (probe == "text-overflow") { (void)decimal("18446744073709551616.0").get<unsigned long long>(); }
+    if (probe == "null-string") { (void)json(static_cast<const char*>(nullptr)); }
+    if (probe == "null-string-assignment") {
+        json value;
+        value = static_cast<const char*>(nullptr);
+    }
     if (probe == "implicit-overflow") {
         unsigned result = json(-0.5);
         (void)result;
@@ -111,11 +116,19 @@ void trigger_numeric_abort(std::string_view probe) {
 }
 
 int check_numeric_conversions() {
-    const json                       source     = json::object({
+    const char* text_pointer = "text";
+    const json  literal("text");
+    const json  pointer(text_pointer);
+    const json  null_value(nullptr);
+    check(literal.is_string() && pointer.is_string() && null_value.is_null(), "string pointers and nullptr construct the correct types");
+    check(get<json::string_type>(literal) == "text" && get<json::string_type>(pointer) == "text", "string pointer construction preserves text");
+    const json source = json::object({
         {"first", json::array({1, 2})}
     });
-    const sculk::jsonc::ordered_json converted  = source;
-    const json                       round_trip = converted;
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): materialize the cross-configuration conversion under test.
+    const sculk::jsonc::ordered_json converted = source;
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): materialize the conversion back to the original configuration.
+    const json round_trip = converted;
     check(round_trip == source, "implicit conversion between JSON configurations");
     const auto explicit_conversion = source.operator sculk::jsonc::ordered_json();
     check(json(explicit_conversion) == source, "explicit JSON configuration conversion operator");

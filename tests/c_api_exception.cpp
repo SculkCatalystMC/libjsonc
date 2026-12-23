@@ -18,6 +18,13 @@ enum class allocation_failure { none, bad_alloc, unexpected };
 allocation_failure failure = allocation_failure::none;
 
 struct unexpected_exception : std::exception {};
+
+void* JSONC_CALL test_allocate(std::size_t size) {
+    if (failure == allocation_failure::bad_alloc) { return nullptr; }
+    if (failure == allocation_failure::unexpected) { throw unexpected_exception(); }
+    return std::malloc(size);
+}
+void JSONC_CALL test_deallocate(void* pointer) { std::free(pointer); }
 } // namespace
 
 void* operator new(std::size_t size) {
@@ -134,6 +141,7 @@ int main() {
     const bool diagnostic_initialized = last_error_empty();
     failure                           = allocation_failure::none;
     int failures                      = check(diagnostic_initialized, "diagnostic initialization must not allocate");
+    failures += check(jsonc_set_allocator(test_allocate, test_deallocate) == JSONC_STATUS_OK, "allocator initialization must succeed");
 #ifdef _MSC_VER
     {
         sculk::jsonc::ordered_jsonc value(42);
