@@ -84,6 +84,33 @@ foreach(component IN LISTS JSONC_TEST_COMPONENTS)
 	endif()
 endforeach()
 
+if(JSONC_TEST_MODULES AND JSONC_TEST_GENERATOR MATCHES "Ninja")
+	set(consumer_dir "${test_dir}/modules")
+	execute_process(COMMAND ${configure_command}
+		-S "${JSONC_SOURCE_DIR}/tests/module_package_consumer" -B "${consumer_dir}"
+		"-DJSONC_TEST_SOURCE=${JSONC_SOURCE_DIR}/tests/module_import.cpp"
+		"-DCMAKE_EXPERIMENTAL_CXX_IMPORT_STD=${JSONC_TEST_IMPORT_STD_GATE}"
+		RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
+
+	if(NOT result STREQUAL "0")
+		message(FATAL_ERROR "Module package configuration failed: ${output}${error}")
+	endif()
+
+	execute_process(COMMAND "${CMAKE_COMMAND}" --build "${consumer_dir}" --config "${JSONC_TEST_CONFIG}"
+		RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
+
+	if(NOT result STREQUAL "0")
+		message(FATAL_ERROR "Module package build failed: ${output}${error}")
+	endif()
+
+	execute_process(COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${consumer_dir}" -C "${JSONC_TEST_CONFIG}" --output-on-failure
+		RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
+
+	if(NOT result STREQUAL "0")
+		message(FATAL_ERROR "Module package execution failed: ${output}${error}")
+	endif()
+endif()
+
 if(JSONC_TEST_ALL_VARIANTS)
 	execute_process(COMMAND ${configure_command}
 		-S "${JSONC_SOURCE_DIR}/tests/package_consumer" -B "${test_dir}/default-find"

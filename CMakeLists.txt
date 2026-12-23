@@ -31,16 +31,13 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_compile_options(
 	$<$<COMPILE_LANG_AND_ID:C,MSVC>:/w14365>
 	$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/w14365>
-	$<$<AND:$<COMPILE_LANG_AND_ID:C,Clang>,$<BOOL:${MSVC}>>:/clang:-Wsign-conversion>
-	$<$<AND:$<COMPILE_LANG_AND_ID:CXX,Clang>,$<BOOL:${MSVC}>>:/clang:-Wsign-conversion>
-	$<$<AND:$<COMPILE_LANG_AND_ID:C,Clang>,$<NOT:$<BOOL:${MSVC}>>>:-Wsign-conversion>
-	$<$<AND:$<COMPILE_LANG_AND_ID:CXX,Clang>,$<NOT:$<BOOL:${MSVC}>>>:-Wsign-conversion>
-	$<$<COMPILE_LANG_AND_ID:C,AppleClang,GNU>:-Wsign-conversion>
-	$<$<COMPILE_LANG_AND_ID:CXX,AppleClang,GNU>:-Wsign-conversion>
+	$<$<COMPILE_LANG_AND_ID:C,Clang,AppleClang,GNU>:-Wsign-conversion>
+	$<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang,GNU>:-Wsign-conversion>
 )
 
 option(JSONC_BUILD_C_API "Build the compiled C API library" OFF)
 option(JSONC_BUILD_SHARED_LIBRARY "Build the C API as a shared library" OFF)
+option(JSONC_BUILD_MODULES "Build the C++ named module interface" OFF)
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
 	set(jsonc_all_variants_default ON)
@@ -92,12 +89,36 @@ target_compile_definitions(libjsonc_libjsonc INTERFACE
 	$<$<BOOL:${JSONC_USE_EXPECTED}>:JSONC_USE_EXPECTED>)
 target_compile_features(libjsonc_libjsonc INTERFACE cxx_std_23)
 
+if(JSONC_BUILD_MODULES)
+	if(CMAKE_VERSION VERSION_LESS 3.28)
+		message(FATAL_ERROR "JSONC_BUILD_MODULES requires CMake 3.28 or newer")
+	endif()
+
+	if(NOT CMAKE_GENERATOR MATCHES "Ninja|Visual Studio")
+		message(FATAL_ERROR "JSONC_BUILD_MODULES requires a Ninja or Visual Studio generator")
+	endif()
+
+	add_library(libjsonc_modules STATIC)
+	add_library(libjsonc::modules ALIAS libjsonc_modules)
+	set_target_properties(libjsonc_modules PROPERTIES EXPORT_NAME modules)
+	target_sources(libjsonc_modules
+		PUBLIC
+		FILE_SET CXX_MODULES
+		FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/libjsonc.cppm")
+	target_link_libraries(libjsonc_modules PUBLIC libjsonc::libjsonc)
+	target_compile_features(libjsonc_modules PUBLIC cxx_std_23)
+
+	if(NOT JSONC_NO_EXCEPTION AND NOT JSONC_USE_EXPECTED)
+		target_compile_options(libjsonc_modules PUBLIC "$<$<CXX_COMPILER_ID:MSVC>:/EHsc>")
+	endif()
+endif()
+
 if(NOT JSONC_MAX_PARSE_DEPTH STREQUAL "")
 	target_compile_definitions(libjsonc_libjsonc INTERFACE JSONC_MAX_PARSE_DEPTH=${JSONC_MAX_PARSE_DEPTH})
 endif()
 
 file(GLOB_RECURSE JSONC_SOURCES CONFIGURE_DEPENDS
-	"${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/src/capi/*.cpp"
 )
 
 include(CheckIPOSupported)
@@ -304,13 +325,24 @@ set(jsonc_available_components ${jsonc_cpp_components} ${jsonc_capi_components})
 set(jsonc_config_install_dir "${CMAKE_INSTALL_LIBDIR}/cmake/libjsonc")
 
 foreach(jsonc_component IN LISTS jsonc_available_components)
-	install(TARGETS libjsonc_${jsonc_component}
-		EXPORT libjsonc_${jsonc_component}Targets
-		ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
-		LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
-		RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
-	install(EXPORT libjsonc_${jsonc_component}Targets
-		NAMESPACE libjsonc:: DESTINATION "${jsonc_config_install_dir}")
+	if(jsonc_component STREQUAL "libjsonc" AND JSONC_BUILD_MODULES)
+		install(TARGETS libjsonc_${jsonc_component} libjsonc_modules
+			EXPORT libjsonc_${jsonc_component}Targets
+			ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+			LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+			RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+			FILE_SET CXX_MODULES DESTINATION "${CMAKE_INSTALL_DATADIR}/libjsonc/modules")
+		install(EXPORT libjsonc_${jsonc_component}Targets
+			NAMESPACE libjsonc:: DESTINATION "${jsonc_config_install_dir}")
+	else()
+		install(TARGETS libjsonc_${jsonc_component}
+			EXPORT libjsonc_${jsonc_component}Targets
+			ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+			LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+			RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+		install(EXPORT libjsonc_${jsonc_component}Targets
+			NAMESPACE libjsonc:: DESTINATION "${jsonc_config_install_dir}")
+	endif()
 endforeach()
 
 configure_package_config_file(
@@ -354,6 +386,8 @@ if(JSONC_ENABLE_TEST)
 		"-DJSONC_TEST_PREFIX_PATH=${CMAKE_PREFIX_PATH}"
 		"-DJSONC_TEST_COMPONENTS=${jsonc_available_components}"
 		"-DJSONC_TEST_ALL_VARIANTS=${JSONC_BUILD_ALL_VARIANTS}"
+		"-DJSONC_TEST_MODULES=${JSONC_BUILD_MODULES}"
+		"-DJSONC_TEST_IMPORT_STD_GATE=${CMAKE_EXPERIMENTAL_CXX_IMPORT_STD}"
 		"-DJSONC_TEST_BINDIR=${CMAKE_INSTALL_BINDIR}"
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/install_package.cmake")
 	file(GLOB_RECURSE JSONC_TEST_SOURCES CONFIGURE_DEPENDS
@@ -366,6 +400,40 @@ if(JSONC_ENABLE_TEST)
 	)
 	target_link_libraries(libjsonc_example PRIVATE libjsonc::libjsonc)
 	target_compile_definitions(libjsonc_example PRIVATE JSONC_USE_EXPECTED)
+
+	if(JSONC_BUILD_MODULES)
+		if(NOT CMAKE_GENERATOR MATCHES "Ninja")
+			message(FATAL_ERROR "The module import test requires a Ninja generator for import std")
+		endif()
+
+		if(CMAKE_VERSION VERSION_LESS 3.30)
+			message(FATAL_ERROR "The module import test requires CMake 3.30 or newer for import std")
+		endif()
+
+		if(CMAKE_VERSION VERSION_LESS 4.5 AND NOT "23" IN_LIST CMAKE_CXX_COMPILER_IMPORT_STD)
+			message(FATAL_ERROR "The module import test requires import std support enabled before project() and a compatible compiler and standard library")
+		endif()
+
+		if(MSVC)
+			# The generated std module must use the same exception mode as its importer.
+			add_compile_options("$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,__cmake_cxx_std_23>:/EHsc>")
+			target_compile_options(libjsonc_modules PRIVATE /EHsc)
+		endif()
+
+		add_executable(libjsonc_module_test tests/module_import.cpp)
+		target_link_libraries(libjsonc_module_test PRIVATE libjsonc::modules)
+		set_property(TARGET libjsonc_module_test PROPERTY CXX_SCAN_FOR_MODULES ON)
+
+		if(CMAKE_VERSION VERSION_LESS 4.5)
+			set_property(TARGET libjsonc_module_test PROPERTY CXX_MODULE_STD ON)
+		endif()
+
+		if(MSVC)
+			target_compile_options(libjsonc_module_test PRIVATE /EHsc)
+		endif()
+
+		add_test(NAME libjsonc_module_import COMMAND libjsonc_module_test)
+	endif()
 
 	if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
 		# GCC reports the historical GCC 4.4 long double union ABI change for the expected-mode test.

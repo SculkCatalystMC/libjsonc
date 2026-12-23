@@ -1,7 +1,7 @@
 // Copyright © 2026 SculkCatalystMC. All rights reserved.
 // SPDX-License-Identifier: MPL-2.0
 
-#include "../src/c_allocator.hpp"
+#include "../src/capi/c_allocator.hpp"
 #include <sculk/cjsonc/libjsonc.h>
 
 #include <array>

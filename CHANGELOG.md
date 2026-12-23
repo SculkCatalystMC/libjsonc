@@ -16,6 +16,7 @@
 
 ### Improvements
 
+- Add an optional C++ named module target for `import sculk.jsonc`.
 - Construct JSON strings from NUL-terminated character pointers instead of converting them to booleans; reject null string pointers.
 - Optimize ordered-object hashing, collision handling, rehashing, copying, and last-element removal.
 - Support stateful C++ allocators throughout value trees, parsing, serialization, and detailed expected errors, with PMR aliases.

@@ -68,6 +68,51 @@ jobs:
         run: cmake --build build-main --config Release
       - name: Test library
         run: ctest --test-dir build-main -C Release --output-on-failure
+      - name: Test C++ module imports on Windows
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install --target "$env:RUNNER_TEMP\libjsonc-cmake-4.3.1" cmake==4.3.1
+          $cmakeBin = "$env:RUNNER_TEMP\libjsonc-cmake-4.3.1\cmake\data\bin"
+          & "$cmakeBin\cmake.exe" -S . -B build-modules -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_EXPERIMENTAL_CXX_IMPORT_STD=451f2fe2-a8a2-47c3-bc32-94786d8fc91b -DJSONC_BUILD_MODULES=ON -DJSONC_BUILD_ALL_VARIANTS=OFF -DJSONC_ENABLE_TEST=ON
+          & "$cmakeBin\cmake.exe" --build build-modules --target libjsonc_module_test
+          & "$cmakeBin\ctest.exe" --test-dir build-modules --output-on-failure -R "^libjsonc_(module_import|install_package)$"
+      - name: Test C++ module imports on Linux
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          docker run --rm --volume "$GITHUB_WORKSPACE:/workspace" --workdir /workspace ubuntu:26.04 bash -euo pipefail -c '
+            apt-get update
+            apt-get install -y --no-install-recommends g++-15 ninja-build python3-pip
+            python3 -m pip install --target /tmp/libjsonc-cmake cmake==4.3.1
+            cmake_bin=/tmp/libjsonc-cmake/cmake/data/bin
+            "$cmake_bin/cmake" -S . -B build-modules -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_EXPERIMENTAL_CXX_IMPORT_STD=451f2fe2-a8a2-47c3-bc32-94786d8fc91b -DCMAKE_CXX_COMPILER=g++-15 -DJSONC_BUILD_MODULES=ON -DJSONC_BUILD_ALL_VARIANTS=OFF -DJSONC_ENABLE_TEST=ON
+            "$cmake_bin/cmake" --build build-modules --target libjsonc_module_test
+            "$cmake_bin/ctest" --test-dir build-modules --output-on-failure -R "^libjsonc_(module_import|install_package)$"
+          '
+      - name: Test C++ module imports on macOS
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ matrix.arch }}" in
+            x64) triple=x86_64-apple-darwin; sha=8c938e5677f7f0fb2aa0e3c794a6187474787a4a5a07b705a38871e5d9ccbc8a ;;
+            arm64) triple=aarch64-apple-darwin; sha=9839aca19e884d06a49fdc969da3280640efc554469bb2d401b3f3fc5d1a508a ;;
+            *) echo "Unsupported module test platform" >&2; exit 1 ;;
+          esac
+          python3 -m pip install --target "$RUNNER_TEMP/libjsonc-cmake-4.3.1" cmake==4.3.1
+          cmake_bin="$RUNNER_TEMP/libjsonc-cmake-4.3.1/cmake/data/bin"
+          archive="$RUNNER_TEMP/xclang.tar.xz"
+          curl -fsSL --retry 3 "https://github.com/clice-io/xclang/releases/download/23.1.7.1/xclang-23.1.7.1-$triple.tar.xz" -o "$archive"
+          actual=$("$cmake_bin/cmake" -E sha256sum "$archive")
+          if [[ "${actual%% *}" != "$sha" ]]; then echo "xclang checksum mismatch" >&2; exit 1; fi
+          mkdir "$RUNNER_TEMP/libjsonc-xclang"
+          tar -xf "$archive" -C "$RUNNER_TEMP/libjsonc-xclang"
+          "$cmake_bin/cmake" -S . -B build-modules -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_EXPERIMENTAL_CXX_IMPORT_STD=451f2fe2-a8a2-47c3-bc32-94786d8fc91b -DCMAKE_CXX_COMPILER="$RUNNER_TEMP/libjsonc-xclang/xclang/bin/clang++" -DJSONC_BUILD_MODULES=ON -DJSONC_BUILD_ALL_VARIANTS=OFF -DJSONC_ENABLE_TEST=ON
+          "$cmake_bin/cmake" --build build-modules --target libjsonc_module_test
+          "$cmake_bin/ctest" --test-dir build-modules --output-on-failure -R "^libjsonc_(module_import|install_package)$"
       - name: Test macOS 26 deployment target
         if: matrix.platform == 'macos' && matrix.arch == 'arm64'
         run: |

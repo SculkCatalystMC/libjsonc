@@ -76,7 +76,10 @@ struct counting_allocator {
 
     [[nodiscard]] T* allocate(std::size_t count) { return static_cast<T*>(resource_->allocate(count * sizeof(T), alignof(T))); }
 
-    void deallocate(T* pointer, std::size_t count) noexcept { resource_->deallocate(pointer, count * sizeof(T), alignof(T)); }
+    void deallocate(T* pointer, std::size_t count) noexcept {
+        // libc++ may deallocate an empty vector's null storage during allocator propagation.
+        if (pointer != nullptr) { resource_->deallocate(pointer, count * sizeof(T), alignof(T)); }
+    }
 
     [[nodiscard]] std::pmr::memory_resource* resource() const noexcept { return resource_; }
     [[nodiscard]] int                        tag() const noexcept { return tag_; }
