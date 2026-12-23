@@ -3060,9 +3060,9 @@ private:
     }
 
     type_variant                                  storage_{};
+    JSONC_DETAIL_NO_UNIQUE_ADDRESS allocator_type allocator_{};
     JSONC_DETAIL_NO_UNIQUE_ADDRESS comments_type  before_comments_{};
     JSONC_DETAIL_NO_UNIQUE_ADDRESS comments_type  after_comments_{};
-    JSONC_DETAIL_NO_UNIQUE_ADDRESS allocator_type allocator_{};
 };
 
 } // namespace detail

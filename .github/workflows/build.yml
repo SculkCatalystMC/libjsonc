@@ -113,7 +113,10 @@ jobs:
           ctest --test-dir build-shared --output-on-failure -R "^libjsonc_error_modes_exceptions$"
       - name: Build shared C API tests
         if: matrix.platform != 'linux'
-        run: cmake --build build-shared --config Release --target libjsonc_c_api_test libjsonc_c_api_buffer_error_test libjsonc_c_api_cache_test
+        run: >-
+          cmake --build build-shared --config Release --target
+          libjsonc_c_api_allocator_test libjsonc_c_api_allocator_c_test
+          libjsonc_c_api_test libjsonc_c_api_buffer_error_test libjsonc_c_api_cache_test
       - name: Test shared C API
         if: matrix.platform != 'linux'
         run: ctest --test-dir build-shared -C Release --output-on-failure -R "^libjsonc_c_api"
@@ -167,7 +170,9 @@ jobs:
             -v "$GITHUB_WORKSPACE:/project" -w /project "$JSONC_PACKAGE_IMAGE" \
             bash -e -c '
               cmake -S . -B build-shared -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_SHARED_LINKER_FLAGS="-static-libstdc++ -static-libgcc" -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DJSONC_BUILD_ALL_VARIANTS=ON -DJSONC_BUILD_C_API=ON -DJSONC_BUILD_SHARED_LIBRARY=ON -DJSONC_ENABLE_TEST=ON
-              cmake --build build-shared --parallel 2 --target libjsonc_c_api_test libjsonc_c_api_buffer_error_test libjsonc_c_api_cache_test
+              cmake --build build-shared --parallel 2 --target \
+                libjsonc_c_api_allocator_test libjsonc_c_api_allocator_c_test \
+                libjsonc_c_api_test libjsonc_c_api_buffer_error_test libjsonc_c_api_cache_test
               ctest --test-dir build-shared --output-on-failure -R "^libjsonc_c_api"
               cmake --build build-shared --parallel 2 --target libjsonc_package
             '
