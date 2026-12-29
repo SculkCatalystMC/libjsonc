@@ -9,7 +9,7 @@
 
 // Source of truth for the project version and C++ ABI namespace.
 #define JSONC_VERSION_MAJOR 2
-#define JSONC_VERSION_MINOR 3
+#define JSONC_VERSION_MINOR 2
 #define JSONC_VERSION_PATCH 0
 
 #if !defined(JSONC_NO_EXCEPTION) && !defined(__cpp_exceptions) && !defined(__EXCEPTIONS) && !defined(_CPPUNWIND)                                     \

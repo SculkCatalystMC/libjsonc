@@ -2,13 +2,15 @@
 
 ## [Unreleased]
 
+## [2.2.0]
+
 ### Breaking changes
 
 - Remove the flat sorted backend and rename the remaining sorted types to `sorted_json` and `sorted_jsonc`.
 - Make `json` and `jsonc` use insertion-ordered objects by default; allocator-aware and PMR aliases explicitly specify ordering.
 - Replace both ordered-object backends with one self-contained implementation; TSL is no longer a dependency.
 - Replace the `builtin` and `tsl` CMake targets with `libjsonc::libjsonc`; remove the TSL C API variants.
-- Change the C++ ABI namespace; recompile consumers.
+- Change the C++ ABI namespace to `abi_v2_2_0`; recompile consumers.
 - Make C++ value storage and expected error types allocator-aware; recompile consumers and update code that names affected types.
 - Comment setters accept the JSON type's allocator-aware `comment_list_type` instead of a separate default-allocator container overload.
 - String conversion and `get<string_type>()` return copies using the JSON value's allocator.
@@ -22,6 +24,13 @@
 - Optimize ordered-object hashing, collision handling, rehashing, copying, and last-element removal.
 - Support stateful C++ allocators throughout value trees, parsing, serialization, and detailed expected errors, with PMR aliases.
 - Add one-time C API allocator selection, with `malloc`/`free` defaults and allocator-aware handles, buffers, and caches.
+- Add an optional C++ named module target for `import sculk.jsonc`.
+- Correct extended-precision floating-point parsing with MinGW libstdc++.
+
+### Tests and tooling
+
+- Add deterministic property tests covering parsing, serialization, numeric boundaries, and JSONC comment roundtrips.
+- Add an optional Clang libFuzzer target with AddressSanitizer and a seed corpus.
 
 ## [2.1.0]
 

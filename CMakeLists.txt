@@ -47,6 +47,7 @@ endif()
 
 option(JSONC_BUILD_ALL_VARIANTS "Build and install both C API linkage variants" ${jsonc_all_variants_default})
 option(JSONC_ENABLE_TEST "Build the test executable" OFF)
+option(JSONC_BUILD_FUZZER "Build the Clang libFuzzer target" OFF)
 option(JSONC_NO_EXCEPTION "Enable JSONC_NO_EXCEPTION macro" OFF)
 option(JSONC_USE_EXPECTED "Enable JSONC_USE_EXPECTED macro" OFF)
 option(JSONC_BUILD_JSON_COMPARISON_BENCHMARK "Build optional nlohmann/json comparison benchmarks" OFF)
@@ -56,7 +57,7 @@ if(NOT JSONC_MAX_PARSE_DEPTH STREQUAL "" AND NOT JSONC_MAX_PARSE_DEPTH MATCHES "
 	message(FATAL_ERROR "JSONC_MAX_PARSE_DEPTH must be a positive integer")
 endif()
 
-if(MSVC AND(JSONC_BUILD_ALL_VARIANTS OR JSONC_BUILD_C_API OR JSONC_ENABLE_TEST OR JSONC_BUILD_JSON_COMPARISON_BENCHMARK))
+if(MSVC AND(JSONC_BUILD_ALL_VARIANTS OR JSONC_BUILD_C_API OR JSONC_ENABLE_TEST OR JSONC_BUILD_FUZZER OR JSONC_BUILD_JSON_COMPARISON_BENCHMARK))
 	# Individual targets select their exception handling mode below.
 	string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS_INIT "${CMAKE_CXX_FLAGS_INIT}")
 	string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
@@ -365,8 +366,36 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/libjsoncConfig.cmake"
 	"${CMAKE_CURRENT_BINARY_DIR}/libjsoncConfigVersion.cmake"
 	DESTINATION "${jsonc_config_install_dir}")
 
+if(JSONC_BUILD_FUZZER)
+	if(NOT CMAKE_CXX_COMPILER_ID MATCHES "^(Clang|AppleClang)$")
+		message(FATAL_ERROR "JSONC_BUILD_FUZZER requires Clang with libFuzzer and AddressSanitizer")
+	endif()
+	if(CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+		message(FATAL_ERROR "On Windows, JSONC_BUILD_FUZZER requires clang++ with the GNU-style frontend, not clang-cl")
+	endif()
+
+	add_executable(libjsonc_fuzzer tests/fuzzer.cpp)
+	target_include_directories(libjsonc_fuzzer PRIVATE "${JSONC_PUBLIC_INCLUDE_DIR}")
+	target_compile_definitions(libjsonc_fuzzer PRIVATE JSONC_USE_EXPECTED)
+	target_compile_options(libjsonc_fuzzer PRIVATE -fsanitize=fuzzer,address)
+	target_link_options(libjsonc_fuzzer PRIVATE -fsanitize=fuzzer,address)
+	if(CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+		# LLVM's Windows libFuzzer uses the static CRT without STL container annotations.
+		set_property(TARGET libjsonc_fuzzer PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+		target_compile_definitions(libjsonc_fuzzer PRIVATE _DISABLE_STL_ANNOTATION)
+	endif()
+endif()
+
 if(JSONC_ENABLE_TEST)
 	enable_testing()
+
+	add_executable(libjsonc_properties tests/properties.cpp)
+	target_include_directories(libjsonc_properties PRIVATE "${JSONC_PUBLIC_INCLUDE_DIR}")
+	target_compile_definitions(libjsonc_properties PRIVATE JSONC_USE_EXPECTED)
+	if(MSVC)
+		target_compile_options(libjsonc_properties PRIVATE /EHsc)
+	endif()
+	add_test(NAME libjsonc_properties COMMAND libjsonc_properties)
 
 	if(JSONC_BUILD_ALL_VARIANTS OR JSONC_BUILD_C_API)
 		enable_language(C)

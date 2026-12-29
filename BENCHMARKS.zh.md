@@ -10,7 +10,7 @@ libjsonc 的定位是提供易用的接口和 JSONC 扩展支持，而非追求�
 选择了广泛使用、以接口易用性著称的 nlohmann/json 作为基准。此处未测量 simdjson，
 因此不作定量性能比较。
 
-于 2026-12-23 测量 2.3.0 开发工作树（提交 `37554a0` 加未提交更改）：
+于 2026-12-23 在开发工作树（提交 `37554a0` 加未提交更改）上测量：
 Windows 11 专业工作站版 x64（内部版本 26300）、
 Intel Core i7-14700HX、MSVC 19.52.37032、Ninja、Release（`/O2 /Ob2 /DNDEBUG`）。
 启用异常，关闭 `JSONC_USE_EXPECTED`，对照库为 nlohmann/json 3.11.3。

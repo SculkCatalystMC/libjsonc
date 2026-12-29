@@ -11,8 +11,8 @@ such as simdjson that are designed for that purpose. For a more comparable
 baseline, we use nlohmann/json, a widely used library known for its convenient
 API. simdjson was not measured here, so no quantitative comparison is implied.
 
-Measured on 2026-12-23 using the 2.3.0 development working tree (commit
-`37554a0` plus uncommitted changes), Windows 11 Pro
+Measured on 2026-12-23 using the development working tree (commit `37554a0`
+plus uncommitted changes), Windows 11 Pro
 for Workstations x64 (build 26300), Intel Core i7-14700HX, MSVC 19.52.37032,
 Ninja, and Release (`/O2 /Ob2 /DNDEBUG`). Exceptions are enabled,
 `JSONC_USE_EXPECTED` is disabled, and the reference is nlohmann/json 3.11.3.

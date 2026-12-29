@@ -202,6 +202,35 @@ The main types are in the `sculk::jsonc` namespace:
 `json` aliases `ordered_json`; `jsonc` aliases `ordered_jsonc`. JSON types do not
 retain comments; JSONC types do.
 
+## Property tests and fuzzing
+
+Enable `JSONC_ENABLE_TEST` to build `libjsonc_properties` and run it with CTest.
+It exercises deterministic generated JSON and JSONC documents, numeric
+boundaries, comments and parsing options.
+
+The optional `JSONC_BUILD_FUZZER` target uses Clang's libFuzzer and
+AddressSanitizer. On Windows, run the following in a Visual Studio developer
+PowerShell with LLVM, Ninja and CMake installed:
+
+```powershell
+cmake -S . -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ `
+  -DCMAKE_CXX_COMPILER_TARGET=x86_64-pc-windows-msvc `
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo -DJSONC_BUILD_ALL_VARIANTS=OFF `
+  -DJSONC_ENABLE_TEST=ON -DJSONC_BUILD_FUZZER=ON
+cmake --build build-fuzz --target libjsonc_properties libjsonc_fuzzer
+ctest --test-dir build-fuzz -R "^libjsonc_properties$" --output-on-failure
+Copy-Item tests\fuzz_corpus build-fuzz\corpus -Recurse
+$env:PATH = "$(clang++ -print-resource-dir)\lib\windows;$env:PATH"
+.\build-fuzz\libjsonc_fuzzer.exe .\build-fuzz\corpus -runs=10000 `
+  -max_len=4096 -artifact_prefix=build-fuzz\
+```
+
+Use a copy of the seed corpus: libFuzzer adds inputs to its corpus directory.
+Failure artifacts are written to the specified artifact directory and can be
+replayed by passing the artifact path to `libjsonc_fuzzer`. The Windows build
+uses the static MSVC runtime and disables STL container annotations to match
+LLVM's libFuzzer runtime; AddressSanitizer remains enabled.
+
 ## Requirements
 
 - CMake 3.20 or newer when using the CMake project.

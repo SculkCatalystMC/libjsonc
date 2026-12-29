@@ -170,6 +170,33 @@ C API 错误还可通过 `jsonc_get_last_error()` 获取线程局部诊断信息
 `json` 是 `ordered_json` 的别名；`jsonc` 是 `ordered_jsonc` 的别名。
 JSON 类型不保留注释；JSONC 类型保留注释。
 
+## 属性测试与模糊测试
+
+启用 `JSONC_ENABLE_TEST` 后，可构建 `libjsonc_properties` 并通过 CTest
+运行。测试使用固定种子生成 JSON 和 JSONC 文档，覆盖数字边界、注释和解析选项。
+
+可选的 `JSONC_BUILD_FUZZER` 目标使用 Clang 的 libFuzzer 和 AddressSanitizer。
+在 Windows 上，安装 LLVM、Ninja 和 CMake 后，可在 Visual Studio 开发者
+PowerShell 中运行：
+
+```powershell
+cmake -S . -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ `
+  -DCMAKE_CXX_COMPILER_TARGET=x86_64-pc-windows-msvc `
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo -DJSONC_BUILD_ALL_VARIANTS=OFF `
+  -DJSONC_ENABLE_TEST=ON -DJSONC_BUILD_FUZZER=ON
+cmake --build build-fuzz --target libjsonc_properties libjsonc_fuzzer
+ctest --test-dir build-fuzz -R "^libjsonc_properties$" --output-on-failure
+Copy-Item tests\fuzz_corpus build-fuzz\corpus -Recurse
+$env:PATH = "$(clang++ -print-resource-dir)\lib\windows;$env:PATH"
+.\build-fuzz\libjsonc_fuzzer.exe .\build-fuzz\corpus -runs=10000 `
+  -max_len=4096 -artifact_prefix=build-fuzz\
+```
+
+请使用种子语料的副本，因为 libFuzzer 会向语料目录添加输入。失败样本写入
+指定的 artifact 目录，可将样本路径传给 `libjsonc_fuzzer` 以复现问题。
+Windows 构建使用静态 MSVC 运行库并禁用 STL 容器标注，以匹配 LLVM 的
+libFuzzer 运行库；AddressSanitizer 仍然启用。
+
 ## 构建要求
 
 - 使用 CMake 项目时需要 CMake 3.20 或更新版本。
