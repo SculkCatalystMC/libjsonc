@@ -27,10 +27,10 @@ bool same_value(const Json& lhs, const Json& rhs) {
     if (lhs == rhs) { return true; }
     if (lhs.is_number() && rhs.is_number()) {
         if (lhs.is_high_precision_number() || rhs.is_high_precision_number()) {
-            // Compare preserved decimals without depending on native long double precision.
+            // A decimal may normalize differently when it moves between textual and native storage.
             const auto first  = lhs.dump(-1, false, true);
             const auto second = rhs.dump(-1, false, true);
-            return first && second && *first == *second;
+            return first && second && sculk::jsonc::detail::same_decimal_value(*first, *second);
         }
         const auto first  = lhs.template get<long double>();
         const auto second = rhs.template get<long double>();
