@@ -51,7 +51,7 @@ jobs:
             arch: arm64
             runner: macos-26
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Set up MSVC
         if: matrix.platform == 'windows'
         uses: step-security/msvc-dev-cmd@v1
