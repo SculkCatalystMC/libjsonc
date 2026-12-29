@@ -26,15 +26,24 @@ template <typename Json>
 bool same_value(const Json& lhs, const Json& rhs) {
     if (lhs == rhs) { return true; }
     if (lhs.is_number() && rhs.is_number()) {
-        if (lhs.is_high_precision_number() || rhs.is_high_precision_number()) {
-            // A decimal may normalize differently when it moves between textual and native storage.
-            const auto first  = lhs.dump(-1, false, true);
-            const auto second = rhs.dump(-1, false, true);
-            return first && second && sculk::jsonc::detail::same_decimal_value(*first, *second);
+        const auto first  = lhs.dump(-1, false, true);
+        const auto second = rhs.dump(-1, false, true);
+        const auto equal  = first && second && sculk::jsonc::detail::same_decimal_value(*first, *second);
+        if (!equal) {
+            std::fprintf(
+                stderr,
+                "Numeric mismatch: %s (%.*s, high_precision=%d) != %s (%.*s, high_precision=%d)\n",
+                first ? first->c_str() : "<serialization failed>",
+                static_cast<int>(lhs.type_name().size()),
+                lhs.type_name().data(),
+                lhs.is_high_precision_number(),
+                second ? second->c_str() : "<serialization failed>",
+                static_cast<int>(rhs.type_name().size()),
+                rhs.type_name().data(),
+                rhs.is_high_precision_number()
+            );
         }
-        const auto first  = lhs.template get<long double>();
-        const auto second = rhs.template get<long double>();
-        return first && second && *first == *second;
+        return equal;
     }
     if (lhs.is_array() && rhs.is_array()) {
         const auto& first  = lhs.template as<typename Json::array_type>()->get();
@@ -76,11 +85,17 @@ void check_roundtrip(std::string_view input, bool trailing_comma, bool ignore_co
     }
     auto reparsed = Json::parse_full(*output, false, false, keep_precision);
     if (!reparsed) { fail("serialized value cannot be parsed", input); }
-    if (!same_value(*parsed, *reparsed)) { fail("roundtrip changed the value", input); }
+    if (!same_value(*parsed, *reparsed)) {
+        std::fprintf(stderr, "Options: trailing_comma=%d, ignore_comments=%d, keep_precision=%d\n", trailing_comma, ignore_comments, keep_precision);
+        fail("roundtrip changed the value", input);
+    }
     auto second = reparsed->dump(-1, false, false);
     if (!second) { fail("reparsed value cannot be serialized", input); }
     auto normalized = Json::parse_full(*second, false, false, keep_precision);
-    if (!normalized || !same_value(*reparsed, *normalized)) { fail("second roundtrip changed the value", input); }
+    if (!normalized || !same_value(*reparsed, *normalized)) {
+        std::fprintf(stderr, "Options: trailing_comma=0, ignore_comments=0, keep_precision=%d\n", keep_precision);
+        fail("second roundtrip changed the value", input);
+    }
     auto third = normalized->dump(-1, false, false);
     if (!third || *second != *third) { fail("serialization is not stable after normalization", input); }
 }
