@@ -33,7 +33,7 @@ std::string value(std::mt19937& random, int depth, bool comments) {
         "\"\xc3\xa9\""
     };
     const auto kind = random() % (depth == 0 ? 1U : 3U);
-    if (kind == 0) { return std::string(scalars[random() % scalars.size()]); }
+    if (kind == 0) { return std::string(scalars.at(random() % scalars.size())); }
 
     const bool  object = kind == 1;
     std::string result = object ? "{" : "[";
@@ -70,16 +70,15 @@ void check_comments(std::string_view input) {
 
 int main() {
     constexpr std::uint32_t seed = 0x726f756eU;
-    std::mt19937            random(seed);
+    // A fixed seed makes property-test failures exactly reproducible.
+    // NOLINTNEXTLINE(cert-msc51-cpp)
+    std::mt19937 random(seed);
     jsonc_test::case_seed = seed;
     for (int i = 0; i < 2000; ++i) {
         jsonc_test::case_index = i;
         const bool comments    = (i % 2) != 0;
         const auto input       = value(random, 4, comments);
-        if (!sculk::jsonc::ordered_jsonc::validate(input)) {
-            std::fprintf(stderr, "Generator failed: seed=%u case=%d\n", seed, i);
-            jsonc_test::fail("generated document is invalid", input);
-        }
+        if (!sculk::jsonc::ordered_jsonc::validate(input)) { jsonc_test::fail("generated document is invalid", input); }
         jsonc_test::check_input(input);
         if (comments) {
             check_comments<sculk::jsonc::ordered_jsonc>(input);

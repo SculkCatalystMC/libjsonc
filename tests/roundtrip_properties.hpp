@@ -26,7 +26,12 @@ template <typename Json>
 bool same_value(const Json& lhs, const Json& rhs) {
     if (lhs == rhs) { return true; }
     if (lhs.is_number() && rhs.is_number()) {
-        if (lhs.is_high_precision_number() || rhs.is_high_precision_number()) { return false; }
+        if (lhs.is_high_precision_number() || rhs.is_high_precision_number()) {
+            // Compare preserved decimals without depending on native long double precision.
+            const auto first  = lhs.dump(-1, false, true);
+            const auto second = rhs.dump(-1, false, true);
+            return first && second && *first == *second;
+        }
         const auto first  = lhs.template get<long double>();
         const auto second = rhs.template get<long double>();
         return first && second && *first == *second;
