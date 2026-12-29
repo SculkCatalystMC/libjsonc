@@ -68,6 +68,19 @@ jobs:
         run: cmake --build build-main --config Release
       - name: Test library
         run: ctest --test-dir build-main -C Release --output-on-failure
+      - name: Set up MinGW
+        if: matrix.platform == 'windows' && matrix.arch == 'x64'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+      - name: Test MinGW floating-point parsing
+        if: matrix.platform == 'windows' && matrix.arch == 'x64'
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build-mingw -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DJSONC_BUILD_ALL_VARIANTS=OFF -DJSONC_ENABLE_TEST=ON
+          cmake --build build-mingw --target libjsonc_error_modes_exceptions
+          ctest --test-dir build-mingw --output-on-failure -R "^libjsonc_error_modes_exceptions$"
       - name: Test C++ module imports on Windows
         if: matrix.platform == 'windows'
         shell: pwsh

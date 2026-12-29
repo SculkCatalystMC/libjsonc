@@ -12,10 +12,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#if defined(_WIN32) && defined(JSONC_BUILDING_LIBRARY)
+#ifdef _WIN32
+#ifdef JSONC_BUILDING_LIBRARY
 #define JSONC_API __declspec(dllexport)
-#elif defined(_WIN32) && defined(JSONC_DLL)
+#elif defined(JSONC_DLL)
 #define JSONC_API __declspec(dllimport)
+#else
+#define JSONC_API
+#endif
 #elif defined(JSONC_BUILDING_LIBRARY)
 #define JSONC_API __attribute__((visibility("default")))
 #else

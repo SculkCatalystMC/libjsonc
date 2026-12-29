@@ -418,6 +418,9 @@ if(JSONC_ENABLE_TEST)
 			# The generated std module must use the same exception mode as its importer.
 			add_compile_options("$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,__cmake_cxx_std_23>:/EHsc>")
 			target_compile_options(libjsonc_modules PRIVATE /EHsc)
+		elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+			# libc++ intentionally declares the reserved standard module name.
+			add_compile_options("$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,__cmake_cxx_std_23>:-Wno-reserved-module-identifier>")
 		endif()
 
 		add_executable(libjsonc_module_test tests/module_import.cpp)

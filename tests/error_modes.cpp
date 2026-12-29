@@ -1826,6 +1826,54 @@ int main(int argc, char** argv) {
             && sculk::jsonc::detail::parse_float_compat("1.25e2", float64) && float64 == 125.0,
         "float and double parsing must use the available conversion path"
     );
+#if defined(__MINGW32__) && defined(__GLIBCXX__) && __LDBL_MANT_DIG__ > __DBL_MANT_DIG__
+    failures += check(
+        sculk::jsonc::detail::parse_float_compat("0.1", float_value) && float_value == 0.1L,
+        "MinGW long double parsing must retain extended precision"
+    );
+    failures += check(
+        !sculk::jsonc::detail::parse_float_compat("+1.0", float_value) && !sculk::jsonc::detail::parse_float_compat(" 1.0", float_value)
+            && !sculk::jsonc::detail::parse_float_compat("1e-99999", float_value),
+        "MinGW long double parsing must reject invalid or out-of-range input"
+    );
+    failures += check(
+        sculk::jsonc::detail::parse_float_compat("1e400", float_value) && float_value == 1e400L
+            && sculk::jsonc::detail::parse_float_compat("1e-400", float_value) && float_value == 1e-400L
+            && sculk::jsonc::detail::parse_float_compat("1e-4950", float_value) && float_value == 1e-4950L,
+        "MinGW long double parsing must support its extended range and subnormal values"
+    );
+    failures += check(
+        sculk::jsonc::detail::parse_float_compat("-0.0e-9999", float_value) && float_value == 0.0L && std::signbit(float_value),
+        "MinGW long double parsing must preserve negative zero"
+    );
+    const int previous_rounding  = std::fegetround();
+    failures                    += check(previous_rounding != -1 && std::fesetround(FE_DOWNWARD) == 0, "rounding mode must be configurable");
+    failures                    += check(
+        sculk::jsonc::detail::parse_float_compat("0.1", float_value) && float_value == 0.1L && std::fegetround() == FE_DOWNWARD,
+        "MinGW long double parsing must round to nearest and restore the caller's rounding mode"
+    );
+    if (previous_rounding != -1) { failures += check(std::fesetround(previous_rounding) == 0, "rounding mode must be restored"); }
+    const int previous_thread_locale = _configthreadlocale(_ENABLE_PER_THREAD_LOCALE);
+    if (previous_thread_locale == -1) { return failures + check(false, "thread locale must be configurable"); }
+    const char* const locale_before = std::setlocale(LC_NUMERIC, nullptr);
+    if (locale_before == nullptr) { std::abort(); }
+    const std::string saved_mingw_locale  = locale_before;
+    const char* const german_locale       = std::setlocale(LC_NUMERIC, "German_Germany.1252");
+    failures                             += check(german_locale != nullptr, "German numeric locale must be available");
+    if (german_locale != nullptr) {
+        failures += check(
+            sculk::jsonc::detail::parse_float_compat("0.1", float_value) && float_value == 0.1L
+                && std::string_view(std::localeconv()->decimal_point) == "," && _configthreadlocale(0) == _ENABLE_PER_THREAD_LOCALE,
+            "MinGW long double parsing must preserve the caller's thread locale"
+        );
+    }
+    failures += check(std::setlocale(LC_NUMERIC, saved_mingw_locale.c_str()) != nullptr, "thread numeric locale must be restored");
+    failures += check(_configthreadlocale(previous_thread_locale) != -1, "thread locale mode must be restored");
+    failures += check(
+        sculk::jsonc::detail::parse_float_compat("0.1", float_value) && float_value == 0.1L && _configthreadlocale(0) == previous_thread_locale,
+        "MinGW long double parsing must restore the original thread locale mode"
+    );
+#endif
 #ifdef __APPLE__
     const auto* current_locale = std::setlocale(LC_NUMERIC, nullptr);
     if (current_locale == nullptr) { return failures + check(false, "current numeric locale must be available"); }

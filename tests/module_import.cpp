@@ -2,6 +2,7 @@ import std;
 import sculk.jsonc;
 
 int main() {
+    if (!sculk::jsonc::ordered_jsonc::from_any_number("1.25", true)) { return 1; }
 #if defined(JSONC_USE_EXPECTED)
     auto result = sculk::jsonc::ordered_jsonc::parse(R"({"module":true})");
     if (!result) { return 1; }

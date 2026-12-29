@@ -19,6 +19,13 @@
 #include <locale.h>
 #include <xlocale.h>
 #endif
+#if defined(__MINGW32__) && defined(__GLIBCXX__) && __LDBL_MANT_DIG__ > __DBL_MANT_DIG__
+#include <cerrno>
+#include <cfenv>
+#include <clocale>
+#include <cstdlib>
+#include <locale.h>
+#endif
 
 #ifndef JSONC_MAX_PARSE_DEPTH
 #define JSONC_MAX_PARSE_DEPTH 128
@@ -269,8 +276,6 @@ inline void trim_comment_edges(Comments& comments) {
     comments.erase(comments.begin(), first);
 }
 
-namespace {
-
 /**
  * Extract a comment after its initial slash has already been consumed.
  * @param s Input cursor starting with '*' or '/', advanced past the comment.
@@ -505,6 +510,49 @@ inline bool parse_float_c_locale(std::string_view num_str, T& out, bool allow_un
 template <typename T>
 concept has_float_from_chars = requires(const char* first, const char* last, T& value) { std::from_chars(first, last, value); };
 
+#if defined(__MINGW32__) && defined(__GLIBCXX__) && __LDBL_MANT_DIG__ > __DBL_MANT_DIG__
+template <typename Allocator>
+inline bool parse_mingw_long_double(std::string_view text, long double& out, const Allocator& allocator) {
+    double unused{};
+    // Validate from_chars syntax without limiting the value to the range of double.
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), unused);
+    if (end != text.data() + text.size() || error == std::errc::invalid_argument) { return false; }
+
+    allocator_string_t<Allocator> buffer{text, rebind_allocator_t<Allocator, char>(allocator)};
+    // MinGW has no locale-specific extended-precision strtold; isolate the CRT locale per thread.
+    struct thread_locale {
+        int previous = _configthreadlocale(_ENABLE_PER_THREAD_LOCALE);
+        thread_locale() {
+            if (previous == -1) { std::abort(); }
+        }
+        ~thread_locale() {
+            if (_configthreadlocale(previous) == -1) { std::abort(); }
+        }
+    } locale_guard;
+    const char* const current_locale = std::setlocale(LC_NUMERIC, nullptr);
+    if (current_locale == nullptr) { std::abort(); }
+    allocator_string_t<Allocator> saved_locale{current_locale, rebind_allocator_t<Allocator, char>(allocator)};
+
+    struct conversion_environment {
+        int previous_rounding;
+        explicit conversion_environment(const char* saved) : previous_rounding(std::fegetround()), saved_locale(saved) {
+            if (previous_rounding == -1 || std::setlocale(LC_NUMERIC, "C") == nullptr || std::fesetround(FE_TONEAREST) != 0) { std::abort(); }
+        }
+        ~conversion_environment() {
+            if (std::fesetround(previous_rounding) != 0 || std::setlocale(LC_NUMERIC, saved_locale) == nullptr) { std::abort(); }
+        }
+        const char* saved_locale;
+    } environment{saved_locale.c_str()};
+
+    char* parsed_end         = nullptr;
+    errno                    = 0;
+    const long double parsed = std::strtold(buffer.c_str(), &parsed_end);
+    if (parsed_end != buffer.c_str() + buffer.size() || !std::isfinite(parsed) || (errno == ERANGE && parsed == 0)) { return false; }
+    out = parsed;
+    return true;
+}
+#endif
+
 /**
  * Parse all of @p num_str as a finite floating-point value.
  * @param out Destination for the parsed value.
@@ -514,6 +562,9 @@ template <std::floating_point T, typename Allocator = std::allocator<std::byte>>
 inline bool parse_float_compat(std::string_view num_str, T& out, const Allocator& alloc = Allocator{}) {
     (void)alloc;
     if (num_str.empty()) { return false; }
+#if defined(__MINGW32__) && defined(__GLIBCXX__) && __LDBL_MANT_DIG__ > __DBL_MANT_DIG__
+    if constexpr (std::same_as<T, long double>) { return parse_mingw_long_double(num_str, out, alloc); }
+#endif
     if constexpr (has_float_from_chars<T>) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the endpoint is one past the string-view range.
         auto [ptr, ec] = std::from_chars(num_str.data(), num_str.data() + num_str.size(), out);
@@ -1207,8 +1258,6 @@ inline parser_result<Check, basic_jsonc<B, A, Allocator>, Allocator> parse_objec
     }
     JSONC_PARSER_ERROR_AT(unterminated_object, context, str, "unterminated object; expected a quoted key or '}'");
 }
-
-} // namespace
 
 template <bool B, bool A, bool Check, typename Allocator>
 inline parser_result<Check, basic_jsonc<B, A, Allocator>, Allocator> parse_basic_jsonc_impl(
